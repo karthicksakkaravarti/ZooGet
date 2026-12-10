@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient, type Session } from "@supabase/supabase-js";
 import {
   CheckoutError, createStorefrontClient, formatPrice, sampleCatalog,
   type CatalogProduct, type CheckoutErrorCode, type CheckoutRequest, type CheckoutReservation, type Language
 } from "@zooget/core";
 import { copy } from "./copy";
+import { Account } from "./account";
 import { OrderHistory } from "./order-history";
 import { SandboxPayment } from "./sandbox-payment";
 
@@ -20,93 +21,12 @@ const storefront = url && publishableKey ? createStorefrontClient({ url, publish
 const categories = ["all", "pantry", "produce", "household"] as const;
 
 type CoverageStatus = "locating" | "coveragePending" | "available" | "unavailable" | "locationDenied" | "coverageError";
-type Labels = (typeof copy)[Language];
 type DeliveryPoint = Pick<CheckoutRequest, "latitude" | "longitude">;
 type CheckoutState =
   | { status: "idle"; error?: CheckoutErrorCode }
   | { status: "checking"; request: CheckoutRequest }
   | { status: "retry"; request: CheckoutRequest }
   | { status: "held"; reservation: CheckoutReservation; release?: "running" | "error" };
-
-function Account({ labels, client, signedIn, checkoutLocked }: {
-  labels: Labels; client: SupabaseClient; signedIn: boolean; checkoutLocked: boolean;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [phone, setPhone] = useState("");
-  const [code, setCode] = useState("");
-  const [submittedPhone, setSubmittedPhone] = useState("");
-  const [working, setWorking] = useState(false);
-  const [error, setError] = useState<"badPhone" | "authError">();
-
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (working) return;
-
-    const nationalPhone = phone.replace(/[\s-]/g, "").replace(/^\+91/, "");
-    if (!submittedPhone && !/^[6-9]\d{9}$/.test(nationalPhone)) {
-      setError("badPhone");
-      return;
-    }
-
-    setError(undefined);
-    setWorking(true);
-    try {
-      if (submittedPhone) {
-        const result = await client.auth.verifyOtp({ phone: submittedPhone, token: code, type: "sms" });
-        if (result.error || !result.data.session) throw new Error("OTP verification failed");
-        setSubmittedPhone("");
-        setCode("");
-        dialog.current?.close();
-      } else {
-        const e164 = `+91${nationalPhone}`;
-        const result = await client.auth.signInWithOtp({ phone: e164 });
-        if (result.error) throw new Error("OTP request failed");
-        setSubmittedPhone(e164);
-      }
-    } catch {
-      setError("authError");
-    } finally {
-      setWorking(false);
-    }
-  }
-
-  async function signOut() {
-    if ((await client.auth.signOut({ scope: "local" })).error) {
-      setError("authError");
-      dialog.current?.showModal();
-      return;
-    }
-  }
-
-  return <>
-    {signedIn ? <button className="quiet" onClick={signOut} disabled={checkoutLocked}>{labels.signOut}</button>
-      : <button className="quiet" onClick={() => dialog.current?.showModal()}>{labels.signIn}</button>}
-    <dialog ref={dialog} aria-labelledby="account-heading">
-      <div className="dialog-head">
-        <h2 id="account-heading">{labels.signIn}</h2>
-        <button className="quiet" onClick={() => dialog.current?.close()}>{labels.close}</button>
-      </div>
-      <form onSubmit={submit} className="account-form">
-        {submittedPhone ? <label>{labels.code}
-          <input key="code" autoComplete="one-time-code" inputMode="numeric" required minLength={6} maxLength={6}
-            value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} />
-        </label> : <label>{labels.phone}
-          <input key="phone" placeholder="+91" autoComplete="tel" inputMode="tel" maxLength={20} required
-            value={phone} onChange={(event) => setPhone(event.target.value)} />
-        </label>}
-        {submittedPhone && <button type="button" className="quiet" disabled={working} onClick={() => {
-          setSubmittedPhone("");
-          setCode("");
-          setError(undefined);
-        }}>{labels.changePhone}</button>}
-        {error && <p role="alert" className="error">{labels[error]}</p>}
-        <button className="primary" disabled={working} type="submit">
-          {working ? labels.working : submittedPhone ? labels.verifyCode : labels.sendCode}
-        </button>
-      </form>
-    </dialog>
-  </>;
-}
 
 export default function Storefront() {
   const [authClient] = useState(() => url && publishableKey ? createClient(url, publishableKey, {
@@ -134,6 +54,10 @@ export default function Storefront() {
   const getOrders = useCallback(async () => {
     if (!storefront || !session?.access_token) throw new Error("Order history unavailable");
     return storefront.getOrders(session.access_token);
+  }, [session?.access_token]);
+  const getDeliveryPin = useCallback(async (orderId: string) => {
+    if (!storefront || !session?.access_token) return null;
+    return storefront.getDeliveryPin(orderId, session.access_token);
   }, [session?.access_token]);
 
   useEffect(() => { document.documentElement.lang = language; }, [language]);
@@ -286,7 +210,8 @@ export default function Storefront() {
           <button className="quiet language" lang={language === "en" ? "ta" : "en"}
             onClick={() => setLanguage(language === "en" ? "ta" : "en")}>{language === "en" ? "தமிழ்" : "English"}</button>
           {authClient && <Account labels={labels} client={authClient} signedIn={Boolean(session)} checkoutLocked={checkoutLocked} />}
-          {storefront && session && <OrderHistory key={session.user.id} language={language} getOrders={getOrders} orderRevision={orderRevision} />}
+          {storefront && session && <OrderHistory key={session.user.id} language={language} getOrders={getOrders}
+            getDeliveryPin={getDeliveryPin} orderRevision={orderRevision} />}
           <a href="#basket" className="basket-link">{labels.basket}{count > 0 && <span>{count}</span>}</a>
         </div>
       </div>

@@ -2,15 +2,54 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatPrice, type CustomerOrder, type Language } from "@zooget/core";
 import { copy } from "./copy";
 
-export function OrderHistory({ language, getOrders, orderRevision }: {
+function DeliveryPin({ orderId, getDeliveryPin, language }: {
+  orderId: string;
+  getDeliveryPin: (orderId: string) => Promise<string | null>;
+  language: Language;
+}) {
+  const labels = copy[language];
+  const [pin, setPin] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const pending = useRef(false);
+
+  async function showPin() {
+    if (pending.current) return;
+    pending.current = true;
+    setLoading(true);
+    setFailed(false);
+    try {
+      const result = await getDeliveryPin(orderId);
+      setPin(result);
+      setFailed(result === null);
+    } catch {
+      setFailed(true);
+    } finally {
+      pending.current = false;
+      setLoading(false);
+    }
+  }
+
+  return <div className="delivery-pin">
+    {pin ? <>
+      <p role="status">{labels.deliveryPin} <strong>{pin}</strong></p>
+      <button className="quiet" onClick={() => setPin(null)}>{labels.hideDeliveryPin}</button>
+    </> : <button className="quiet" onClick={showPin} disabled={loading}>{loading ? labels.working : labels.showDeliveryPin}</button>}
+    {failed && <p className="error" role="alert">{labels.pinUnavailable}</p>}
+  </div>;
+}
+
+export function OrderHistory({ language, getOrders, getDeliveryPin, orderRevision }: {
   language: Language;
   getOrders: () => Promise<CustomerOrder[]>;
+  getDeliveryPin: (orderId: string) => Promise<string | null>;
   orderRevision: number;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const requests = useRef(0);
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [open, setOpen] = useState(false);
   const labels = copy[language];
 
   const refresh = useCallback(async () => {
@@ -37,8 +76,8 @@ export function OrderHistory({ language, getOrders, orderRevision }: {
   });
 
   return <>
-    <button className="quiet" onClick={() => { dialog.current?.showModal(); void refresh(); }}>{labels.orders}</button>
-    <dialog ref={dialog} aria-labelledby="orders-heading">
+    <button className="quiet" onClick={() => { dialog.current?.showModal(); setOpen(true); void refresh(); }}>{labels.orders}</button>
+    <dialog ref={dialog} aria-labelledby="orders-heading" onClose={() => setOpen(false)}>
       <div className="dialog-head">
         <h2 id="orders-heading">{labels.orders}</h2>
         <button className="quiet" onClick={() => dialog.current?.close()}>{labels.close}</button>
@@ -48,7 +87,7 @@ export function OrderHistory({ language, getOrders, orderRevision }: {
       {status === "ready" && orders.length === 0 && <p role="status">{labels.noOrders}</p>}
       {status === "ready" && orders.length > 0 && <ol className="order-list">
         {orders.map((order) => <li key={order.id}>
-          <h3>{labels.confirmed} <span className="order-id">{order.id}</span></h3>
+          <h3>{labels.orderStatus[order.status]} <span className="order-id">{order.id}</span></h3>
           <time dateTime={order.createdAt}>{dates.format(new Date(order.createdAt))}</time>
           <ul>
             {order.items.map((item) => <li key={item.productId}>
@@ -57,6 +96,7 @@ export function OrderHistory({ language, getOrders, orderRevision }: {
             </li>)}
           </ul>
           <div className="order-total"><strong>{labels.subtotal}</strong><strong>{formatPrice(order.subtotalPaise, language)}</strong></div>
+          {open && order.status === "out_for_delivery" && <DeliveryPin orderId={order.id} getDeliveryPin={getDeliveryPin} language={language} />}
         </li>)}
       </ol>}
       <button className="quiet order-refresh" onClick={refresh} disabled={status === "loading"}>{labels.refreshOrders}</button>

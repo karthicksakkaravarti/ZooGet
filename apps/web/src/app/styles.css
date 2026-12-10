@@ -99,6 +99,27 @@ dialog::backdrop { background: rgb(20 33 26 / 55%); }
 .order-list ul > li, .order-total { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; line-height: 1.5; }
 .order-total { margin-top: 7px; }
 .order-refresh { margin-top: 14px; }
+.delivery-pin { display: grid; justify-items: start; gap: 7px; margin-top: 12px; }
+.delivery-pin strong { font-variant-numeric: tabular-nums; letter-spacing: .12em; }
+
+.operations { width: min(820px, calc(100% - 48px)); padding-block: 35px 54px; }
+.operations h1 { max-width: none; margin-bottom: 15px; }
+.operation-queue { display: grid; justify-items: start; gap: 12px; }
+.operation-list { display: grid; gap: 12px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.operation-card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--rule); border-radius: 12px; background: var(--white); }
+.operation-card-heading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 7px; }
+.operation-card-heading h2 { display: grid; gap: 3px; font-size: 18px; letter-spacing: -.02em; }
+.operation-card-heading time { color: var(--muted); font-size: 12px; }
+.operation-lines { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.operation-lines li { display: flex; justify-content: space-between; gap: 7px; font-size: 14px; }
+.operation-lines li span:last-child { white-space: nowrap; }
+.operation-route { justify-self: start; }
+.operation-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.operation-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.operation-field { display: grid; gap: 5px; min-width: 0; }
+.operation-form label { display: grid; gap: 5px; font-size: 13px; font-weight: 700; }
+.operation-form input, .operation-form select { max-width: 100%; width: 190px; }
+.operation-form select { min-height: 42px; padding: 7px 8px; border: 1px solid var(--rule); border-radius: 8px; background: var(--white); color: var(--ink); font: inherit; }
 
 @media (max-width: 1000px) {
   .shell { width: calc(100% - 48px); }

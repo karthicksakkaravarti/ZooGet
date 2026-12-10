@@ -173,7 +173,7 @@ test("customer orders use the authenticated RPC and parse the stored confirmed s
   assert.equal(actual.subtotalPaise, 24_200);
   assert.equal(actual.items[0].unitPricePaise, 7900);
   const [endpoint, options] = fetchMock.mock.calls[0].arguments as unknown as [string, RequestInit];
-  assert.equal(endpoint, "https://example.invalid/rest/v1/rpc/customer_orders_v1");
+  assert.equal(endpoint, "https://example.invalid/rest/v1/rpc/customer_orders_v2");
   assert.deepEqual(options.headers, authenticatedHeaders);
   assert.deepEqual(JSON.parse(String(options.body)), {});
 });

@@ -53,10 +53,43 @@ export const copy = {
       unknown: "We couldn’t verify the test payment. Check its status before trying again."
     },
     orders: "Orders",
-    confirmed: "Confirmed",
-    noOrders: "You have no confirmed orders.",
+    orderStatus: {
+      confirmed: "Confirmed", picking: "Picking", packed: "Packed", out_for_delivery: "Out for delivery", delivered: "Delivered"
+    },
+    noOrders: "You have no orders.",
     ordersError: "We couldn’t load your orders. Please try again.",
     refreshOrders: "Refresh orders",
+    deliveryPin: "Delivery PIN",
+    showDeliveryPin: "Show delivery PIN",
+    hideDeliveryPin: "Hide delivery PIN",
+    pinUnavailable: "Delivery PIN unavailable. Refresh the order status and try again.",
+    fulfillment: {
+      title: "Hub operations",
+      signIn: "Sign in with your staff or rider number.",
+      refresh: "Refresh queue",
+      loading: "Loading orders…",
+      loadError: "We couldn’t load the order queue. Try again.",
+      empty: "No orders are assigned to this queue.",
+      route: "Open route",
+      selectRider: "Rider",
+      chooseRider: "Select a rider",
+      updated: "Order updated.",
+      retry: "Retry this update",
+      actions: {
+        start_picking: "Start picking", pack: "Mark packed", assign_rider: "Assign rider", dispatch: "Dispatch", deliver: "Confirm delivery"
+      },
+      errors: {
+        forbidden: "This account doesn’t have access to these operations.",
+        invalid_request: "Check the order update and try again.",
+        invalid_action: "This action is unavailable for the current order.",
+        stale_transition: "The order has changed. Review its latest status.",
+        invalid_rider: "Choose an available rider.",
+        request_conflict: "This request differs from the earlier update. Refresh the queue.",
+        pin_invalid: "The delivery PIN is incorrect.",
+        pin_locked: "Delivery PIN checks are temporarily locked. Try again in 15 minutes.",
+        unknown: "We couldn’t confirm the update. Retry this same request."
+      }
+    },
     checkoutErrors: {
       checkout_closed: "Stock holds aren’t open yet.",
       outside_zone: "This location is outside the active delivery area.",
@@ -133,10 +166,45 @@ export const copy = {
       unknown: "சோதனைக் கட்டணத்தை உறுதிப்படுத்த முடியவில்லை. மீண்டும் முயல்வதற்கு முன் நிலையைச் சரிபார்க்கவும்."
     },
     orders: "ஆர்டர்கள்",
-    confirmed: "உறுதிப்படுத்தப்பட்டது",
-    noOrders: "உறுதிப்படுத்தப்பட்ட ஆர்டர்கள் இல்லை.",
+    orderStatus: {
+      confirmed: "உறுதியானது", picking: "பொருட்கள் எடுக்கப்படுகின்றன", packed: "பொதி செய்யப்பட்டது",
+      out_for_delivery: "விநியோகத்திற்குப் புறப்பட்டது", delivered: "வழங்கப்பட்டது"
+    },
+    noOrders: "உங்களுக்கு ஆர்டர்கள் இல்லை.",
     ordersError: "உங்கள் ஆர்டர்களைப் பெற முடியவில்லை. மீண்டும் முயலுங்கள்.",
     refreshOrders: "ஆர்டர்களைப் புதுப்பி",
+    deliveryPin: "விநியோக PIN",
+    showDeliveryPin: "விநியோக PIN ஐக் காட்டு",
+    hideDeliveryPin: "விநியோக PIN ஐ மறை",
+    pinUnavailable: "விநியோக PIN கிடைக்கவில்லை. ஆர்டர் நிலையைப் புதுப்பித்து மீண்டும் முயலுங்கள்.",
+    fulfillment: {
+      title: "கிடங்கு செயல்பாடுகள்",
+      signIn: "ஊழியர் அல்லது விநியோகப் பணிக்கான கைபேசி எண்ணில் உள்நுழையுங்கள்.",
+      refresh: "ஆர்டர் பட்டியலைப் புதுப்பி",
+      loading: "ஆர்டர்களை ஏற்றுகிறோம்…",
+      loadError: "ஆர்டர் பட்டியலைப் பெற முடியவில்லை. மீண்டும் முயலுங்கள்.",
+      empty: "இந்தப் பட்டியலில் ஆர்டர்கள் இல்லை.",
+      route: "வழியைத் திற",
+      selectRider: "விநியோகப் பணியாளர்",
+      chooseRider: "விநியோகப் பணியாளரைத் தேர்ந்தெடு",
+      updated: "ஆர்டர் புதுப்பிக்கப்பட்டது.",
+      retry: "இந்தப் புதுப்பிப்பை மீண்டும் முயல்",
+      actions: {
+        start_picking: "பொருட்களை எடுக்கத் தொடங்கு", pack: "பொதி செய்ததாகப் பதிவு செய்", assign_rider: "விநியோகப் பணியாளரை நியமி",
+        dispatch: "விநியோகத்திற்கு அனுப்பு", deliver: "விநியோகத்தை உறுதிப்படுத்து"
+      },
+      errors: {
+        forbidden: "இந்தக் கணக்கிற்கு இந்தச் செயல்பாடுகளைப் பயன்படுத்த அனுமதி இல்லை.",
+        invalid_request: "ஆர்டர் புதுப்பிப்பைச் சரிபார்த்து மீண்டும் முயலுங்கள்.",
+        invalid_action: "இந்த ஆர்டரின் தற்போதைய நிலையில் இந்தச் செயலைச் செய்ய முடியாது.",
+        stale_transition: "ஆர்டர் மாறிவிட்டது. சமீபத்திய நிலையைப் பாருங்கள்.",
+        invalid_rider: "பணியில் உள்ள விநியோகப் பணியாளரைத் தேர்ந்தெடுங்கள்.",
+        request_conflict: "இந்தக் கோரிக்கை முந்தைய புதுப்பிப்புடன் பொருந்தவில்லை. பட்டியலைப் புதுப்பியுங்கள்.",
+        pin_invalid: "விநியோக PIN தவறானது.",
+        pin_locked: "விநியோக PIN சரிபார்ப்பு தற்காலிகமாக முடக்கப்பட்டுள்ளது. 15 நிமிடங்களுக்குப் பிறகு முயலுங்கள்.",
+        unknown: "புதுப்பிப்பை உறுதிப்படுத்த முடியவில்லை. இதே கோரிக்கையை மீண்டும் முயலுங்கள்."
+      }
+    },
     checkoutErrors: {
       checkout_closed: "பொருட்களை ஒதுக்கும் வசதி இன்னும் தொடங்கவில்லை.",
       outside_zone: "இந்த இருப்பிடம் தற்போதைய விநியோகப் பகுதிக்கு வெளியே உள்ளது.",

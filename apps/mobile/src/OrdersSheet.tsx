@@ -1,6 +1,6 @@
 import { formatPrice, type CustomerOrder, type Language } from '@zooget/core';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { copy } from './copy';
@@ -9,6 +9,8 @@ import { colors, common } from './theme';
 
 type Props = { language: Language; accessToken: string; onClose: () => void };
 type Result = { kind: 'loading' | 'error' } | { kind: 'ready'; orders: CustomerOrder[] };
+type PinDisplay = { kind: 'loading' | 'unavailable' | 'error' } | { kind: 'revealed'; code: string };
+type PinRecord = { orderId: string; accessToken: string; display: PinDisplay };
 
 const dateOptions: Intl.DateTimeFormatOptions = {
   day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit',
@@ -23,7 +25,25 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
   const t = copy[language];
   const [result, setResult] = useState<Result>({ kind: 'loading' });
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [pin, setPin] = useState<PinRecord | null>(null);
+  const pinRequest = useRef(0);
   const loading = result.kind === 'loading';
+
+  const clearPin = useCallback(() => {
+    pinRequest.current += 1;
+    setPin(null);
+  }, []);
+
+  useEffect(() => {
+    clearPin();
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') clearPin();
+    });
+    return () => {
+      pinRequest.current += 1;
+      listener.remove();
+    };
+  }, [accessToken, clearPin]);
 
   useEffect(() => {
     if (services.kind !== 'connected') return;
@@ -38,17 +58,43 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
 
   function refresh() {
     if (loading) return;
+    clearPin();
     setResult({ kind: 'loading' });
     setLoadAttempt((attempt) => attempt + 1);
   }
 
+  function close() {
+    clearPin();
+    onClose();
+  }
+
+  async function showPin(orderId: string) {
+    if (services.kind !== 'connected' || AppState.currentState !== 'active') return;
+
+    const request = ++pinRequest.current;
+    const scoped = { orderId, accessToken };
+    setPin({ ...scoped, display: { kind: 'loading' } });
+
+    let display: PinDisplay;
+    try {
+      const code = await services.storefront.getDeliveryPin(orderId, accessToken);
+      display = code === null ? { kind: 'unavailable' } : { kind: 'revealed', code };
+    } catch {
+      display = { kind: 'error' };
+    }
+
+    if (pinRequest.current === request && AppState.currentState === 'active') {
+      setPin({ ...scoped, display });
+    }
+  }
+
   return (
-    <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
       <SafeAreaView style={common.sheetBackground}>
         <View style={[common.sheetContent, styles.header]}>
           <View style={common.sheetHeader}>
             <Text accessibilityRole="header" style={common.title}>{t.orders}</Text>
-            <Pressable accessibilityRole="button" onPress={onClose} style={common.quietButton}>
+            <Pressable accessibilityRole="button" onPress={close} style={common.quietButton}>
               <Text style={common.quietButtonText}>{t.close}</Text>
             </Pressable>
           </View>
@@ -67,7 +113,15 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
           contentContainerStyle={[common.sheetContent, styles.list]}
           data={result.kind === 'ready' ? result.orders : []}
           keyExtractor={(order) => order.id}
-          renderItem={({ item }) => <OrderCard order={item} language={language} />}
+          renderItem={({ item }) => (
+            <OrderCard
+              order={item}
+              language={language}
+              pin={pin?.orderId === item.id && pin.accessToken === accessToken ? pin.display : undefined}
+              onShowPin={() => showPin(item.id)}
+              onHidePin={clearPin}
+            />
+          )}
           ListEmptyComponent={loading ? (
             <View style={styles.loading}>
               <ActivityIndicator color={colors.accent} />
@@ -84,8 +138,17 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
   );
 }
 
-function OrderCard({ order, language }: { order: CustomerOrder; language: Language }) {
+type OrderCardProps = {
+  order: CustomerOrder;
+  language: Language;
+  pin?: PinDisplay;
+  onShowPin: () => void;
+  onHidePin: () => void;
+};
+
+function OrderCard({ order, language, pin, onShowPin, onHidePin }: OrderCardProps) {
   const t = copy[language];
+  const pinLoading = pin?.kind === 'loading';
   return (
     <View style={styles.card}>
       <View style={styles.row}>
@@ -104,6 +167,35 @@ function OrderCard({ order, language }: { order: CustomerOrder; language: Langua
         <Text style={common.muted}>{t.subtotal}</Text>
         <Text style={styles.total}>{formatPrice(order.subtotalPaise, language)}</Text>
       </View>
+      {order.status === 'out_for_delivery' && (
+        <View style={styles.pinSection}>
+          {pin?.kind === 'revealed' && (
+            <>
+              <Text
+                selectable={false}
+                style={styles.pinCode}
+                accessibilityLabel={`${t.deliveryPin} ${pin.code.split('').join(' ')}`}
+              >
+                {pin.code}
+              </Text>
+              <Text style={common.muted}>{t.deliveryPinHandoff}</Text>
+            </>
+          )}
+          {pin?.kind === 'unavailable' && <Text style={common.muted}>{t.deliveryPinUnavailable}</Text>}
+          {pin?.kind === 'error' && <Text accessibilityRole="alert" style={common.error}>{t.deliveryPinError}</Text>}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ busy: pinLoading, disabled: pinLoading }}
+            disabled={pinLoading}
+            onPress={pin?.kind === 'revealed' ? onHidePin : onShowPin}
+            style={[common.quietButton, styles.refresh, pinLoading && common.disabled]}
+          >
+            <Text style={common.quietButtonText}>
+              {pin?.kind === 'revealed' ? t.hideDeliveryPin : pinLoading ? t.deliveryPinLoading : t.showDeliveryPin}
+            </Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 }
@@ -125,5 +217,7 @@ const styles = StyleSheet.create({
   status: { color: colors.ink, backgroundColor: colors.pale, borderRadius: 10, padding: 8, fontSize: 14, fontWeight: '700' },
   productName: { color: colors.ink, fontSize: 15, flexShrink: 1 },
   subtotal: { paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.border },
+  pinSection: { gap: 4, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.border },
+  pinCode: { color: colors.ink, fontSize: 27, fontWeight: '800', letterSpacing: 3 },
   total: { color: colors.ink, fontSize: 16, fontWeight: '800' },
 });

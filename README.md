@@ -52,6 +52,12 @@ After applying the staging migrations, deploy `checkout-payment` and `razorpay-w
 
 Set up UPI and automatic capture in Razorpay test mode, and route its signed `payment.captured` webhook to `/functions/v1/razorpay-webhook` on staging. The server verifies a capture and creates the order together with the stock update. Late or unfulfillable captures enter the refund review ledger. Confirmed orders appear in the signed-in customer's web and mobile order history. Use the web preview to initiate a test payment and mobile to review its confirmed order. [Razorpay checkout setup](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps), [Webhook validation](https://razorpay.com/docs/webhooks/validate-test)
 
+### Hub fulfillment
+
+Staff sign in on `/operations` using an existing Supabase phone account. An authorized database operator assigns active city-center memberships in `zooget_private.hub_staff_memberships`. Assign `picker` for picking and packing, `dispatcher` for rider assignment and handoff, and `rider` for assigned deliveries. The staging migration starts with an empty staff roster.
+
+Run the full rehearsal on a confirmed test order. A picker starts and packs the order, a dispatcher assigns an active rider and marks it out for delivery, and the assigned rider completes the handoff using the six-digit code shown to the customer. Repeated incorrect codes temporarily lock confirmation. Customers refresh Orders on web or mobile to see progress and can reveal their code while the order is out for delivery.
+
 ## Deploy the web app on Vercel
 
 Import the GitHub repository, select **Next.js**, and set the **Root Directory** to `apps/web`. Keep **Include files outside the root directory in the Build Step** enabled for the shared workspace package. Use Node.js 24.x and the detected pnpm lockfile. Set both `NEXT_PUBLIC_SUPABASE_*` values for the preview environment when staging is ready, then redeploy to bake them into the browser build. Vercel hosts the web storefront. Expo builds the Android and iOS clients.

@@ -41,13 +41,46 @@ export type CheckoutPaymentConfirmation = {
   providerSignature: string;
 };
 
+const orderStatuses = ["confirmed", "picking", "packed", "out_for_delivery", "delivered"] as const;
+const hubRoles = ["picker", "dispatcher", "rider"] as const;
+const fulfillmentActions = ["start_picking", "pack", "assign_rider", "dispatch", "deliver"] as const;
+
+export type OrderStatus = (typeof orderStatuses)[number];
+export type HubRole = (typeof hubRoles)[number];
+export type FulfillmentAction = (typeof fulfillmentActions)[number];
+
 export type CustomerOrder = {
   id: string;
   reservationId: string;
-  status: "confirmed";
+  status: OrderStatus;
   subtotalPaise: number;
   createdAt: string;
   items: CheckoutReservation["items"];
+};
+
+export type FulfillmentUpdate = { id: string; status: OrderStatus; updatedAt: string; riderId: string | null };
+
+export type FulfillmentOrder = FulfillmentUpdate & {
+  createdAt: string;
+  subtotalPaise: number;
+  items: CheckoutReservation["items"];
+  latitude: number | null;
+  longitude: number | null;
+  allowedActions: FulfillmentAction[];
+};
+
+export type HubFulfillment = {
+  roles: HubRole[];
+  riders: { id: string; name: string }[];
+  orders: FulfillmentOrder[];
+};
+
+export type FulfillmentRequest = {
+  orderId: string;
+  action: FulfillmentAction;
+  requestId: string;
+  riderId?: string;
+  deliveryPin?: string;
 };
 
 const knownCheckoutErrors = [
@@ -80,6 +113,22 @@ export class CheckoutPaymentError extends Error {
   }
 }
 
+const fulfillmentErrors = [
+  "forbidden", "invalid_request", "invalid_action", "stale_transition",
+  "invalid_rider", "request_conflict", "pin_invalid", "pin_locked"
+] as const;
+export type FulfillmentErrorCode = (typeof fulfillmentErrors)[number] | "unknown";
+
+export class FulfillmentError extends Error {
+  readonly code: FulfillmentErrorCode;
+
+  constructor(code: FulfillmentErrorCode) {
+    super(code);
+    this.name = "FulfillmentError";
+    this.code = code;
+  }
+}
+
 export const sampleCatalog: readonly CatalogProduct[] = [
   { id: "ponni-rice", slug: "ponni-rice", nameEn: "Ponni rice", nameTa: "பொன்னி அரிசி", packSize: "1 kg", pricePaise: 7900, category: "pantry" },
   { id: "toor-dal", slug: "toor-dal", nameEn: "Toor dal", nameTa: "துவரம் பருப்பு", packSize: "500 g", pricePaise: 8900, category: "pantry" },
@@ -100,6 +149,10 @@ export function formatPrice(pricePaise: number, language: Language = "en") {
 
 function isRecord(input: unknown): input is Record<string, unknown> {
   return typeof input === "object" && input !== null && !Array.isArray(input);
+}
+
+function isMember<T extends string>(value: unknown, choices: readonly T[]): value is T {
+  return choices.some((choice) => choice === value);
 }
 
 function parseProduct(row: unknown): CatalogProduct {
@@ -183,12 +236,61 @@ function parseCustomerOrder(row: unknown): CustomerOrder {
   if (!isRecord(row)) throw new CheckoutError("unknown");
   const { order_id, reservation_id, status, subtotal_paise, created_at, items } = row;
   if (typeof order_id !== "string" || !order_id || typeof reservation_id !== "string" || !reservation_id ||
-      status !== "confirmed" || typeof subtotal_paise !== "number" || !Number.isSafeInteger(subtotal_paise) ||
+      !isMember(status, orderStatuses) || typeof subtotal_paise !== "number" || !Number.isSafeInteger(subtotal_paise) ||
       subtotal_paise <= 0 || typeof created_at !== "string" || !Number.isFinite(Date.parse(created_at))) {
     throw new CheckoutError("unknown");
   }
   return { id: order_id, reservationId: reservation_id, status, subtotalPaise: subtotal_paise, createdAt: created_at,
     items: parseCheckoutItems(items, subtotal_paise) };
+}
+
+function parseFulfillmentUpdate(data: unknown): FulfillmentUpdate {
+  if (!isRecord(data)) throw new FulfillmentError("unknown");
+  const { order_id, status, updated_at, rider_id } = data;
+  if (typeof order_id !== "string" || !order_id || !isMember(status, orderStatuses) ||
+      typeof updated_at !== "string" || !Number.isFinite(Date.parse(updated_at)) ||
+      (rider_id !== null && (typeof rider_id !== "string" || !rider_id))) {
+    throw new FulfillmentError("unknown");
+  }
+  return { id: order_id, status, updatedAt: updated_at, riderId: rider_id };
+}
+
+function parseHubFulfillment(data: unknown): HubFulfillment {
+  if (!isRecord(data) || !Array.isArray(data.roles) || !Array.isArray(data.riders) || !Array.isArray(data.orders)) {
+    throw new FulfillmentError("unknown");
+  }
+
+  const roles = data.roles.map((role) => {
+    if (!isMember(role, hubRoles)) throw new FulfillmentError("unknown");
+    return role;
+  });
+  const riders = data.riders.map((rider) => {
+    if (!isRecord(rider) || typeof rider.rider_id !== "string" || !rider.rider_id || typeof rider.name !== "string") {
+      throw new FulfillmentError("unknown");
+    }
+    return { id: rider.rider_id, name: rider.name };
+  });
+  const orders = data.orders.map((row) => {
+    const update = parseFulfillmentUpdate(row);
+    if (!isRecord(row)) throw new FulfillmentError("unknown");
+    const { created_at, subtotal_paise, items, latitude, longitude, allowed_actions } = row;
+    const validPoint = (latitude === null && longitude === null) ||
+      (typeof latitude === "number" && Number.isFinite(latitude) && Math.abs(latitude) <= 90 &&
+        typeof longitude === "number" && Number.isFinite(longitude) && Math.abs(longitude) <= 180);
+    if (typeof created_at !== "string" || !Number.isFinite(Date.parse(created_at)) ||
+        typeof subtotal_paise !== "number" || !Number.isSafeInteger(subtotal_paise) || subtotal_paise <= 0 ||
+        !validPoint || !Array.isArray(allowed_actions)) {
+      throw new FulfillmentError("unknown");
+    }
+    const allowedActions = allowed_actions.map((action) => {
+      if (!isMember(action, fulfillmentActions)) throw new FulfillmentError("unknown");
+      return action;
+    });
+    return { ...update, createdAt: created_at, subtotalPaise: subtotal_paise, items: parseCheckoutItems(items, subtotal_paise),
+      latitude: typeof latitude === "number" ? latitude : null, longitude: typeof longitude === "number" ? longitude : null,
+      allowedActions };
+  });
+  return { roles, riders, orders };
 }
 
 export function createStorefrontClient({ url, publishableKey }: { url: string; publishableKey: string }) {
@@ -248,6 +350,20 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
     }
   }
 
+  async function fulfillmentRpc(name: string, params: Record<string, unknown>, accessToken: string) {
+    if (!accessToken) throw new FulfillmentError("forbidden");
+    try {
+      const { ok, data } = await postJson(`/rest/v1/rpc/${name}`, params, accessToken);
+      if (ok) return data;
+      if (isRecord(data) && data.code === "42501") throw new FulfillmentError("forbidden");
+      const code = isRecord(data) && data.code === "P0001" && isMember(data.message, fulfillmentErrors) ? data.message : "unknown";
+      throw new FulfillmentError(code);
+    } catch (error) {
+      if (error instanceof FulfillmentError) throw error;
+      throw new FulfillmentError("unknown");
+    }
+  }
+
   return {
     async getCatalog() {
       const rows = await rpc("storefront_catalog_v1", { p_hub_slug: cityCenterHubSlug });
@@ -295,9 +411,41 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
     },
 
     async getOrders(accessToken: string) {
-      const rows = await checkoutRpc("customer_orders_v1", {}, accessToken);
+      const rows = await checkoutRpc("customer_orders_v2", {}, accessToken);
       if (!Array.isArray(rows) || rows.length > 25) throw new CheckoutError("unknown");
       return rows.map(parseCustomerOrder);
+    },
+
+    async getHubFulfillment(accessToken: string) {
+      const data = await fulfillmentRpc("hub_fulfillment_v1", { p_hub_slug: cityCenterHubSlug }, accessToken);
+      try {
+        return parseHubFulfillment(data);
+      } catch (error) {
+        if (error instanceof FulfillmentError) throw error;
+        throw new FulfillmentError("unknown");
+      }
+    },
+
+    async advanceFulfillment(request: FulfillmentRequest, accessToken: string) {
+      const rows = await fulfillmentRpc("advance_order_fulfillment_v1", {
+        p_order_id: request.orderId,
+        p_action: request.action,
+        p_request_id: request.requestId,
+        p_rider_id: request.riderId ?? null,
+        p_delivery_pin: request.deliveryPin ?? null
+      }, accessToken);
+      const row = Array.isArray(rows) && rows.length === 1 ? rows[0] : undefined;
+      if (!isRecord(row) || row.order_id !== request.orderId) throw new FulfillmentError("unknown");
+      if (row.error_code !== null) {
+        throw new FulfillmentError(isMember(row.error_code, fulfillmentErrors) ? row.error_code : "unknown");
+      }
+      return parseFulfillmentUpdate(row);
+    },
+
+    async getDeliveryPin(orderId: string, accessToken: string) {
+      const pin = await fulfillmentRpc("get_order_delivery_pin_v1", { p_order_id: orderId }, accessToken);
+      if (pin === null || (typeof pin === "string" && /^\d{6}$/.test(pin))) return pin;
+      throw new FulfillmentError("unknown");
     }
   };
 }
