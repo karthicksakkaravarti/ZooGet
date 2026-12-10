@@ -142,4 +142,4 @@ sealed interface Storefront {
 }
 
 private fun JSONObject.requiredText(field: String): String =
-    opt(field) as? String ?: error("Invalid product $field")
+    (opt(field) as? String)?.takeIf { it.isNotBlank() } ?: error("Invalid product $field")

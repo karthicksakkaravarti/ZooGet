@@ -157,13 +157,14 @@ private suspend fun currentLocation(context: Context): Location? {
             PackageManager.PERMISSION_GRANTED
         ) add(LocationManager.GPS_PROVIDER)
     }
-    val provider = providers.firstOrNull(manager::isProviderEnabled) ?: return null
     return withTimeoutOrNull(12_000) {
-        suspendCancellableCoroutine { continuation ->
-            val signal = CancellationSignal()
-            continuation.invokeOnCancellation { signal.cancel() }
-            LocationManagerCompat.getCurrentLocation(manager, provider, signal, ContextCompat.getMainExecutor(context)) {
-                continuation.resume(it)
+        providers.filter(manager::isProviderEnabled).firstNotNullOfOrNull { provider ->
+            suspendCancellableCoroutine { continuation ->
+                val signal = CancellationSignal()
+                continuation.invokeOnCancellation { signal.cancel() }
+                LocationManagerCompat.getCurrentLocation(manager, provider, signal, ContextCompat.getMainExecutor(context)) {
+                    continuation.resume(it)
+                }
             }
         }
     }

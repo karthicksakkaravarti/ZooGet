@@ -65,4 +65,11 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20260814")
+}
+
+val runStagingSmoke = providers.environmentVariable("ZOOGET_RUN_STAGING_SMOKE").orElse("0")
+tasks.withType<Test>().configureEach {
+    inputs.property("runStagingSmoke", runStagingSmoke)
+    outputs.upToDateWhen { runStagingSmoke.get() != "1" }
 }

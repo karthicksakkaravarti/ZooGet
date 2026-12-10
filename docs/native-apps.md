@@ -35,6 +35,21 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 For staging, pass `ZOOGET_SUPABASE_URL` and `ZOOGET_SUPABASE_PUBLISHABLE_KEY` as Xcode build settings for iOS or export them as environment variables before running Gradle for Android. Supply both together. The native apps use the existing city-center catalog and coverage RPCs.
 
+## Verify staging connectivity
+
+On the development Mac, `.env.zooget-staging` holds the local publishable client settings and is ignored by Git. Run the Android client against staging from the repository root.
+
+```sh
+source ./.env.zooget-staging
+cd apps/android
+ZOOGET_RUN_STAGING_SMOKE=1 ZOOGET_EXPECT_CLOSED_STAGING=1 \
+  ./gradlew :app:testDebugUnitTest --tests app.zooget.customer.StagingStorefrontTest
+```
+
+The optional `ZOOGET_EXPECT_CLOSED_STAGING` flag checks the empty catalog and the city-center reference point while the hub is closed. Leave the flag unset once staging has test inventory or an approved delivery area. The test always checks that the outside control is unserviceable.
+
+For a side-by-side iOS simulator check, use `PRODUCT_BUNDLE_IDENTIFIER=app.zooget.customer.staging` with the same client settings. An empty catalog and an unavailable location are expected while the hub is closed. [The staging SQL verification](https://supabase.com/dashboard/project/ylmsejecbgavymaqscjt/sql/f9d81ae9-4d0f-4fd4-85ab-f98347c59328) exercises stock filtering and inside, boundary, and outside coverage with fixtures that roll back before the query finishes.
+
 ## Distribution
 
 Keep one ZooGet iOS app record for the bundle identifier used by the native beta. Expo Go can run beside the TestFlight build. A second standalone iOS build installed at the same time needs a distinct bundle identifier.
