@@ -78,6 +78,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .checkout-actions p:first-child { font-weight: 700; }
 .checkout-button { width: 100%; margin-top: 8px; }
 .checkout-error { margin-block: 7px; }
+.payment-actions { display: grid; gap: 9px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 13px; line-height: 1.45; }
 .basket-line, .subtotal { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-block: 13px; font-size: 14px; }
 .basket-line p { margin-top: 3px; color: var(--muted); }
 .basket-line + .basket-line, .subtotal { border-top: 1px solid var(--rule); }
@@ -89,6 +90,15 @@ dialog::backdrop { background: rgb(20 33 26 / 55%); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; gap: 12px; }
 .account-form, .account-form label { display: grid; gap: 10px; }
 .error { color: #8c302c; font-size: 14px; }
+.order-id { overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
+.order-list, .order-list ul { padding: 0; margin: 0; list-style: none; }
+.order-list > li + li { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.order-list h3 { display: grid; gap: 4px; font-size: 16px; }
+.order-list time { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; }
+.order-list ul { margin-top: 9px; }
+.order-list ul > li, .order-total { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; line-height: 1.5; }
+.order-total { margin-top: 7px; }
+.order-refresh { margin-top: 14px; }
 
 @media (max-width: 1000px) {
   .shell { width: calc(100% - 48px); }
@@ -107,4 +117,8 @@ dialog::backdrop { background: rgb(20 33 26 / 55%); }
   .shop { grid-template-columns: 1fr; gap: 22px; }
   .catalog-heading { align-items: stretch; flex-direction: column; gap: 12px; }
   .catalog-heading input { width: 100%; }
+}
+@media (max-width: 440px) {
+  .nav-inner { flex-wrap: wrap; gap: 8px; padding-block: 10px; }
+  .nav-actions { flex-wrap: wrap; }
 }

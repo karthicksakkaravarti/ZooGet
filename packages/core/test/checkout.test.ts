@@ -139,3 +139,41 @@ test("release rejects a non-scalar response", async (context) => {
 
   await assert.rejects(storefront.releaseCheckout(reservation.reservation_id, accessToken), { name: "CheckoutError", code: "unknown" });
 });
+
+test("payment requests use the authenticated Edge endpoint and reject a live checkout key", async (context) => {
+  const payment = {
+    reservationId: reservation.reservation_id, status: "pending", orderId: null, amountPaise: reservation.subtotal_paise,
+    currency: "INR", gateway: { keyId: "rzp_test_fixture", orderId: "order_Fixture" }
+  };
+  const responses = [payment, { ...payment, gateway: { ...payment.gateway, keyId: "rzp_live_fixture" } }];
+  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json(responses.shift()));
+
+  assert.deepEqual(await storefront.startPayment(reservation.reservation_id, accessToken), payment);
+  await assert.rejects(storefront.startPayment(reservation.reservation_id, accessToken), { name: "CheckoutPaymentError", code: "unknown" });
+  for (const call of fetchMock.mock.calls) {
+    const [endpoint, options] = call.arguments as unknown as [string, RequestInit];
+    assert.equal(endpoint, "https://example.invalid/functions/v1/checkout-payment");
+    assert.deepEqual(options.headers, authenticatedHeaders);
+    assert.deepEqual(JSON.parse(String(options.body)), { action: "start", reservationId: reservation.reservation_id });
+  }
+});
+
+test("customer orders use the authenticated RPC and parse the stored confirmed snapshot", async (context) => {
+  const orderId = "40000000-0000-4000-8000-000000000001";
+  const created = "2026-12-10T10:00:00.000Z";
+  const order = {
+    order_id: orderId, reservation_id: reservation.reservation_id, status: "confirmed",
+    subtotal_paise: reservation.subtotal_paise, created_at: created, items: reservation.items
+  };
+  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json([order]));
+  const [actual] = await storefront.getOrders(accessToken);
+  assert.equal(actual.id, orderId);
+  assert.equal(actual.status, "confirmed");
+  assert.equal(actual.createdAt, created);
+  assert.equal(actual.subtotalPaise, 24_200);
+  assert.equal(actual.items[0].unitPricePaise, 7900);
+  const [endpoint, options] = fetchMock.mock.calls[0].arguments as unknown as [string, RequestInit];
+  assert.equal(endpoint, "https://example.invalid/rest/v1/rpc/customer_orders_v1");
+  assert.deepEqual(options.headers, authenticatedHeaders);
+  assert.deepEqual(JSON.parse(String(options.body)), {});
+});

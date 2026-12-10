@@ -25,6 +25,31 @@ export type CheckoutReservation = {
   items: { productId: string; nameEn: string; nameTa: string; quantity: number; unitPricePaise: number }[];
 };
 
+export type CheckoutPayment = {
+  reservationId: string;
+  status: "pending" | "confirmed" | "refund_required";
+  orderId: string | null;
+  amountPaise: number;
+  currency: "INR";
+  gateway: { keyId: string; orderId: string } | null;
+};
+
+export type CheckoutPaymentConfirmation = {
+  reservationId: string;
+  providerOrderId: string;
+  providerPaymentId: string;
+  providerSignature: string;
+};
+
+export type CustomerOrder = {
+  id: string;
+  reservationId: string;
+  status: "confirmed";
+  subtotalPaise: number;
+  createdAt: string;
+  items: CheckoutReservation["items"];
+};
+
 const knownCheckoutErrors = [
   "checkout_closed", "outside_zone", "invalid_basket", "stock_unavailable",
   "request_conflict", "reservation_expired", "hold_exists"
@@ -38,6 +63,19 @@ export class CheckoutError extends Error {
   constructor(code: CheckoutErrorCode) {
     super(code);
     this.name = "CheckoutError";
+    this.code = code;
+  }
+}
+
+const knownPaymentErrors = ["payment_disabled", "reservation_expired", "payment_pending"] as const;
+export type CheckoutPaymentErrorCode = (typeof knownPaymentErrors)[number] | "unknown";
+
+export class CheckoutPaymentError extends Error {
+  readonly code: CheckoutPaymentErrorCode;
+
+  constructor(code: CheckoutPaymentErrorCode) {
+    super(code);
+    this.name = "CheckoutPaymentError";
     this.code = code;
   }
 }
@@ -88,8 +126,14 @@ function parseReservation(data: unknown): CheckoutReservation {
   const { reservation_id, expires_at, subtotal_paise, items } = row;
   if (typeof reservation_id !== "string" || !reservation_id || typeof expires_at !== "string" ||
       !Number.isFinite(Date.parse(expires_at)) || typeof subtotal_paise !== "number" ||
-      !Number.isSafeInteger(subtotal_paise) || subtotal_paise <= 0 || !Array.isArray(items) ||
-      items.length === 0 || items.length > 50) {
+      !Number.isSafeInteger(subtotal_paise) || subtotal_paise <= 0) {
+    throw new CheckoutError("unknown");
+  }
+  return { id: reservation_id, expiresAt: expires_at, subtotalPaise: subtotal_paise, items: parseCheckoutItems(items, subtotal_paise) };
+}
+
+function parseCheckoutItems(items: unknown, subtotalPaise: number): CheckoutReservation["items"] {
+  if (!Array.isArray(items) || items.length === 0 || items.length > 50) {
     throw new CheckoutError("unknown");
   }
 
@@ -105,20 +149,56 @@ function parseReservation(data: unknown): CheckoutReservation {
   });
 
   const sum = lines.reduce((total, item) => total + item.unitPricePaise * item.quantity, 0);
-  if (sum !== subtotal_paise || new Set(lines.map((line) => line.productId)).size !== lines.length) {
+  if (sum !== subtotalPaise || new Set(lines.map((line) => line.productId)).size !== lines.length) {
     throw new CheckoutError("unknown");
   }
-  return { id: reservation_id, expiresAt: expires_at, subtotalPaise: subtotal_paise, items: lines };
+  return lines;
+}
+
+function parsePayment(data: unknown, expectedReservation: string): CheckoutPayment {
+  if (!isRecord(data)) throw new CheckoutPaymentError("unknown");
+  const { reservationId, status, orderId, amountPaise, currency, gateway } = data;
+  if (reservationId !== expectedReservation || currency !== "INR" || typeof amountPaise !== "number" ||
+      !Number.isSafeInteger(amountPaise) || amountPaise < 100 ||
+      (status !== "pending" && status !== "confirmed" && status !== "refund_required") ||
+      (status === "confirmed" ? typeof orderId !== "string" || !orderId : orderId !== null)) {
+    throw new CheckoutPaymentError("unknown");
+  }
+  let sandboxGateway: CheckoutPayment["gateway"] = null;
+  if (gateway !== null) {
+    if (status !== "pending" || !isRecord(gateway) ||
+        typeof gateway.keyId !== "string" || !/^rzp_test_[A-Za-z0-9]+$/.test(gateway.keyId) ||
+        typeof gateway.orderId !== "string" || !/^order_[A-Za-z0-9]+$/.test(gateway.orderId)) {
+      throw new CheckoutPaymentError("unknown");
+    }
+    sandboxGateway = { keyId: gateway.keyId, orderId: gateway.orderId };
+  }
+  return {
+    reservationId: expectedReservation, status, orderId: typeof orderId === "string" ? orderId : null, amountPaise, currency,
+    gateway: sandboxGateway
+  };
+}
+
+function parseCustomerOrder(row: unknown): CustomerOrder {
+  if (!isRecord(row)) throw new CheckoutError("unknown");
+  const { order_id, reservation_id, status, subtotal_paise, created_at, items } = row;
+  if (typeof order_id !== "string" || !order_id || typeof reservation_id !== "string" || !reservation_id ||
+      status !== "confirmed" || typeof subtotal_paise !== "number" || !Number.isSafeInteger(subtotal_paise) ||
+      subtotal_paise <= 0 || typeof created_at !== "string" || !Number.isFinite(Date.parse(created_at))) {
+    throw new CheckoutError("unknown");
+  }
+  return { id: order_id, reservationId: reservation_id, status, subtotalPaise: subtotal_paise, createdAt: created_at,
+    items: parseCheckoutItems(items, subtotal_paise) };
 }
 
 export function createStorefrontClient({ url, publishableKey }: { url: string; publishableKey: string }) {
   const base = url.replace(/\/+$/, "");
 
-  async function rpc(name: string, params: Record<string, unknown>, accessToken?: string): Promise<unknown> {
+  async function postJson(path: string, params: Record<string, unknown>, accessToken?: string, timeoutMs = 8_000) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8_000);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetch(`${base}/rest/v1/rpc/${name}`, {
+      const response = await fetch(`${base}${path}`, {
         method: "POST",
         headers: {
           apikey: publishableKey,
@@ -128,20 +208,21 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
         body: JSON.stringify(params),
         signal: controller.signal
       });
-      if (!response.ok) {
-        if (accessToken) {
-          const error: unknown = await response.json().catch(() => null);
-          const code = isRecord(error) && error.code === "P0001"
-            ? knownCheckoutErrors.find((candidate) => candidate === error.message)
-            : undefined;
-          throw new CheckoutError(code ?? "unknown");
-        }
-        throw new Error("ZooGet storefront request failed");
-      }
-      return await response.json();
+      const data: unknown = await response.json().catch(() => null);
+      return { ok: response.ok, data };
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  async function rpc(name: string, params: Record<string, unknown>, accessToken?: string): Promise<unknown> {
+    const { ok, data } = await postJson(`/rest/v1/rpc/${name}`, params, accessToken);
+    if (ok) return data;
+    if (!accessToken) throw new Error("ZooGet storefront request failed");
+    const code = isRecord(data) && data.code === "P0001"
+      ? knownCheckoutErrors.find((candidate) => candidate === data.message)
+      : undefined;
+    throw new CheckoutError(code ?? "unknown");
   }
 
   async function checkoutRpc(name: string, params: Record<string, unknown>, accessToken: string) {
@@ -151,6 +232,19 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
     } catch (error) {
       if (error instanceof CheckoutError) throw error;
       throw new CheckoutError("unknown");
+    }
+  }
+
+  async function paymentRequest(action: string, params: CheckoutPaymentConfirmation | { reservationId: string }, accessToken: string) {
+    if (!accessToken) throw new CheckoutPaymentError("unknown");
+    try {
+      const { ok, data } = await postJson("/functions/v1/checkout-payment", { action, ...params }, accessToken, 30_000);
+      if (ok) return parsePayment(data, params.reservationId);
+      const code = isRecord(data) ? knownPaymentErrors.find((candidate) => candidate === data.code) : undefined;
+      throw new CheckoutPaymentError(code ?? "unknown");
+    } catch (error) {
+      if (error instanceof CheckoutPaymentError) throw error;
+      throw new CheckoutPaymentError("unknown");
     }
   }
 
@@ -186,6 +280,24 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
       const released = await checkoutRpc("release_checkout_v1", { p_reservation_id: reservationId }, accessToken);
       if (typeof released !== "boolean") throw new CheckoutError("unknown");
       return released;
+    },
+
+    startPayment(reservationId: string, accessToken: string) {
+      return paymentRequest("start", { reservationId }, accessToken);
+    },
+
+    confirmPayment(confirmation: CheckoutPaymentConfirmation, accessToken: string) {
+      return paymentRequest("confirm", confirmation, accessToken);
+    },
+
+    getPaymentStatus(reservationId: string, accessToken: string) {
+      return paymentRequest("status", { reservationId }, accessToken);
+    },
+
+    async getOrders(accessToken: string) {
+      const rows = await checkoutRpc("customer_orders_v1", {}, accessToken);
+      if (!Array.isArray(rows) || rows.length > 25) throw new CheckoutError("unknown");
+      return rows.map(parseCustomerOrder);
     }
   };
 }

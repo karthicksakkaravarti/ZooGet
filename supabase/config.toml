@@ -9,3 +9,9 @@ major_version = 17
 
 [db.seed]
 enabled = false
+
+[functions.checkout-payment]
+verify_jwt = true
+
+[functions.razorpay-webhook]
+verify_jwt = false

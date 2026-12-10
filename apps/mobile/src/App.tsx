@@ -18,6 +18,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { AccountSheet } from './AccountSheet';
 import { BasketSheet } from './BasketSheet';
+import { OrdersSheet } from './OrdersSheet';
 import { copy } from './copy';
 import { services } from './services';
 import { colors, common } from './theme';
@@ -57,6 +58,7 @@ function Storefront() {
   const [basket, setBasket] = useState<Record<string, number>>({});
   const [basketOpen, setBasketOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [ordersOwner, setOrdersOwner] = useState<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const signedPhone = session?.user.phone ?? null;
 
@@ -79,7 +81,10 @@ function Storefront() {
     if (services.kind !== 'connected') return;
 
     const { auth } = services;
-    const { data: { subscription } } = auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
+    const { data: { subscription } } = auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      if (!nextSession) setOrdersOwner(null);
+    });
     const listener = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void auth.startAutoRefresh();
@@ -214,6 +219,15 @@ function Storefront() {
         <View style={styles.topbar}>
           <Text accessibilityRole="header" style={styles.brand}>ZooGet</Text>
           <View style={styles.headerActions}>
+            {services.kind === 'connected' && session && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setOrdersOwner(session.user.id)}
+                style={styles.headerButton}
+              >
+                <Text style={common.quietButtonText}>{t.orders}</Text>
+              </Pressable>
+            )}
             {services.kind === 'connected' && (
               <Pressable
                 accessibilityRole="button"
@@ -313,6 +327,15 @@ function Storefront() {
         onClose={() => setBasketOpen(false)}
         onRemove={(id) => changeQuantity(id, -1)}
       />
+
+      {session && session.user.id === ordersOwner && (
+        <OrdersSheet
+          key={session.user.id}
+          language={language}
+          accessToken={session.access_token}
+          onClose={() => setOrdersOwner(null)}
+        />
+      )}
 
       {accountOpen && services.kind === 'connected' && (
         <AccountSheet

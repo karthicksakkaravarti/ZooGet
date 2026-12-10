@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -8,11 +8,14 @@ import {
   type CatalogProduct, type CheckoutErrorCode, type CheckoutRequest, type CheckoutReservation, type Language
 } from "@zooget/core";
 import { copy } from "./copy";
+import { OrderHistory } from "./order-history";
+import { SandboxPayment } from "./sandbox-payment";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
 const configured = Boolean(url && publishableKey);
 const preview = !url && !publishableKey;
+const sandboxPaymentsEnabled = process.env.NEXT_PUBLIC_ENABLE_SANDBOX_PAYMENTS === "true";
 const storefront = url && publishableKey ? createStorefrontClient({ url, publishableKey }) : null;
 const categories = ["all", "pantry", "produce", "household"] as const;
 
@@ -120,11 +123,18 @@ export default function Storefront() {
   const [coverage, setCoverage] = useState<CoverageStatus>();
   const [deliveryPoint, setDeliveryPoint] = useState<DeliveryPoint>();
   const [checkout, setCheckout] = useState<CheckoutState>({ status: "idle" });
+  const [paymentWorking, setPaymentWorking] = useState(false);
+  const [orderRevision, setOrderRevision] = useState(0);
   const checkoutInFlight = useRef(false);
-  const checkoutLocked = checkout.status !== "idle";
+  const heldId = useRef<string | null>(null);
+  const checkoutLocked = checkout.status !== "idle" || paymentWorking;
   const reservation = checkout.status === "held" ? checkout.reservation : null;
   const checkoutError = checkout.status === "retry" ? "unknown" : checkout.status === "idle" ? checkout.error : undefined;
   const labels = copy[language];
+  const getOrders = useCallback(async () => {
+    if (!storefront || !session?.access_token) throw new Error("Order history unavailable");
+    return storefront.getOrders(session.access_token);
+  }, [session?.access_token]);
 
   useEffect(() => { document.documentElement.lang = language; }, [language]);
 
@@ -138,6 +148,7 @@ export default function Storefront() {
   }, [authClient]);
 
   useEffect(() => {
+    heldId.current = reservation?.id ?? null;
     if (!reservation) return;
     const expiry = setTimeout(() => {
       setCheckout((current) => current.status === "held" && current.reservation.id === reservation.id
@@ -244,6 +255,29 @@ export default function Storefront() {
     }
   }
 
+  function lockPayment() {
+    if (checkoutInFlight.current) return undefined;
+    checkoutInFlight.current = true;
+    setPaymentWorking(true);
+    return () => {
+      checkoutInFlight.current = false;
+      setPaymentWorking(false);
+    };
+  }
+
+  function onPaymentConfirmed(reservationId: string) {
+    if (heldId.current === reservationId) {
+      heldId.current = null;
+      setBasket({});
+    }
+    setCheckout((current) => {
+      const matchingHold = current.status === "held" && current.reservation.id === reservationId;
+      const expiredHold = current.status === "idle" && current.error === "reservation_expired";
+      return matchingHold || expiredHold ? { status: "idle" } : current;
+    });
+    setOrderRevision((current) => current + 1);
+  }
+
   return <>
     <header className="topbar">
       <div className="shell nav-inner">
@@ -252,6 +286,7 @@ export default function Storefront() {
           <button className="quiet language" lang={language === "en" ? "ta" : "en"}
             onClick={() => setLanguage(language === "en" ? "ta" : "en")}>{language === "en" ? "தமிழ்" : "English"}</button>
           {authClient && <Account labels={labels} client={authClient} signedIn={Boolean(session)} checkoutLocked={checkoutLocked} />}
+          {storefront && session && <OrderHistory key={session.user.id} language={language} getOrders={getOrders} orderRevision={orderRevision} />}
           <a href="#basket" className="basket-link">{labels.basket}{count > 0 && <span>{count}</span>}</a>
         </div>
       </div>
@@ -320,15 +355,18 @@ export default function Storefront() {
             <p role="status">{labels.held} {new Intl.DateTimeFormat(language === "ta" ? "ta-IN" : "en-IN", { hour: "numeric", minute: "2-digit" }).format(new Date(checkout.reservation.expiresAt))}</p>
             <p>{labels.heldNote}</p>
             {checkout.release === "error" && <p className="error" role="alert">{labels.releaseError}</p>}
-            <button className="quiet" onClick={releaseBasket} disabled={checkout.release === "running"}>{checkout.release === "running" ? labels.releasing : labels.release}</button>
+            <button className="quiet" onClick={releaseBasket} disabled={checkout.release === "running" || paymentWorking}>{checkout.release === "running" ? labels.releasing : labels.release}</button>
           </div> : <>
             {checkoutError && <p className="error checkout-error" role="alert">{labels.checkoutErrors[checkoutError]}</p>}
-            {session && deliveryPoint && count > 0 && <button className="primary checkout-button" onClick={reserveBasket} disabled={checkout.status === "checking"}>
+            {session && deliveryPoint && count > 0 && <button className="primary checkout-button" onClick={reserveBasket} disabled={checkout.status === "checking" || paymentWorking}>
               {checkout.status === "checking" ? labels.reserving : checkout.status === "retry" ? labels.retry : labels.reserve}
             </button>}
             {configured && count > 0 && (!session || !deliveryPoint) && <p className="basket-note">{labels.reserveHint}</p>}
             {(!configured || count === 0) && <p className="basket-note">{labels.comingSoon}</p>}
           </>}
+          {sandboxPaymentsEnabled && storefront && session && <SandboxPayment key={session.user.id} reservation={reservation}
+            releasePending={checkout.status === "held" && checkout.release === "running"} client={storefront}
+            accessToken={session.access_token} labels={labels} lockPayment={lockPayment} onConfirmed={onPaymentConfirmed} />}
         </aside>
       </div>
     </main>

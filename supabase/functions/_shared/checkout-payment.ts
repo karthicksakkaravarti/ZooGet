@@ -1,0 +1,209 @@
+import { failure, fetchJson, json, parseJson, PaymentFault, readBody, record, uuid } from './payment-http.ts';
+import {
+  parsePayment, providerOrderId, providerPaymentId, razorpay, testKeyId, verifyCheckoutSignature, verifySignature,
+  type RazorpayConfig, type VerifiedPayment
+} from './razorpay.ts';
+
+type PaymentConfig = {
+  databaseUrl: string;
+  anonKey: string;
+  serviceRoleKey: string;
+  razorpay: RazorpayConfig;
+};
+
+type PaymentStatus = 'pending' | 'confirmed' | 'refund_required';
+
+type Attempt = {
+  reservationId: string;
+  receipt: string;
+  amountPaise: number;
+  providerOrderId: string | null;
+  status: PaymentStatus;
+  orderId: string | null;
+};
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'apikey, authorization, content-type, x-client-info',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS'
+};
+
+export function paymentConfig(env: (key: string) => string | undefined): PaymentConfig | null {
+  const databaseUrl = env('SUPABASE_URL')?.trim().replace(/\/+$/, '');
+  const anonKey = env('SUPABASE_ANON_KEY')?.trim();
+  const serviceRoleKey = env('SUPABASE_SERVICE_ROLE_KEY')?.trim();
+  const keyId = env('RAZORPAY_TEST_KEY_ID')?.trim();
+  const keySecret = env('RAZORPAY_TEST_KEY_SECRET')?.trim();
+  const webhookSecret = env('RAZORPAY_TEST_WEBHOOK_SECRET')?.trim();
+  if (!databaseUrl || !anonKey || !serviceRoleKey || !keyId || !testKeyId.test(keyId) || !keySecret || !webhookSecret) return null;
+  return { databaseUrl, anonKey, serviceRoleKey, razorpay: { keyId, keySecret, webhookSecret } };
+}
+
+function parseAttempt(data: unknown): Attempt | null {
+  if (Array.isArray(data) && data.length === 0) return null;
+  const row = Array.isArray(data) && data.length === 1 ? record(data[0]) : {};
+  const { reservation_id, receipt, amount_paise, provider_order_id, status, order_id } = row;
+  if (typeof reservation_id !== 'string' || !uuid.test(reservation_id) || typeof receipt !== 'string' ||
+      !/^[A-Za-z0-9_-]{1,40}$/.test(receipt) || typeof amount_paise !== 'number' || !Number.isSafeInteger(amount_paise) ||
+      amount_paise < 100 || (provider_order_id !== null && (typeof provider_order_id !== 'string' || !providerOrderId.test(provider_order_id))) ||
+      (status !== 'pending' && status !== 'confirmed' && status !== 'refund_required') ||
+      (status === 'confirmed' ? typeof order_id !== 'string' || !uuid.test(order_id) : order_id !== null)) {
+    throw new PaymentFault(503, 'payment_pending');
+  }
+  return {
+    reservationId: reservation_id, receipt, amountPaise: amount_paise, providerOrderId: provider_order_id,
+    status, orderId: typeof order_id === 'string' ? order_id : null
+  };
+}
+
+function checkoutDatabase(config: PaymentConfig, fetcher: typeof fetch) {
+  async function rpc(name: string, body: Record<string, unknown>) {
+    const { response, data } = await fetchJson(fetcher, `${config.databaseUrl}/rest/v1/rpc/${name}`, {
+      method: 'POST',
+      headers: {
+        apikey: config.serviceRoleKey,
+        Authorization: `Bearer ${config.serviceRoleKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body)
+    });
+    if (!response.ok) {
+      const error = data && typeof data === 'object' ? data as Record<string, unknown> : {};
+      if (error.code === 'P0001' && error.message === 'reservation_expired') throw new PaymentFault(409, 'reservation_expired');
+      if (error.code === 'P0001' && ['payment_mismatch', 'payment_conflict'].includes(String(error.message))) {
+        throw new PaymentFault(409, 'payment_mismatch');
+      }
+      throw new PaymentFault(503, 'payment_pending');
+    }
+    return parseAttempt(data);
+  }
+
+  return {
+    async signedInUser(request: Request) {
+      const authorization = request.headers.get('authorization');
+      if (!authorization || !/^Bearer [^\s]+$/i.test(authorization)) throw new PaymentFault(401, 'unauthorized');
+      const { response, data } = await fetchJson(fetcher, `${config.databaseUrl}/auth/v1/user`, {
+        headers: { apikey: config.anonKey, Authorization: authorization }
+      });
+      if (response.status >= 500) throw new PaymentFault(503, 'payment_pending');
+      if (!response.ok) throw new PaymentFault(401, 'unauthorized');
+      const { id } = record(data);
+      if (typeof id !== 'string' || !uuid.test(id)) throw new PaymentFault(401, 'unauthorized');
+      return id;
+    },
+    prepare: (userId: string, reservationId: string) => rpc('prepare_checkout_payment_v1', {
+      p_user_id: userId, p_reservation_id: reservationId
+    }),
+    get: (userId: string, reservationId: string) => rpc('get_checkout_payment_v1', {
+      p_user_id: userId, p_reservation_id: reservationId
+    }),
+    bind: (userId: string, attempt: Attempt, id: string) => rpc('bind_checkout_payment_v1', {
+      p_user_id: userId, p_reservation_id: attempt.reservationId, p_provider_order_id: id,
+      p_amount_paise: attempt.amountPaise, p_currency: 'INR'
+    }),
+    recordCapture: (payment: VerifiedPayment) => rpc('record_checkout_capture_v1', {
+      p_provider_order_id: payment.orderId, p_provider_payment_id: payment.id,
+      p_amount_paise: payment.amountPaise, p_currency: payment.currency
+    })
+  };
+}
+
+function view(attempt: Attempt, gatewayKey?: string) {
+  return {
+    reservationId: attempt.reservationId, status: attempt.status, orderId: attempt.orderId,
+    amountPaise: attempt.amountPaise, currency: 'INR',
+    gateway: gatewayKey && attempt.status === 'pending' && attempt.providerOrderId
+      ? { keyId: gatewayKey, orderId: attempt.providerOrderId } : null
+  };
+}
+
+function matchPayment(attempt: Attempt, payment: VerifiedPayment) {
+  if (payment.orderId !== attempt.providerOrderId || payment.amountPaise !== attempt.amountPaise) {
+    throw new PaymentFault(409, 'payment_mismatch');
+  }
+}
+
+export function checkoutPaymentHandler(config: PaymentConfig | null, fetcher: typeof fetch = fetch) {
+  return async (request: Request): Promise<Response> => {
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    if (request.method !== 'POST') return json({ code: 'invalid_request' }, 405, cors);
+    if (!config) return json({ code: 'payment_disabled' }, 503, cors);
+
+    try {
+      const input = parseJson(await readBody(request, 4096));
+      const { action, reservationId } = input;
+      if (typeof reservationId !== 'string' || !uuid.test(reservationId) ||
+          (action !== 'start' && action !== 'confirm' && action !== 'status')) {
+        throw new PaymentFault(400, 'invalid_request');
+      }
+
+      const database = checkoutDatabase(config, fetcher);
+      const gateway = razorpay(config.razorpay, fetcher);
+      const userId = await database.signedInUser(request);
+      let attempt = action === 'start' ? await database.prepare(userId, reservationId) : await database.get(userId, reservationId);
+      if (!attempt) throw new PaymentFault(404, 'reservation_expired');
+      if (attempt.status !== 'pending') return json(view(attempt), 200, cors);
+
+      if (action === 'start' && !attempt.providerOrderId) {
+        const id = await gateway.ensureOrder(attempt.receipt, attempt.amountPaise);
+        attempt = await database.bind(userId, attempt, id);
+        if (!attempt || attempt.providerOrderId !== id) throw new PaymentFault(503, 'payment_pending');
+      }
+
+      if (action === 'confirm') {
+        const { providerOrderId: inputOrder, providerPaymentId: inputPayment, providerSignature } = input;
+        if (!attempt.providerOrderId || inputOrder !== attempt.providerOrderId || typeof inputPayment !== 'string' ||
+            !providerPaymentId.test(inputPayment) || typeof providerSignature !== 'string' ||
+            !await verifyCheckoutSignature(config.razorpay.keySecret, attempt.providerOrderId, inputPayment, providerSignature)) {
+          throw new PaymentFault(400, 'invalid_request');
+        }
+        const payment = await gateway.getPayment(inputPayment);
+        matchPayment(attempt, payment);
+        if (payment.id !== inputPayment) throw new PaymentFault(409, 'payment_mismatch');
+        if (payment.captured) {
+          attempt = await database.recordCapture(payment);
+          if (!attempt) throw new PaymentFault(503, 'payment_pending');
+        }
+      } else if (attempt.status === 'pending' && attempt.providerOrderId) {
+        const captures = await gateway.listCapturedPayments(attempt.providerOrderId);
+        for (const payment of captures) {
+          matchPayment(attempt, payment);
+          if (!payment.captured || !await database.recordCapture(payment)) throw new PaymentFault(503, 'payment_pending');
+        }
+        if (captures.length) {
+          attempt = await database.get(userId, reservationId);
+          if (!attempt) throw new PaymentFault(503, 'payment_pending');
+        }
+      }
+
+      return json(view(attempt, action === 'start' ? config.razorpay.keyId : undefined), 200, cors);
+    } catch (error) {
+      return failure(error, cors);
+    }
+  };
+}
+
+export function razorpayWebhookHandler(config: PaymentConfig | null, fetcher: typeof fetch = fetch) {
+  return async (request: Request): Promise<Response> => {
+    if (request.method !== 'POST') return json({ code: 'invalid_request' }, 405);
+    if (!config) return json({ code: 'payment_disabled' }, 503);
+
+    try {
+      const bytes = await readBody(request, 65_536);
+      if (!await verifySignature(config.razorpay.webhookSecret, bytes, request.headers.get('x-razorpay-signature'))) {
+        throw new PaymentFault(401, 'unauthorized');
+      }
+      const event = parseJson(bytes);
+      if (event.event === 'payment.captured') {
+        const payment = parsePayment(record(record(event.payload).payment).entity);
+        if (!payment.captured) throw new PaymentFault(409, 'payment_mismatch');
+        // The payment ID is unique in the capture ledger, including webhook and client replays.
+        const result = await checkoutDatabase(config, fetcher).recordCapture(payment);
+        if (!result) throw new PaymentFault(503, 'payment_pending');
+      }
+      return json({ received: true });
+    } catch (error) {
+      return failure(error);
+    }
+  };
+}

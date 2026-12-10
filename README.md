@@ -19,7 +19,7 @@ With no Supabase configuration, the apps show a sample catalog and let you previ
 pnpm check
 ```
 
-This runs workspace type checks, shared regression tests, and the Next.js production build. GitHub Actions runs the same checks for pull requests and pushes to `main`.
+This runs workspace type checks, storefront and payment-handler regression tests, and the Next.js production build. GitHub Actions runs the same checks for pull requests and pushes to `main`.
 
 ## Connect Supabase staging
 
@@ -42,9 +42,15 @@ These client variables are public by design. Keep database passwords, secret key
 
 ### Checkout reservations
 
-With a signed-in customer, a verified location, and an enabled checkout hub, the storefront can hold basket stock for ten minutes. PostgreSQL validates the quantities and delivery area, records the current prices, and releases availability when the hold expires or the customer releases it. A retry after a connection failure reuses the same request ID. The migration initializes checkout in the closed state. Payment and order creation are separate steps.
+With a signed-in customer, a verified location, and an enabled checkout hub, the storefront can hold basket stock for ten minutes. PostgreSQL validates the quantities and delivery area, records the current prices, and releases availability when the hold expires or the customer releases it. A retry after a connection failure reuses the same request ID. The migration initializes checkout in the closed state.
 
 Run the database tests against the local Supabase stack with `supabase start`, `supabase db reset`, and `supabase test db`.
+
+### Sandbox checkout and orders
+
+After applying the staging migrations, deploy `checkout-payment` and `razorpay-webhook` using the Supabase CLI. Set `RAZORPAY_TEST_KEY_ID`, `RAZORPAY_TEST_KEY_SECRET`, and `RAZORPAY_TEST_WEBHOOK_SECRET` in the staging project's Edge Function secrets. Keep the web flag `NEXT_PUBLIC_ENABLE_SANDBOX_PAYMENTS` off until an isolated checkout hub, test stock, phone sign-in, and the gateway are ready for testing. Enable the flag on the web preview for the sandbox run. The payment handlers require a Razorpay test-mode key ID.
+
+Set up UPI and automatic capture in Razorpay test mode, and route its signed `payment.captured` webhook to `/functions/v1/razorpay-webhook` on staging. The server verifies a capture and creates the order together with the stock update. Late or unfulfillable captures enter the refund review ledger. Confirmed orders appear in the signed-in customer's web and mobile order history. Use the web preview to initiate a test payment and mobile to review its confirmed order. [Razorpay checkout setup](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps), [Webhook validation](https://razorpay.com/docs/webhooks/validate-test)
 
 ## Deploy the web app on Vercel
 
