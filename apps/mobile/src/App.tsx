@@ -1,3 +1,4 @@
+import type { Session } from '@supabase/supabase-js';
 import { type CatalogProduct, type Language, formatPrice, sampleCatalog } from '@zooget/core';
 import * as Location from 'expo-location';
 import { StatusBar } from 'expo-status-bar';
@@ -5,7 +6,6 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,9 +17,11 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { AccountSheet } from './AccountSheet';
+import { BasketSheet } from './BasketSheet';
 import { copy } from './copy';
 import { services } from './services';
 import { colors, common } from './theme';
+import { type VerifiedLocation, useBasketReservation } from './useBasketReservation';
 
 const categories = ['all', 'pantry', 'produce', 'household'] as const;
 type Category = (typeof categories)[number];
@@ -49,12 +51,14 @@ function Storefront() {
   const [category, setCategory] = useState<Category>('all');
   const [search, setSearch] = useState('');
   const [location, setLocation] = useState<LocationStatus>('idle');
+  const [verifiedLocation, setVerifiedLocation] = useState<VerifiedLocation | null>(null);
   const [catalog, setCatalog] = useState(initialCatalog);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [basket, setBasket] = useState<Record<string, number>>({});
   const [basketOpen, setBasketOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [signedPhone, setSignedPhone] = useState<string | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const signedPhone = session?.user.phone ?? null;
 
   const { width, fontScale } = useWindowDimensions();
   const singleColumn = width < 350 || fontScale > 1.35;
@@ -75,9 +79,7 @@ function Storefront() {
     if (services.kind !== 'connected') return;
 
     const { auth } = services;
-    const { data: { subscription } } = auth.onAuthStateChange((_event, session) => {
-      setSignedPhone(session?.user.phone ?? null);
-    });
+    const { data: { subscription } } = auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
     const listener = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void auth.startAutoRefresh();
@@ -107,15 +109,21 @@ function Storefront() {
   });
   const itemCount = basketLines.reduce((total, line) => total + line.quantity, 0);
   const subtotal = basketLines.reduce((total, line) => total + line.quantity * line.product.pricePaise, 0);
+  const checkout = useBasketReservation(
+    session,
+    verifiedLocation,
+    basketLines.map(({ product, quantity }) => ({ productId: product.id, quantity })),
+  );
 
   async function checkLocation() {
-    if (location === 'checking') return;
+    if (location === 'checking' || checkout.locked) return;
     if (services.kind === 'preview') {
       setLocation('locationPreview');
       return;
     }
     if (services.kind !== 'connected') return;
 
+    setVerifiedLocation(null);
     setLocation('checking');
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
@@ -123,8 +131,9 @@ function Storefront() {
         setLocation('locationPermission');
         return;
       }
-      const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-      const inside = await services.storefront.checkServiceability(coords.latitude, coords.longitude);
+      const { coords: { latitude, longitude } } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      const inside = await services.storefront.checkServiceability(latitude, longitude);
+      if (inside) setVerifiedLocation({ latitude, longitude });
       setLocation(inside ? 'locationIn' : 'locationOut');
     } catch {
       setLocation('locationError');
@@ -132,6 +141,7 @@ function Storefront() {
   }
 
   function changeQuantity(id: string, change: number) {
+    if (checkout.locked) return;
     setBasket((current) => {
       const quantity = Math.max(0, Math.min(99, (current[id] ?? 0) + change));
       if (!quantity) {
@@ -184,9 +194,9 @@ function Storefront() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`${t.add} ${name}`}
-                disabled={quantity === 99}
+                disabled={quantity === 99 || checkout.locked}
                 onPress={() => changeQuantity(product.id, 1)}
-                style={[common.button, quantity === 99 && common.disabled]}
+                style={[common.button, (quantity === 99 || checkout.locked) && common.disabled]}
               >
                 <Text style={common.buttonText}>{quantity ? `${t.add} (${quantity})` : t.add}</Text>
               </Pressable>
@@ -205,7 +215,12 @@ function Storefront() {
           <Text accessibilityRole="header" style={styles.brand}>ZooGet</Text>
           <View style={styles.headerActions}>
             {services.kind === 'connected' && (
-              <Pressable accessibilityRole="button" onPress={() => setAccountOpen(true)} style={styles.headerButton}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={checkout.locked}
+                onPress={() => setAccountOpen(true)}
+                style={[styles.headerButton, checkout.locked && common.disabled]}
+              >
                 <Text style={common.quietButtonText}>{signedPhone ? t.account : t.signIn}</Text>
               </Pressable>
             )}
@@ -228,9 +243,9 @@ function Storefront() {
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ busy: location === 'checking' }}
-              disabled={location === 'checking'}
+              disabled={location === 'checking' || checkout.locked}
               onPress={checkLocation}
-              style={[styles.locationButton, location === 'checking' && common.disabled]}
+              style={[styles.locationButton, (location === 'checking' || checkout.locked) && common.disabled]}
             >
               <Text style={styles.locationButtonText}>{location === 'checking' ? t.checking : t.checkLocation}</Text>
             </Pressable>
@@ -288,52 +303,16 @@ function Storefront() {
         </Pressable>
       </View>
 
-      <Modal
-        animationType="slide"
-        presentationStyle="pageSheet"
+      <BasketSheet
+        language={language}
         visible={basketOpen}
-        onRequestClose={() => setBasketOpen(false)}
-      >
-        <SafeAreaView style={common.sheetBackground}>
-          <ScrollView contentContainerStyle={common.sheetContent}>
-            <View style={common.sheetHeader}>
-              <Text accessibilityRole="header" style={common.title}>{t.basket}</Text>
-              <Pressable accessibilityRole="button" onPress={() => setBasketOpen(false)} style={common.quietButton}>
-                <Text style={common.quietButtonText}>{t.close}</Text>
-              </Pressable>
-            </View>
-
-            {!basketLines.length && <Text style={common.body}>{t.emptyBasket}</Text>}
-            {basketLines.map(({ product, quantity }) => {
-              const name = productName(product, language);
-              return (
-                <View key={product.id} style={styles.basketLine}>
-                  <View style={styles.productDetails}>
-                    <Text style={styles.productName}>{name}</Text>
-                    <Text style={common.muted}>{product.packSize} × {quantity}</Text>
-                    <Text style={styles.price}>{formatPrice(product.pricePaise * quantity, language)}</Text>
-                  </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${t.remove} ${name}`}
-                    onPress={() => changeQuantity(product.id, -1)}
-                    style={common.quietButton}
-                  >
-                    <Text style={common.quietButtonText}>{t.remove}</Text>
-                  </Pressable>
-                </View>
-              );
-            })}
-            {basketLines.length > 0 && (
-              <View style={styles.subtotal}>
-                <Text style={common.body}>{t.subtotal}</Text>
-                <Text style={styles.price}>{formatPrice(subtotal, language)}</Text>
-              </View>
-            )}
-            <Text style={common.muted}>{t.orderingPaused}</Text>
-          </ScrollView>
-        </SafeAreaView>
-      </Modal>
+        lines={basketLines}
+        subtotal={subtotal}
+        signedIn={Boolean(session)}
+        checkout={checkout}
+        onClose={() => setBasketOpen(false)}
+        onRemove={(id) => changeQuantity(id, -1)}
+      />
 
       {accountOpen && services.kind === 'connected' && (
         <AccountSheet
@@ -414,13 +393,4 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
     gap: 6,
   },
-  basketLine: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    alignItems: 'center',
-    paddingVertical: 10,
-    gap: 12,
-  },
-  subtotal: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 },
 });

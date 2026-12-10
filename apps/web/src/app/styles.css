@@ -74,6 +74,10 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .basket h2 span { min-width: 30px; text-align: center; background: var(--green); border-radius: 7px; padding: 5px; font-size: 13px; }
 .basket-empty { padding-block: 20px; color: var(--muted); font-size: 14px; }
 .basket-note { padding-top: 12px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 13px; line-height: 1.45; }
+.checkout-actions { display: grid; gap: 9px; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 13px; line-height: 1.45; }
+.checkout-actions p:first-child { font-weight: 700; }
+.checkout-button { width: 100%; margin-top: 8px; }
+.checkout-error { margin-block: 7px; }
 .basket-line, .subtotal { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-block: 13px; font-size: 14px; }
 .basket-line p { margin-top: 3px; color: var(--muted); }
 .basket-line + .basket-line, .subtotal { border-top: 1px solid var(--rule); }

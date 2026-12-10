@@ -40,6 +40,12 @@ Set the project URL and publishable key together for each storefront. Copy the r
 
 These client variables are public by design. Keep database passwords, secret keys, service-role keys, and deployment credentials out of this repository and client builds. Configure Supabase phone authentication and its SMS provider before testing OTP on the staging app.
 
+### Checkout reservations
+
+With a signed-in customer, a verified location, and an enabled checkout hub, the storefront can hold basket stock for ten minutes. PostgreSQL validates the quantities and delivery area, records the current prices, and releases availability when the hold expires or the customer releases it. A retry after a connection failure reuses the same request ID. The migration initializes checkout in the closed state. Payment and order creation are separate steps.
+
+Run the database tests against the local Supabase stack with `supabase start`, `supabase db reset`, and `supabase test db`.
+
 ## Deploy the web app on Vercel
 
 Import the GitHub repository, select **Next.js**, and set the **Root Directory** to `apps/web`. Keep **Include files outside the root directory in the Build Step** enabled for the shared workspace package. Use Node.js 24.x and the detected pnpm lockfile. Set both `NEXT_PUBLIC_SUPABASE_*` values for the preview environment when staging is ready, then redeploy to bake them into the browser build. Vercel hosts the web storefront. Expo builds the Android and iOS clients.

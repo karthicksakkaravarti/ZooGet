@@ -25,8 +25,9 @@ select ok(
 );
 select is(
   (select count(*) from pg_class where relnamespace = 'zooget_private'::regnamespace
+    and relname in ('cities', 'hubs', 'service_zones', 'products', 'hub_catalog')
     and relkind = 'r' and relrowsecurity), 5::bigint,
-  'All private tables have row-level security enabled'
+  'The private foundation tables have row-level security enabled'
 );
 
 -- This synthetic rectangle exists only inside the rolled-back test transaction.
