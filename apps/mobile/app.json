@@ -6,18 +6,31 @@
     "scheme": "zooget",
     "platforms": ["ios", "android"],
     "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.zooget.customer"
     },
     "android": {
-      "package": "app.zooget.customer"
+      "package": "app.zooget.customer",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0B2245"
+      }
     },
     "plugins": [
       [
         "expo-location",
         {
           "locationWhenInUsePermission": "Allow ZooGet to check whether your location is in the delivery area."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 148,
+          "backgroundColor": "#FFF8EC"
         }
       ]
     ]

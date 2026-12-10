@@ -1,13 +1,15 @@
+import { brandColors } from '@zooget/core';
 import { StyleSheet } from 'react-native';
 
 export const colors = {
-  background: '#F8F7F1',
-  surface: '#FFFFFF',
-  ink: '#15382C',
-  muted: '#50655C',
-  accent: '#235A42',
-  pale: '#E3EDE2',
-  border: '#DAE2D7',
+  background: brandColors.cream,
+  surface: brandColors.paper,
+  ink: brandColors.navy,
+  muted: brandColors.muted,
+  accent: brandColors.marigold,
+  pale: brandColors.goldWash,
+  border: brandColors.line,
+  inputBorder: '#8E826E',
   alert: '#8F3827',
 };
 
@@ -22,7 +24,7 @@ export const common = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.inputBorder,
     backgroundColor: colors.surface,
     color: colors.ink,
     fontSize: 16,
@@ -36,9 +38,9 @@ export const common = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 12,
   },
-  buttonText: { color: colors.surface, fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  buttonText: { color: colors.ink, fontSize: 15, fontWeight: '800', textAlign: 'center' },
   quietButton: { minHeight: 44, justifyContent: 'center', paddingVertical: 8 },
-  quietButtonText: { color: colors.accent, fontSize: 15, fontWeight: '700' },
+  quietButtonText: { color: colors.ink, fontSize: 15, fontWeight: '700' },
   disabled: { opacity: 0.5 },
   sheetBackground: { flex: 1, backgroundColor: colors.background },
   sheetContent: { gap: 16, padding: 20, paddingBottom: 36, width: '100%', maxWidth: 580, alignSelf: 'center' },

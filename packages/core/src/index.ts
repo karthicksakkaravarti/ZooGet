@@ -1,3 +1,13 @@
+export const brandColors = {
+  navy: "#0B2245",
+  marigold: "#F5A000",
+  cream: "#FFF8EC",
+  paper: "#FFFFFF",
+  goldWash: "#FFF0CF",
+  line: "#E9DEC9",
+  muted: "#546278"
+} as const;
+
 export const cityCenterHubSlug = "ramanathapuram-city-center";
 
 export type Language = "en" | "ta";

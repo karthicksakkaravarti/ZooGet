@@ -9,6 +9,7 @@ import {
 } from "@zooget/core";
 import { copy } from "./copy";
 import { Account } from "./account";
+import { Brand } from "./brand";
 import { OrderHistory } from "./order-history";
 import { SandboxPayment } from "./sandbox-payment";
 
@@ -205,7 +206,7 @@ export default function Storefront() {
   return <>
     <header className="topbar">
       <div className="shell nav-inner">
-        <a className="brand" href="/" aria-label="ZooGet">Zoo<span>Get</span><i aria-hidden="true" /></a>
+        <Brand />
         <div className="nav-actions">
           <button className="quiet language" lang={language === "en" ? "ta" : "en"}
             onClick={() => setLanguage(language === "en" ? "ta" : "en")}>{language === "en" ? "தமிழ்" : "English"}</button>
@@ -225,7 +226,7 @@ export default function Storefront() {
           <button className="primary" onClick={checkCoverage} disabled={coverage === "locating" || checkoutLocked}>{labels.coverage}</button>
           {coverage && <p className="coverage" role="status">{labels[coverage]}</p>}
         </div>
-        <div className="hero-image"><Image src="/city-center-market.webp" alt="" fill sizes="(max-width: 640px) 100vw, 54vw" priority /></div>
+        <div className="hero-image"><Image src="/city-center-market.webp" alt="" fill sizes="(max-width: 710px) 100vw, 50vw" priority /></div>
       </section>
 
       <div className="shop">

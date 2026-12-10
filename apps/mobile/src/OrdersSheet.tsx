@@ -124,7 +124,7 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
           )}
           ListEmptyComponent={loading ? (
             <View style={styles.loading}>
-              <ActivityIndicator color={colors.accent} />
+              <ActivityIndicator color={colors.ink} />
               <Text accessibilityLiveRegion="polite" style={common.muted}>{t.ordersLoading}</Text>
             </View>
           ) : result.kind === 'error' ? (

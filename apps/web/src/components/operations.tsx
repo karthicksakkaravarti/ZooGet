@@ -8,6 +8,7 @@ import {
   type HubFulfillment, type Language
 } from "@zooget/core";
 import { Account } from "./account";
+import { Brand } from "./brand";
 import { copy } from "./copy";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
@@ -200,7 +201,7 @@ export function Operations() {
   return <>
     <header className="topbar">
       <div className="shell nav-inner">
-        <a className="brand" href="/" aria-label="ZooGet">Zoo<span>Get</span><i aria-hidden="true" /></a>
+        <Brand />
         <div className="nav-actions">
           <button className="quiet language" lang={language === "en" ? "ta" : "en"}
             onClick={() => setLanguage(language === "en" ? "ta" : "en")}>{language === "en" ? "தமிழ்" : "English"}</button>

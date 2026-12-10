@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -160,7 +161,7 @@ function Storefront() {
 
   function renderCatalog() {
     if (catalog.status === 'loading') {
-      return <ActivityIndicator accessibilityLabel={t.loading} color={colors.accent} />;
+      return <ActivityIndicator accessibilityLabel={t.loading} color={colors.ink} />;
     }
     if (catalog.status === 'unavailable') return <Text style={common.error}>{t.notConfigured}</Text>;
     if (catalog.status === 'error') {
@@ -201,7 +202,7 @@ function Storefront() {
                 accessibilityLabel={`${t.add} ${name}`}
                 disabled={quantity === 99 || checkout.locked}
                 onPress={() => changeQuantity(product.id, 1)}
-                style={[common.button, (quantity === 99 || checkout.locked) && common.disabled]}
+                style={[common.button, styles.addButton, (quantity === 99 || checkout.locked) && common.disabled]}
               >
                 <Text style={common.buttonText}>{quantity ? `${t.add} (${quantity})` : t.add}</Text>
               </Pressable>
@@ -217,7 +218,10 @@ function Storefront() {
       <StatusBar style="dark" />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.topbar}>
-          <Text accessibilityRole="header" style={styles.brand}>ZooGet</Text>
+          <View accessible accessibilityRole="header" accessibilityLabel="ZooGet" style={styles.brand}>
+            <Image source={require('../assets/zooget-mark.png')} style={styles.brandMark} />
+            <Image source={require('../assets/zooget-wordmark.png')} style={styles.wordmark} />
+          </View>
           <View style={styles.headerActions}>
             {services.kind === 'connected' && session && (
               <Pressable
@@ -242,7 +246,7 @@ function Storefront() {
               accessibilityRole="button"
               accessibilityLabel={language === 'en' ? 'தமிழ்' : 'English'}
               onPress={() => setLanguage(language === 'en' ? 'ta' : 'en')}
-              style={styles.headerButton}
+              style={[styles.headerButton, styles.languageButton]}
             >
               <Text style={common.quietButtonText}>{language === 'en' ? 'தமிழ்' : 'English'}</Text>
             </Pressable>
@@ -307,11 +311,11 @@ function Storefront() {
       </ScrollView>
 
       <View style={styles.basketBar}>
-        <Text style={common.muted}>{t.orderingPaused}</Text>
+        <Text style={[common.muted, styles.basketNotice]}>{t.orderingPaused}</Text>
         <Pressable
           accessibilityRole="button"
           onPress={() => setBasketOpen(true)}
-          style={common.button}
+          style={[common.button, styles.basketButton]}
         >
           <Text style={common.buttonText}>{t.basket} ({itemCount})</Text>
         </Pressable>
@@ -357,13 +361,16 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: { width: '100%', maxWidth: 680, alignSelf: 'center', padding: 18, gap: 23 },
   topbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 },
-  brand: { color: colors.ink, fontSize: 27, fontWeight: '800', letterSpacing: -0.8 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  brandMark: { width: 28, height: 36, resizeMode: 'contain' },
+  wordmark: { width: 110, height: 30, resizeMode: 'contain' },
   headerActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 4 },
-  headerButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
+  headerButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 10 },
+  languageButton: { borderRadius: 12, backgroundColor: colors.pale },
   hero: { backgroundColor: colors.ink, padding: 22, borderRadius: 20, gap: 12 },
-  heroLocation: { color: '#D3E8CA', fontSize: 14, fontWeight: '700' },
-  heroTitle: { color: colors.surface, fontSize: 30, lineHeight: 38, fontWeight: '800' },
-  heroCopy: { color: '#E3EDE2', fontSize: 15, lineHeight: 22 },
+  heroLocation: { color: colors.accent, fontSize: 14, fontWeight: '700' },
+  heroTitle: { color: colors.background, fontSize: 30, lineHeight: 38, fontWeight: '800' },
+  heroCopy: { color: colors.background, fontSize: 15, lineHeight: 22 },
   locationButton: {
     minHeight: 44,
     borderRadius: 12,
@@ -371,7 +378,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 8,
-    backgroundColor: colors.pale,
+    backgroundColor: colors.accent,
   },
   locationButtonText: { color: colors.ink, fontSize: 14, fontWeight: '700' },
   catalogSection: { gap: 12 },
@@ -387,7 +394,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
-  selectedChip: { borderColor: colors.accent, backgroundColor: colors.accent },
+  selectedChip: { borderColor: colors.ink, backgroundColor: colors.ink },
   chipText: { color: colors.ink, fontSize: 14, fontWeight: '600' },
   selectedChipText: { color: colors.surface },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 },
@@ -401,19 +408,25 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   fullWidthCard: { width: '100%' },
-  categoryText: { color: colors.accent, fontSize: 12, fontWeight: '700' },
+  categoryText: { color: colors.muted, fontSize: 12, fontWeight: '700' },
   productDetails: { flex: 1, gap: 2 },
   productName: { color: colors.ink, fontSize: 16, fontWeight: '700' },
   price: { color: colors.ink, fontSize: 16, fontWeight: '800' },
+  addButton: { backgroundColor: colors.pale },
   catalogError: { alignItems: 'flex-start' },
   basketBar: {
     width: '100%',
     maxWidth: 680,
     alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
     paddingHorizontal: 18,
     paddingVertical: 8,
     borderTopWidth: 1,
     borderTopColor: colors.border,
-    gap: 6,
+    gap: 10,
   },
+  basketNotice: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
+  basketButton: { minWidth: 112 },
 });
