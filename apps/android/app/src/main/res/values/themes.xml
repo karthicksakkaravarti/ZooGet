@@ -1,0 +1,10 @@
+<resources>
+    <color name="zoo_get_navy">#0B2245</color>
+    <color name="zoo_get_cream">#FFF8EC</color>
+    <style name="Theme.ZooGet" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/zoo_get_cream</item>
+        <item name="android:colorAccent">@color/zoo_get_navy</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

@@ -1,0 +1,35 @@
+<resources>
+    <string name="app_name" translatable="false">ZooGet</string>
+    <string name="city_center">Ramanathapuram city center</string>
+    <string name="hero_title">Groceries for the city center</string>
+    <string name="hero_copy">Browse everyday essentials for our first delivery area.</string>
+    <string name="check_location">Check my location</string>
+    <string name="location_checking">Checking your location…</string>
+    <string name="location_preview">Delivery checks will open once the city-center boundary is confirmed.</string>
+    <string name="location_permission">Allow location access to check your area.</string>
+    <string name="location_inside">You are in the configured delivery area.</string>
+    <string name="location_outside">Delivery is unavailable at this location.</string>
+    <string name="location_error">Could not check your location. Try again.</string>
+    <string name="shop_title">Shop essentials</string>
+    <string name="sample_catalog">Sample catalog</string>
+    <string name="search_groceries">Search groceries</string>
+    <string name="all_categories">All</string>
+    <string name="pantry">Pantry</string>
+    <string name="produce">Produce</string>
+    <string name="household">Household</string>
+    <string name="add">Add</string>
+    <string name="add_item">Add %1$s</string>
+    <string name="remove_item">Remove one %1$s</string>
+    <string name="basket">Basket</string>
+    <string name="basket_count">Basket (%1$d)</string>
+    <string name="subtotal">Item subtotal</string>
+    <string name="basket_empty">Your basket is empty.</string>
+    <string name="ordering_closed">Ordering is currently closed.</string>
+    <string name="close">Close</string>
+    <string name="catalog_loading">Loading groceries…</string>
+    <string name="catalog_error">The catalog could not be loaded.</string>
+    <string name="try_again">Try again</string>
+    <string name="connection_unavailable">The storefront connection is unavailable.</string>
+    <string name="catalog_empty">Products aren’t available yet.</string>
+    <string name="search_empty">No items match your search.</string>
+</resources>

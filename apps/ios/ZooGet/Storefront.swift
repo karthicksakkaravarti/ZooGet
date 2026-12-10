@@ -1,0 +1,128 @@
+import CoreLocation
+import Foundation
+
+enum Category: String, CaseIterable, Decodable, Identifiable {
+    case all, pantry, produce, household
+
+    var id: String { rawValue }
+}
+
+struct Product: Decodable, Identifiable {
+    let id: String
+    let nameEn: String
+    let nameTa: String
+    let packSize: String
+    let pricePaise: Int
+    let category: Category
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case nameEn = "name_en"
+        case nameTa = "name_ta"
+        case packSize = "pack_size"
+        case pricePaise = "price_paise"
+        case category
+    }
+
+    static let samples = [
+        Product(id: "ponni-rice", nameEn: "Ponni rice", nameTa: "பொன்னி அரிசி", packSize: "1 kg", pricePaise: 7_900, category: .pantry),
+        Product(id: "toor-dal", nameEn: "Toor dal", nameTa: "துவரம் பருப்பு", packSize: "500 g", pricePaise: 8_900, category: .pantry),
+        Product(id: "tomatoes", nameEn: "Tomatoes", nameTa: "தக்காளி", packSize: "500 g", pricePaise: 2_800, category: .produce),
+        Product(id: "bananas", nameEn: "Robusta bananas", nameTa: "பச்சை வாழைப்பழம்", packSize: "6 pcs", pricePaise: 4_800, category: .produce),
+        Product(id: "dishwashing-bar", nameEn: "Dishwashing bar", nameTa: "பாத்திரம் தேய்க்கும் சோப்பு", packSize: "200 g", pricePaise: 2_500, category: .household),
+        Product(id: "handwash", nameEn: "Handwash refill", nameTa: "கை கழுவும் திரவம்", packSize: "200 mL", pricePaise: 4_900, category: .household)
+    ]
+}
+
+enum StorefrontConfiguration {
+    case preview
+    case unavailable
+    case connected(StorefrontClient)
+
+    static func read(bundle: Bundle = .main) -> Self {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--uitest") { return .preview }
+        #endif
+
+        let urlString = (bundle.object(forInfoDictionaryKey: "ZooGetSupabaseURL") as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = (bundle.object(forInfoDictionaryKey: "ZooGetSupabasePublishableKey") as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if urlString.isEmpty && key.isEmpty { return .preview }
+
+        guard var url = URLComponents(string: urlString), url.scheme == "https", url.host != nil,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+              url.path.isEmpty || url.path == "/", key.hasPrefix("sb_publishable_"),
+              key.count > "sb_publishable_".count else {
+            return .unavailable
+        }
+
+        url.path = ""
+        guard let baseURL = url.url else { return .unavailable }
+        return .connected(StorefrontClient(baseURL: baseURL, key: key))
+    }
+}
+
+struct StorefrontClient {
+    let baseURL: URL
+    let key: String
+    private static let session = URLSession(configuration: .ephemeral, delegate: StorefrontRedirectPolicy(), delegateQueue: nil)
+
+    func catalog() async throws -> [Product] {
+        let products: [Product] = try await rpc("storefront_catalog_v1", [
+            "p_hub_slug": "ramanathapuram-city-center"
+        ])
+        guard products.allSatisfy({ product in
+            !product.id.isEmpty && !product.nameEn.isEmpty && !product.nameTa.isEmpty &&
+                !product.packSize.isEmpty && product.pricePaise > 0 &&
+                product.pricePaise <= Int(Int32.max) && product.category != .all
+        }), Set(products.map(\.id)).count == products.count else {
+            throw StorefrontError.invalidResponse
+        }
+        return products
+    }
+
+    func isServiceable(at coordinate: CLLocationCoordinate2D) async throws -> Bool {
+        guard CLLocationCoordinate2DIsValid(coordinate) else { return false }
+        let rows: [Serviceability] = try await rpc("check_serviceability_v1", [
+            "p_latitude": coordinate.latitude,
+            "p_longitude": coordinate.longitude
+        ])
+        guard rows.count == 1, let row = rows.first else { throw StorefrontError.invalidResponse }
+        return row.serviceable
+    }
+
+    private func rpc<Response: Decodable, Parameters: Encodable>(
+        _ function: String,
+        _ parameters: Parameters
+    ) async throws -> Response {
+        let endpoint = baseURL.appending(path: "rest/v1/rpc").appending(path: function)
+        var request = URLRequest(url: endpoint, timeoutInterval: 8)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(key, forHTTPHeaderField: "apikey")
+        request.httpBody = try JSONEncoder().encode(parameters)
+
+        let (data, response) = try await Self.session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw StorefrontError.requestFailed
+        }
+        return try JSONDecoder().decode(Response.self, from: data)
+    }
+
+    private struct Serviceability: Decodable { let serviceable: Bool }
+    private enum StorefrontError: Error { case invalidResponse, requestFailed }
+}
+
+private final class StorefrontRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}

@@ -1,8 +1,10 @@
 # ZooGet
 
-ZooGet is a grocery delivery app for the Ramanathapuram city-center pilot. The TypeScript workspace contains a Next.js web storefront, an Expo app for Android and iOS, a shared storefront client, and Supabase database migrations.
+ZooGet is a grocery delivery app for the Ramanathapuram city-center pilot. The workspace contains the Next.js storefront and staff dashboard, the Expo mobile app, and native SwiftUI and Kotlin customer apps. The clients use the same Supabase backend.
 
 [Brand guide and logo downloads](docs/brand.md)
+
+[Native app testing and release plan](docs/native-apps.md)
 
 ## Run locally
 

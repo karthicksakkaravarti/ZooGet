@@ -1,0 +1,34 @@
+<resources>
+    <string name="city_center">இராமநாதபுரம் நகர மையம்</string>
+    <string name="hero_title">நகர மையத்திற்கான மளிகை</string>
+    <string name="hero_copy">எங்கள் முதல் விநியோகப் பகுதிக்கான அத்தியாவசியப் பொருட்களைப் பாருங்கள்.</string>
+    <string name="check_location">என் இருப்பிடத்தைச் சரிபார்</string>
+    <string name="location_checking">இருப்பிடம் சரிபார்க்கப்படுகிறது…</string>
+    <string name="location_preview">நகர மைய எல்லை உறுதியான பிறகு விநியோகப் பகுதியைச் சரிபார்க்கலாம்.</string>
+    <string name="location_permission">உங்கள் பகுதியைச் சரிபார்க்க இருப்பிட அனுமதி அளியுங்கள்.</string>
+    <string name="location_inside">உங்கள் இருப்பிடம் விநியோகப் பகுதிக்குள் உள்ளது.</string>
+    <string name="location_outside">இந்த இருப்பிடத்திற்கு விநியோகம் இல்லை.</string>
+    <string name="location_error">இருப்பிடத்தைச் சரிபார்க்க முடியவில்லை. மீண்டும் முயலுங்கள்.</string>
+    <string name="shop_title">அத்தியாவசியப் பொருட்கள்</string>
+    <string name="sample_catalog">மாதிரி அட்டவணை</string>
+    <string name="search_groceries">மளிகைப் பொருட்களைத் தேடுங்கள்</string>
+    <string name="all_categories">அனைத்தும்</string>
+    <string name="pantry">மளிகை</string>
+    <string name="produce">காய் கனி</string>
+    <string name="household">வீட்டு உபயோகம்</string>
+    <string name="add">சேர்</string>
+    <string name="add_item">%1$s சேர்</string>
+    <string name="remove_item">%1$s ஒன்றை நீக்கு</string>
+    <string name="basket">கூடை</string>
+    <string name="basket_count">கூடை (%1$d)</string>
+    <string name="subtotal">பொருட்களின் மொத்தம்</string>
+    <string name="basket_empty">உங்கள் கூடை காலியாக உள்ளது.</string>
+    <string name="ordering_closed">தற்போது ஆர்டர்கள் ஏற்கப்படவில்லை.</string>
+    <string name="close">மூடு</string>
+    <string name="catalog_loading">பொருட்கள் ஏற்றப்படுகின்றன…</string>
+    <string name="catalog_error">பொருட்களை ஏற்ற முடியவில்லை.</string>
+    <string name="try_again">மீண்டும் முயலுங்கள்</string>
+    <string name="connection_unavailable">கடையுடன் இணைக்க முடியவில்லை.</string>
+    <string name="catalog_empty">பொருட்கள் இன்னும் கிடைக்கவில்லை.</string>
+    <string name="search_empty">உங்கள் தேடலுக்குப் பொருட்கள் கிடைக்கவில்லை.</string>
+</resources>

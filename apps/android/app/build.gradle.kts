@@ -1,0 +1,68 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.util.Base64
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val supabaseUrl = providers.environmentVariable("ZOOGET_SUPABASE_URL").orElse("").get().trim()
+val supabaseKey = providers.environmentVariable("ZOOGET_SUPABASE_PUBLISHABLE_KEY").orElse("").get().trim()
+
+fun isPublicSupabaseKey(key: String): Boolean {
+    if (key.startsWith("sb_publishable_")) return true
+    val jwt = key.split('.')
+    if (jwt.size != 3) return false
+    return runCatching {
+        val payload = Base64.getUrlDecoder().decode(jwt[1]).toString(Charsets.UTF_8)
+        (JsonSlurper().parseText(payload) as? Map<*, *>)?.get("role") == "anon"
+    }.getOrDefault(false)
+}
+
+require(supabaseKey.isEmpty() || isPublicSupabaseKey(supabaseKey)) {
+    "ZOOGET_SUPABASE_PUBLISHABLE_KEY must be a Supabase publishable or legacy anon key."
+}
+
+android {
+    namespace = "app.zooget.customer"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "app.zooget.customer"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+
+        buildConfigField("String", "SUPABASE_URL", JsonOutput.toJson(supabaseUrl))
+        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", JsonOutput.toJson(supabaseKey))
+    }
+
+    buildFeatures {
+        buildConfig = true
+        compose = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2025.10.01"))
+    implementation("androidx.activity:activity-compose:1.11.0")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.core:core-ktx:1.17.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
+    testImplementation("junit:junit:4.13.2")
+}

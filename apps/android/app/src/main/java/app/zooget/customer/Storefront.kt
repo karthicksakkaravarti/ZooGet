@@ -1,0 +1,145 @@
+package app.zooget.customer
+
+import java.net.URI
+import java.text.NumberFormat
+import java.util.Locale
+import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+private const val PilotHub = "ramanathapuram-city-center"
+
+enum class Language(val tag: String) {
+    English("en-IN"), Tamil("ta-IN");
+
+    val locale: Locale get() = Locale.forLanguageTag(tag)
+    val alternate: Language get() = if (this == English) Tamil else English
+}
+
+enum class Category(val slug: String, val label: Int) {
+    Pantry("pantry", R.string.pantry),
+    Produce("produce", R.string.produce),
+    Household("household", R.string.household),
+}
+
+data class Product(
+    val id: String,
+    val nameEn: String,
+    val nameTa: String,
+    val packSize: String,
+    val pricePaise: Int,
+    val category: Category,
+) {
+    fun name(language: Language): String = if (language == Language.Tamil) {
+        nameTa.ifBlank { nameEn }
+    } else {
+        nameEn.ifBlank { nameTa }
+    }
+}
+
+val sampleCatalog = listOf(
+    Product("ponni-rice", "Ponni rice", "பொன்னி அரிசி", "1 kg", 7900, Category.Pantry),
+    Product("toor-dal", "Toor dal", "துவரம் பருப்பு", "500 g", 8900, Category.Pantry),
+    Product("tomatoes", "Tomatoes", "தக்காளி", "500 g", 2800, Category.Produce),
+    Product("bananas", "Robusta bananas", "பச்சை வாழைப்பழம்", "6 pcs", 4800, Category.Produce),
+    Product("dishwashing-bar", "Dishwashing bar", "பாத்திரம் தேய்க்கும் சோப்பு", "200 g", 2500, Category.Household),
+    Product("handwash", "Handwash refill", "கை கழுவும் திரவம்", "200 mL", 4900, Category.Household),
+)
+
+fun visibleProducts(products: List<Product>, category: Category?, query: String): List<Product> {
+    val term = query.trim()
+    return products.filter { product ->
+        (category == null || product.category == category) &&
+            (product.nameEn.contains(term, ignoreCase = true) || product.nameTa.contains(term))
+    }
+}
+
+data class Basket(val quantities: Map<String, Int> = emptyMap()) {
+    val count: Int get() = quantities.values.sum()
+    fun quantity(id: String): Int = quantities[id] ?: 0
+
+    fun change(id: String, delta: Int): Basket {
+        val updated = (quantity(id) + delta).coerceIn(0, 99)
+        return Basket(if (updated == 0) quantities - id else quantities + (id to updated))
+    }
+
+    fun subtotal(products: List<Product>): Long = products.sumOf { it.pricePaise.toLong() * quantity(it.id) }
+}
+
+fun formatPrice(paise: Long, language: Language): String =
+    NumberFormat.getCurrencyInstance(language.locale).apply {
+        minimumFractionDigits = 0
+        maximumFractionDigits = 2
+    }.format(paise.toBigDecimal().movePointLeft(2))
+
+sealed interface Storefront {
+    data object Preview : Storefront
+    data object Unavailable : Storefront
+
+    class Connected(val base: URI, private val publishableKey: String) : Storefront {
+        suspend fun catalog(): List<Product> {
+            val rows = rpc("storefront_catalog_v1", JSONObject().put("p_hub_slug", PilotHub))
+            val products = List(rows.length()) { index ->
+                val row = rows.getJSONObject(index)
+                val category = Category.entries.singleOrNull { it.slug == row.opt("category") }
+                    ?: error("Unknown product category")
+                val price = row.opt("price_paise") as? Int ?: error("Invalid product price")
+                require(price > 0)
+                Product(
+                    id = row.requiredText("id"),
+                    nameEn = row.requiredText("name_en"),
+                    nameTa = row.requiredText("name_ta"),
+                    packSize = row.requiredText("pack_size"),
+                    pricePaise = price,
+                    category = category,
+                )
+            }
+            require(products.map { it.id }.toSet().size == products.size)
+            return products
+        }
+
+        suspend fun serviceable(latitude: Double, longitude: Double): Boolean {
+            if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return false
+            val params = JSONObject().put("p_latitude", latitude).put("p_longitude", longitude)
+            val rows = rpc("check_serviceability_v1", params)
+            require(rows.length() == 1)
+            return rows.getJSONObject(0).opt("serviceable") as? Boolean
+                ?: error("Invalid delivery coverage")
+        }
+
+        private suspend fun rpc(name: String, params: JSONObject): JSONArray = withContext(Dispatchers.IO) {
+            val connection = base.resolve("/rest/v1/rpc/$name").toURL().openConnection() as HttpsURLConnection
+            try {
+                connection.requestMethod = "POST"
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 8_000
+                connection.readTimeout = 8_000
+                connection.setRequestProperty("apikey", publishableKey)
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.doOutput = true
+                connection.outputStream.use { it.write(params.toString().toByteArray(Charsets.UTF_8)) }
+                check(connection.responseCode in 200..299) { "Storefront request failed" }
+                connection.inputStream.bufferedReader().use { JSONArray(it.readText()) }
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
+    companion object {
+        fun fromConfig(url: String, key: String): Storefront {
+            if (url.isBlank() && key.isBlank()) return Preview
+            val base = runCatching { URI(url) }.getOrNull()
+            if (base == null || base.scheme != "https" || base.host.isNullOrBlank() ||
+                base.userInfo != null || base.query != null || base.fragment != null ||
+                base.path !in setOf("", "/") || key.isBlank()
+            ) return Unavailable
+            return Connected(base, key)
+        }
+    }
+}
+
+private fun JSONObject.requiredText(field: String): String =
+    opt(field) as? String ?: error("Invalid product $field")
