@@ -10,6 +10,7 @@ final class StorefrontTests: XCTestCase {
         defer { app.terminate() }
 
         XCTAssertTrue(app.staticTexts["Sample catalog"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["open-account"].exists)
         app.buttons["delivery-check"].tap()
         XCTAssertTrue(app.staticTexts["delivery-result"].exists)
 

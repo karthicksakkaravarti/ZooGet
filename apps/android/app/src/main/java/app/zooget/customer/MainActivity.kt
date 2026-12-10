@@ -96,18 +96,25 @@ private val ZooGetColors = lightColorScheme(
 )
 
 class MainActivity : ComponentActivity() {
+    private lateinit var storefront: StorefrontViewModel
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(Color.Transparent.toArgb(), Navy.toArgb()),
             navigationBarStyle = SystemBarStyle.light(Cream.toArgb(), Navy.toArgb()),
         )
-        val store = ViewModelProvider(this)[StorefrontViewModel::class.java]
+        storefront = ViewModelProvider(this)[StorefrontViewModel::class.java]
         setContent {
             MaterialTheme(colorScheme = ZooGetColors) {
-                ZooGetStorefront(store)
+                ZooGetStorefront(storefront)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        storefront.account?.restore()
     }
 }
 
@@ -125,6 +132,7 @@ private fun ZooGetStorefront(store: StorefrontViewModel) {
     var query by rememberSaveable { mutableStateOf("") }
     var categoryName by rememberSaveable { mutableStateOf<String?>(null) }
     var basketOpen by rememberSaveable { mutableStateOf(false) }
+    var accountOpen by rememberSaveable { mutableStateOf(false) }
     val category = Category.entries.firstOrNull { it.name == categoryName }
     val products = store.catalog
     val filtered = remember(products, category, query) { visibleProducts(products, category, query) }
@@ -168,10 +176,10 @@ private fun ZooGetStorefront(store: StorefrontViewModel) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(
+                FlowRow(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
                         Modifier.semantics(mergeDescendants = true) {
@@ -183,8 +191,19 @@ private fun ZooGetStorefront(store: StorefrontViewModel) {
                         Image(painterResource(R.drawable.zooget_mark), null, Modifier.size(28.dp, 36.dp))
                         Image(painterResource(R.drawable.zooget_wordmark), null, Modifier.width(110.dp).height(28.dp))
                     }
-                    TextButton(onClick = store::changeLanguage) {
-                        Text(if (language == Language.English) "தமிழ்" else "English")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        store.account?.let { account ->
+                            val signedIn = account.state.phone != null || account.state.needsRestore
+                            TextButton(onClick = {
+                                account.restore()
+                                accountOpen = true
+                            }) {
+                                Text(strings.getString(if (signedIn) R.string.auth_account else R.string.auth_signin))
+                            }
+                        }
+                        TextButton(onClick = store::changeLanguage) {
+                            Text(if (language == Language.English) "தமிழ்" else "English")
+                        }
                     }
                 }
             }
@@ -283,6 +302,9 @@ private fun ZooGetStorefront(store: StorefrontViewModel) {
         ModalBottomSheet(onDismissRequest = { basketOpen = false }, containerColor = Cream) {
             BasketContents(products, basket, language, strings, { basketOpen = false }, store::changeQuantity)
         }
+    }
+    if (accountOpen) {
+        store.account?.let { AccountSheet(it, strings, onClose = { accountOpen = false }) }
     }
 }
 

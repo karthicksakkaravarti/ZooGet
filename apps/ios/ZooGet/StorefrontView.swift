@@ -3,10 +3,12 @@ import SwiftUI
 struct StorefrontView: View {
     @AppStorage("zooget.language") private var language: Language = .english
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
     @State private var model = StorefrontModel(defaults: AppPreferences.defaults)
     @State private var category: Category = .all
     @State private var search = ""
     @State private var basketPresented = false
+    @State private var accountPresented = false
 
     private var labels: StorefrontCopy { language.copy }
 
@@ -43,8 +45,16 @@ struct StorefrontView: View {
         .background(Brand.cream.ignoresSafeArea())
         .foregroundStyle(Brand.navy)
         .task { await model.loadCatalog() }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { Task { await model.account?.restoreSession() } }
+        }
         .sheet(isPresented: $basketPresented) {
             BasketView(model: model, language: language)
+        }
+        .sheet(isPresented: $accountPresented) {
+            if let account = model.account {
+                PhoneAccountView(model: account, language: language)
+            }
         }
     }
 
@@ -53,12 +63,35 @@ struct StorefrontView: View {
             HStack {
                 wordmark
                 Spacer(minLength: 12)
-                languageButton
+                accountControls
             }
             VStack(alignment: .leading, spacing: 10) {
                 wordmark
-                languageButton
+                accountControls
             }
+        }
+    }
+
+    private var accountControls: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                languageButton
+                accountButton
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                languageButton
+                accountButton
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var accountButton: some View {
+        if let account = model.account {
+            let copy = language.phoneAccountCopy
+            Button(account.session == nil ? copy.signIn : copy.account) { accountPresented = true }
+                .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                .accessibilityIdentifier("open-account")
         }
     }
 

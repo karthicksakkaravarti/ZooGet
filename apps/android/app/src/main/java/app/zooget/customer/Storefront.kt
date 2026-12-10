@@ -79,6 +79,8 @@ sealed interface Storefront {
     data object Unavailable : Storefront
 
     class Connected(val base: URI, private val publishableKey: String) : Storefront {
+        internal fun phoneAuth() = PhoneAuthClient.connect(base, publishableKey)
+
         suspend fun catalog(): List<Product> {
             val rows = rpc("storefront_catalog_v1", JSONObject().put("p_hub_slug", PilotHub))
             val products = List(rows.length()) { index ->

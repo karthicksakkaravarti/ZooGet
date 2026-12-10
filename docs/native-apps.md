@@ -50,6 +50,16 @@ The optional `ZOOGET_EXPECT_CLOSED_STAGING` flag checks the empty catalog and th
 
 For a side-by-side iOS simulator check, use `PRODUCT_BUNDLE_IDENTIFIER=app.zooget.customer.staging` with the same client settings. An empty catalog and an unavailable location are expected while the hub is closed. [The staging SQL verification](https://supabase.com/dashboard/project/ylmsejecbgavymaqscjt/sql/f9d81ae9-4d0f-4fd4-85ab-f98347c59328) exercises stock filtering and inside, boundary, and outside coverage with fixtures that roll back before the query finishes.
 
+## Verify native phone sign-in
+
+The native account screens accept Indian mobile numbers with an optional `+91` prefix and verify a six-digit SMS code. Configured builds use the Supabase publishable key for public auth requests and the signed-in user's token for session actions. Each app stores its session in the platform's protected storage, restores it after relaunch, and supports signing out from that device.
+
+In the ZooGet staging project, connect a ZooGet SMS provider in **Authentication → Sign In / Providers → Phone**, enable Phone, and keep phone confirmation enabled. Store provider credentials in Supabase. Use a staging-only test number with a short expiry or an authorized tester's number to rehearse SMS delivery. Supabase requires a configured SMS provider for its hosted fixed-code test numbers. [Supabase phone sign-in](https://supabase.com/docs/guides/auth/phone-login) · [Supabase test OTPs](https://supabase.com/docs/guides/auth/testing-auth-flows)
+
+On each signed staging build, request a code, reject an incorrect code, and confirm the correct code. Reopen the app to check session restoration, then sign out and reopen again. Test the expired-code and resend flows. Demo builds keep the sample catalog available for browsing. Checkout and order history have their own release checks.
+
+The native test commands above include auth tests with fixture responses for OTP, refresh, and sign-out. They run without phone credentials or an SMS provider.
+
 ## Distribution
 
 Keep one ZooGet iOS app record for the bundle identifier used by the native beta. Expo Go can run beside the TestFlight build. A second standalone iOS build installed at the same time needs a distinct bundle identifier.

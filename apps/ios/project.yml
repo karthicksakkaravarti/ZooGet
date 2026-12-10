@@ -60,6 +60,17 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: app.zooget.customer.uitests
+  ZooGetTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - ZooGetTests
+    dependencies:
+      - target: ZooGet
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.zooget.customer.tests
 schemes:
   ZooGet:
     build:
@@ -68,3 +79,4 @@ schemes:
     test:
       targets:
         - ZooGetUITests
+        - ZooGetTests

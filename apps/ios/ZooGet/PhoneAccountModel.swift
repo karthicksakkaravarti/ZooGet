@@ -1,0 +1,154 @@
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+final class PhoneAccountModel {
+    enum Issue: Equatable {
+        case invalidPhone, invalidCode, rateLimited, unavailable, codeExpired
+        case sendFailed, verifyFailed, restoreFailed, storageFailed, remoteSignOutFailed
+    }
+
+    private let client: PhoneAuthClient
+    private let store: PhoneSessionStore
+    private var loadedSession = false
+    private(set) var session: PhoneSession?
+    private(set) var pendingPhone: String?
+    private(set) var issue: Issue?
+    private(set) var isBusy = false
+    var activeSession: PhoneSession? {
+        guard let session, session.expiresAt > .now else { return nil }
+        return session
+    }
+
+    init(client: PhoneAuthClient) {
+        self.client = client
+        store = PhoneSessionStore(baseURL: client.baseURL)
+    }
+
+    func restoreSession() async {
+        guard !isBusy, loadSavedSession(), let session, session.needsRefresh else { return }
+        isBusy = true
+        issue = nil
+        defer { isBusy = false }
+
+        do {
+            let updated = try await client.refresh(session)
+            if save(updated) { self.session = updated }
+        } catch PhoneAuthClient.Failure.invalidSession {
+            do {
+                try store.clear()
+                self.session = nil
+                issue = .restoreFailed
+            } catch {
+                issue = .storageFailed
+            }
+        } catch {
+            issue = .restoreFailed
+        }
+    }
+
+    func requestCode(for input: String) async {
+        guard !isBusy, loadSavedSession(), session == nil else { return }
+        guard let phone = PhoneAuthClient.indianPhoneNumber(input) else {
+            issue = .invalidPhone
+            return
+        }
+
+        isBusy = true
+        issue = nil
+        defer { isBusy = false }
+        do {
+            try await client.requestCode(for: phone)
+            pendingPhone = phone
+        } catch {
+            issue = userIssue(for: error, fallback: .sendFailed)
+        }
+    }
+
+    func verify(_ code: String) async {
+        guard !isBusy, session == nil, let pendingPhone else { return }
+        guard PhoneAuthClient.isValidCode(code) else {
+            issue = .invalidCode
+            return
+        }
+
+        isBusy = true
+        issue = nil
+        defer { isBusy = false }
+        do {
+            let verified = try await client.verifyCode(code, for: pendingPhone)
+            if save(verified) {
+                session = verified
+                self.pendingPhone = nil
+            } else {
+                // The code was consumed even though the device could not save its session.
+                try? await client.signOut(verified)
+                self.pendingPhone = nil
+            }
+        } catch {
+            issue = userIssue(for: error, fallback: .verifyFailed)
+        }
+    }
+
+    func editNumber() {
+        guard !isBusy else { return }
+        pendingPhone = nil
+        issue = nil
+    }
+
+    func signOut() async {
+        guard !isBusy, let session else { return }
+        isBusy = true
+        issue = nil
+        defer { isBusy = false }
+
+        do {
+            try store.clear()
+            self.session = nil
+            pendingPhone = nil
+        } catch {
+            issue = .storageFailed
+            return
+        }
+        do {
+            let current = session.needsRefresh ? try await client.refresh(session) : session
+            try await client.signOut(current)
+        } catch PhoneAuthClient.Failure.invalidSession {
+            // An invalid refresh token cannot start another session.
+        } catch {
+            issue = .remoteSignOutFailed
+        }
+    }
+
+    private func loadSavedSession() -> Bool {
+        if loadedSession { return true }
+        do {
+            session = try store.load()
+            loadedSession = true
+            return true
+        } catch {
+            issue = .storageFailed
+            return false
+        }
+    }
+
+    private func save(_ session: PhoneSession) -> Bool {
+        do {
+            try store.save(session)
+            return true
+        } catch {
+            issue = .storageFailed
+            return false
+        }
+    }
+
+    private func userIssue(for error: Error, fallback: Issue) -> Issue {
+        switch error as? PhoneAuthClient.Failure {
+        case .rateLimited: .rateLimited
+        case .codeExpired: .codeExpired
+        case .unavailable: .unavailable
+        default: fallback
+        }
+    }
+}

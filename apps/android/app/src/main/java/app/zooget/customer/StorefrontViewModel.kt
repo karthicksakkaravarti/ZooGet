@@ -28,6 +28,9 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         BuildConfig.SUPABASE_URL,
         BuildConfig.SUPABASE_PUBLISHABLE_KEY,
     )
+    internal val account = (storefront as? Storefront.Connected)?.let { backend ->
+        PhoneAccount(backend.phoneAuth(), KeystorePhoneSessionStore(application, backend.base), viewModelScope)
+    }
     private val prefs = application.getSharedPreferences("zooget", Context.MODE_PRIVATE)
     private val basketKey = when (storefront) {
         Storefront.Preview, Storefront.Unavailable -> "basket.preview"

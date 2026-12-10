@@ -31,4 +31,27 @@
     <string name="connection_unavailable">கடையுடன் இணைக்க முடியவில்லை.</string>
     <string name="catalog_empty">பொருட்கள் இன்னும் கிடைக்கவில்லை.</string>
     <string name="search_empty">உங்கள் தேடலுக்குப் பொருட்கள் கிடைக்கவில்லை.</string>
+    <string name="auth_signin">உள்நுழை</string>
+    <string name="auth_account">கணக்கு</string>
+    <string name="auth_phone">இந்திய மொபைல் எண்</string>
+    <string name="auth_code">ஆறு இலக்கக் குறியீடு</string>
+    <string name="auth_send">குறியீட்டை அனுப்பு</string>
+    <string name="auth_resend">குறியீட்டை மீண்டும் அனுப்பு</string>
+    <string name="auth_verify">குறியீட்டைச் சரிபார்</string>
+    <string name="auth_change_phone">எண்ணை மாற்று</string>
+    <string name="auth_signout">வெளியேறு</string>
+    <string name="auth_code_sent">%1$s என்ற எண்ணுக்குக் குறியீடு அனுப்பப்பட்டது.</string>
+    <string name="auth_signed_in">%1$s என்ற எண்ணில் உள்நுழைந்துள்ளீர்கள்.</string>
+    <string name="auth_busy">காத்திருக்கவும்…</string>
+    <string name="auth_invalid_phone">செல்லுபடியாகும் 10 இலக்க இந்திய மொபைல் எண்ணை உள்ளிடுங்கள்.</string>
+    <string name="auth_invalid_code">பெற்ற ஆறு இலக்கக் குறியீட்டை உள்ளிடுங்கள்.</string>
+    <string name="auth_unavailable">SMS மூலம் உள்நுழையும் வசதி தற்போது கிடைக்கவில்லை.</string>
+    <string name="auth_rate_limited">புதிய குறியீட்டைக் கோருவதற்கு முன் சிறிது நேரம் காத்திருங்கள்.</string>
+    <string name="auth_code_expired">இந்தக் குறியீடு காலாவதியாகிவிட்டது. புதிய குறியீட்டைக் கோருங்கள்.</string>
+    <string name="auth_send_failed">குறியீட்டை அனுப்ப முடியவில்லை. மீண்டும் முயலுங்கள்.</string>
+    <string name="auth_verify_failed">குறியீட்டைச் சரிபார்க்க முடியவில்லை. அதைச் சரிபார்த்து மீண்டும் முயலுங்கள்.</string>
+    <string name="auth_restore_failed">உங்கள் கணக்குடன் மீண்டும் இணைக்க முடியவில்லை. மீண்டும் முயலுங்கள்.</string>
+    <string name="auth_session_expired">உங்கள் அமர்வு காலாவதியாகிவிட்டது. மீண்டும் உள்நுழையுங்கள்.</string>
+    <string name="auth_signout_failed">உங்கள் அமர்வை அழிக்க முடியவில்லை. மீண்டும் முயலுங்கள்.</string>
+    <string name="auth_signed_out_locally">இந்தச் சாதனத்தில் வெளியேறிவிட்டீர்கள். சேவையகத்தில் வெளியேறியதை உறுதிப்படுத்த முடியவில்லை.</string>
 </resources>

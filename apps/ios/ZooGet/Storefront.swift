@@ -67,7 +67,7 @@ enum StorefrontConfiguration {
 struct StorefrontClient {
     let baseURL: URL
     let key: String
-    private static let session = URLSession(configuration: .ephemeral, delegate: StorefrontRedirectPolicy(), delegateQueue: nil)
+    static let session = URLSession(configuration: .ephemeral, delegate: StorefrontRedirectPolicy(), delegateQueue: nil)
 
     func catalog() async throws -> [Product] {
         let products: [Product] = try await rpc("storefront_catalog_v1", [

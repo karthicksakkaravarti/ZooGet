@@ -14,6 +14,7 @@ final class StorefrontModel {
     }
 
     let configuration: StorefrontConfiguration
+    let account: PhoneAccountModel?
     private(set) var catalog: Catalog
     private(set) var locationStatus: LocationStatus?
     private(set) var quantities: [String: Int]
@@ -25,9 +26,15 @@ final class StorefrontModel {
         self.defaults = defaults
         self.configuration = configuration
         switch configuration {
-        case .preview: catalog = .ready(Product.samples)
-        case .unavailable: catalog = .unavailable
-        case .connected: catalog = .loading
+        case .preview:
+            catalog = .ready(Product.samples)
+            account = nil
+        case .unavailable:
+            catalog = .unavailable
+            account = nil
+        case let .connected(client):
+            catalog = .loading
+            account = PhoneAccountModel(client: PhoneAuthClient(baseURL: client.baseURL, key: client.key))
         }
         self.quantities = defaults.dictionary(forKey: Self.basketKey)?
             .compactMapValues { $0 as? Int }
