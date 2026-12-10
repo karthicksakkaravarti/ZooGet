@@ -1,0 +1,16 @@
+{
+  "name": "zooget",
+  "private": true,
+  "packageManager": "pnpm@10.30.0",
+  "engines": {
+    "node": "^24.3.0"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @zooget/web dev",
+    "dev:mobile": "pnpm --filter @zooget/mobile start",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm --filter @zooget/core test",
+    "build": "pnpm --filter @zooget/web build",
+    "check": "pnpm typecheck && pnpm test && pnpm build"
+  }
+}

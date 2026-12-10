@@ -1,0 +1,45 @@
+# ZooGet
+
+ZooGet is a grocery delivery app for the Ramanathapuram city-center pilot. The TypeScript workspace contains a Next.js web storefront, an Expo app for Android and iOS, a shared storefront client, and Supabase database migrations.
+
+## Run locally
+
+Use Node.js 24 and pnpm 10.30.0.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev:web
+```
+
+Open `http://localhost:3000`. Run `pnpm dev:mobile` in a separate terminal to start Expo. Use an SDK-compatible development build or Expo client on a phone or simulator. The Expo server can share the local preview with a phone on the same network.
+
+With no Supabase configuration, the apps show a sample catalog and let you preview the basket. Checkout and payments are inactive. With Supabase connected, the storefront reads from the staging data. Hosted delivery eligibility stays closed until operations supplies and approves the tested city-center polygon.
+
+```sh
+pnpm check
+```
+
+This runs workspace type checks, shared regression tests, and the Next.js production build. GitHub Actions runs the same checks for pull requests and pushes to `main`.
+
+## Connect Supabase staging
+
+Create a staging project in Mumbai and use the versioned migrations in `supabase/`. A Supabase CLI user authorized for that project can apply them from the repository root.
+
+```sh
+supabase login
+supabase link --project-ref YOUR_STAGING_PROJECT_REF
+supabase db push
+```
+
+Set the project URL and publishable key together for each storefront. Copy the relevant example file or enter the values in your deployment settings.
+
+| App | Local configuration | Variables |
+| --- | --- | --- |
+| Next.js | `apps/web/.env.local` | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` |
+| Expo | `apps/mobile/.env.local` | `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` |
+
+These client variables are public by design. Keep database passwords, secret keys, service-role keys, and deployment credentials out of this repository and client builds. Configure Supabase phone authentication and its SMS provider before testing OTP on the staging app.
+
+## Deploy the web app on Vercel
+
+Import the GitHub repository, select **Next.js**, and set the **Root Directory** to `apps/web`. Keep **Include files outside the root directory in the Build Step** enabled for the shared workspace package. Use Node.js 24.x and the detected pnpm lockfile. Set both `NEXT_PUBLIC_SUPABASE_*` values for the preview environment when staging is ready, then redeploy to bake them into the browser build. Vercel hosts the web storefront. Expo builds the Android and iOS clients.

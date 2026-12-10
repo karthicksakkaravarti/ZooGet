@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - packages/*
+
+onlyBuiltDependencies:
+  - esbuild
+  - sharp
+
+overrides:
+  # Expo fingerprint still pins minimatch 10, which has no patched release for these advisories.
+  "@expo/fingerprint>minimatch": 11.0.10

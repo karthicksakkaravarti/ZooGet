@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "ZooGet",
+    "slug": "zooget",
+    "version": "0.1.0",
+    "scheme": "zooget",
+    "platforms": ["ios", "android"],
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.zooget.customer"
+    },
+    "android": {
+      "package": "app.zooget.customer"
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow ZooGet to check whether your location is in the delivery area."
+        }
+      ]
+    ]
+  }
+}
