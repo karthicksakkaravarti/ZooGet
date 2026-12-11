@@ -101,8 +101,11 @@ dialog::backdrop { background: rgb(11 34 69 / 55%); }
 .delivery-pin { display: grid; justify-items: start; gap: 7px; margin-top: 12px; }
 .delivery-pin strong { font-variant-numeric: tabular-nums; letter-spacing: .12em; }
 
-.operations { width: min(820px, calc(100% - 48px)); padding-block: 35px 54px; }
+.operations { width: min(1060px, calc(100% - 48px)); padding-block: 35px 54px; }
 .operations h1 { max-width: none; margin-bottom: 15px; }
+.workspace-sections, .workspace-access { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 24px; }
+.workspace-sections .quiet[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: var(--cream); }
+.workspace-access p { color: var(--muted); }
 .operation-queue { display: grid; justify-items: start; gap: 12px; }
 .operation-list { display: grid; gap: 12px; width: 100%; margin: 0; padding: 0; list-style: none; }
 .operation-card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-inline-start: 4px solid var(--marigold); border-radius: 14px; background: var(--paper); }

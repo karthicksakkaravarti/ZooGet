@@ -5,8 +5,9 @@ import { copy } from "./copy";
 
 type Labels = (typeof copy)[Language];
 
-export function Account({ labels, client, signedIn, checkoutLocked = false, allowSignup = true }: {
+export function Account({ labels, client, signedIn, checkoutLocked = false, allowSignup = true, staffEmail }: {
   labels: Labels; client: SupabaseClient; signedIn: boolean; checkoutLocked?: boolean; allowSignup?: boolean;
+  staffEmail?: { email: string; password: string; retry: string };
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [phone, setPhone] = useState("");
@@ -18,6 +19,27 @@ export function Account({ labels, client, signedIn, checkoutLocked = false, allo
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (working) return;
+
+    if (staffEmail) {
+      const form = event.currentTarget;
+      const fields = new FormData(form);
+      const email = String(fields.get("email") ?? "").trim();
+      const password = String(fields.get("password") ?? "");
+      setError(undefined);
+      setWorking(true);
+      try {
+        const { data, error: signInError } = await client.auth.signInWithPassword({ email, password });
+        if (signInError || !data.session) throw new Error("Staff sign-in failed");
+        dialog.current?.close();
+      } catch {
+        setError("authError");
+      } finally {
+        const passwordField = form.elements.namedItem("password");
+        if (passwordField instanceof HTMLInputElement) passwordField.value = "";
+        setWorking(false);
+      }
+      return;
+    }
 
     const nationalPhone = phone.replace(/[\s-]/g, "").replace(/^\+91/, "");
     if (!submittedPhone && !/^[6-9]\d{9}$/.test(nationalPhone)) {
@@ -58,27 +80,36 @@ export function Account({ labels, client, signedIn, checkoutLocked = false, allo
   return <>
     {signedIn ? <button className="quiet" onClick={signOut} disabled={checkoutLocked}>{labels.signOut}</button>
       : <button className="quiet" onClick={() => dialog.current?.showModal()}>{labels.signIn}</button>}
-    <dialog ref={dialog} aria-labelledby="account-heading">
+    <dialog ref={dialog} aria-labelledby="account-heading" onClose={event => {
+      if (staffEmail) event.currentTarget.querySelector("form")?.reset();
+    }}>
       <div className="dialog-head">
         <h2 id="account-heading">{labels.signIn}</h2>
         <button className="quiet" onClick={() => dialog.current?.close()}>{labels.close}</button>
       </div>
       <form onSubmit={submit} className="account-form">
-        {submittedPhone ? <label>{labels.code}
+        {staffEmail ? <>
+          <label>{staffEmail.email}
+            <input type="email" name="email" autoComplete="username" required maxLength={254} />
+          </label>
+          <label>{staffEmail.password}
+            <input type="password" name="password" autoComplete="current-password" required />
+          </label>
+        </> : submittedPhone ? <label>{labels.code}
           <input key="code" autoComplete="one-time-code" inputMode="numeric" required minLength={6} maxLength={6}
             value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} />
         </label> : <label>{labels.phone}
           <input key="phone" placeholder="+91" autoComplete="tel" inputMode="tel" maxLength={20} required
             value={phone} onChange={(event) => setPhone(event.target.value)} />
         </label>}
-        {submittedPhone && <button type="button" className="quiet" disabled={working} onClick={() => {
+        {!staffEmail && submittedPhone && <button type="button" className="quiet" disabled={working} onClick={() => {
           setSubmittedPhone("");
           setCode("");
           setError(undefined);
         }}>{labels.changePhone}</button>}
-        {error && <p role="alert" className="error">{labels[error]}</p>}
+        {error && <p role="alert" className="error">{staffEmail?.retry ?? labels[error]}</p>}
         <button className="primary" disabled={working} type="submit">
-          {working ? labels.working : submittedPhone ? labels.verifyCode : labels.sendCode}
+          {working ? labels.working : staffEmail ? labels.signIn : submittedPhone ? labels.verifyCode : labels.sendCode}
         </button>
       </form>
     </dialog>

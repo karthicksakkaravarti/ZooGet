@@ -1,19 +1,42 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { createClient, type Session } from "@supabase/supabase-js";
+import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import {
   createStorefrontClient, formatPrice, FulfillmentError,
   type FulfillmentAction, type FulfillmentErrorCode, type FulfillmentOrder, type FulfillmentRequest,
   type HubFulfillment, type Language
 } from "@zooget/core";
 import { Account } from "./account";
+import { HubAdmin } from "./admin-workspace";
 import { Brand } from "./brand";
 import { copy } from "./copy";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
 const client = url && publishableKey ? createStorefrontClient({ url, publishableKey }) : null;
+const authClient = url && publishableKey ? createClient(url, publishableKey, {
+  auth: { storageKey: "zooget-staff-auth", persistSession: false, detectSessionInUrl: false }
+}) : null;
+const hubSlug = "ramanathapuram-city-center";
+const allowStaffEmail = process.env.NEXT_PUBLIC_ENABLE_STAGING_STAFF_EMAIL === "true" &&
+  (url?.replace(/\/$/, "") === "https://ylmsejecbgavymaqscjt.supabase.co" ||
+    (process.env.NODE_ENV === "development" && /^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/?$/.test(url ?? "")));
+
+const workspaceCopy = {
+  en: {
+    catalog: "Catalog", delivery: "Delivery area", orders: "Order queue", sections: "Staff sections",
+    checking: "Checking staff access…", accessError: "Catalog access could not be checked.",
+    retry: "Retry", staffSignIn: "Sign in with your staging staff account.",
+    email: { email: "Staff email", password: "Password", retry: "Sign-in failed. Check your staff email and password." }
+  },
+  ta: {
+    catalog: "பொருட்கள்", delivery: "விநியோகப் பகுதி", orders: "ஆர்டர் பட்டியல்", sections: "ஊழியர் பகுதிகள்",
+    checking: "ஊழியர் அணுகல் சரிபார்க்கப்படுகிறது…", accessError: "பொருள் பட்டியல் அணுகலைச் சரிபார்க்க முடியவில்லை.",
+    retry: "மீண்டும் முயற்சிக்கவும்", staffSignIn: "ஊழியர் சோதனைக் கணக்கில் உள்நுழையுங்கள்.",
+    email: { email: "ஊழியர் மின்னஞ்சல்", password: "கடவுச்சொல்", retry: "உள்நுழைய முடியவில்லை. மின்னஞ்சலையும் கடவுச்சொல்லையும் சரிபார்க்கவும்." }
+  }
+};
 
 type Queue = { status: "loading" | "error" | "forbidden" } | { status: "ready"; data: HubFulfillment };
 type UpdateStatus = "saving" | "updated" | FulfillmentErrorCode;
@@ -183,10 +206,52 @@ function FulfillmentQueue({ storefront, accessToken, language }: {
   </section>;
 }
 
+function HubWorkspace({ storefront, authClient, session, language }: {
+  storefront: NonNullable<typeof client>; authClient: SupabaseClient; session: Session; language: Language;
+}) {
+  const [access, setAccess] = useState<"loading" | "admin" | "staff" | "error">("loading");
+  const [section, setSection] = useState<"catalog" | "delivery" | "orders">("catalog");
+  const [attempt, setAttempt] = useState(0);
+  const labels = workspaceCopy[language];
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const { data, error } = await authClient.rpc("admin_hub_access_v1", { p_hub_slug: hubSlug })
+          .abortSignal(controller.signal);
+        if (controller.signal.aborted) return;
+        if (error || typeof data !== "boolean") setAccess("error");
+        else setAccess(data ? "admin" : "staff");
+      } catch {
+        if (!controller.signal.aborted) setAccess("error");
+      }
+    })();
+    return () => controller.abort();
+  }, [authClient, attempt]);
+
+  if (access === "loading") return <p role="status">{labels.checking}</p>;
+
+  return <>
+    {access === "admin" && <nav className="workspace-sections" aria-label={labels.sections}>
+      {(["catalog", "delivery", "orders"] as const).map(view =>
+        <button key={view} type="button" className="quiet" aria-pressed={section === view}
+          onClick={() => setSection(view)}>{labels[view]}</button>)}
+    </nav>}
+    {access === "error" && <div className="workspace-access" role="status">
+      <p>{labels.accessError}</p>
+      <button type="button" className="quiet" onClick={() => {
+        setAccess("loading");
+        setAttempt(value => value + 1);
+      }}>{labels.retry}</button>
+    </div>}
+    {access === "admin" && section !== "orders" ?
+      <HubAdmin client={authClient} language={language} section={section} hubSlug={hubSlug} /> :
+      <FulfillmentQueue storefront={storefront} accessToken={session.access_token} language={language} />}
+  </>;
+}
+
 export function Operations() {
-  const [authClient] = useState(() => url && publishableKey ? createClient(url, publishableKey, {
-    auth: { persistSession: false, detectSessionInUrl: false }
-  }) : null);
   const [session, setSession] = useState<Session | null>(null);
   const [language, setLanguage] = useState<Language>("en");
   const labels = copy[language];
@@ -205,7 +270,8 @@ export function Operations() {
         <div className="nav-actions">
           <button className="quiet language" lang={language === "en" ? "ta" : "en"}
             onClick={() => setLanguage(language === "en" ? "ta" : "en")}>{language === "en" ? "தமிழ்" : "English"}</button>
-          {authClient && <Account labels={labels} client={authClient} signedIn={Boolean(session)} allowSignup={false} />}
+          {authClient && <Account labels={labels} client={authClient} signedIn={Boolean(session)} allowSignup={false}
+            staffEmail={allowStaffEmail ? workspaceCopy[language].email : undefined} />}
         </div>
       </div>
     </header>
@@ -213,8 +279,9 @@ export function Operations() {
       <p className="area">{labels.market}</p>
       <h1>{labels.fulfillment.title}</h1>
       {!client && <p className="error" role="alert">{labels.configError}</p>}
-      {client && !session && <p>{labels.fulfillment.signIn}</p>}
-      {client && session && <FulfillmentQueue key={session.user.id} storefront={client} accessToken={session.access_token} language={language} />}
+      {client && !session && <p>{allowStaffEmail ? workspaceCopy[language].staffSignIn : labels.fulfillment.signIn}</p>}
+      {client && authClient && session && <HubWorkspace key={session.user.id} storefront={client} authClient={authClient}
+        session={session} language={language} />}
     </main>
   </>;
 }

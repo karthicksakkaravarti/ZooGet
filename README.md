@@ -62,6 +62,24 @@ Staff sign in on `/operations` using an existing Supabase phone account. An auth
 
 Run the full rehearsal on a confirmed test order. A picker starts and packs the order, a dispatcher assigns an active rider and marks it out for delivery, and the assigned rider completes the handoff using the six-digit code shown to the customer. Repeated incorrect codes temporarily lock confirmation. Customers refresh Orders on web or mobile to see progress and can reveal their code while the order is out for delivery.
 
+### Catalog and delivery area
+
+Apply the migrations in order through `20261210000400_admin_catalog_delivery.sql`. In Supabase Authentication, create a dedicated staff user. An authorized project operator grants that confirmed user's UUID the `admin` role for `ramanathapuram-city-center` in `zooget_private.hub_staff_memberships`. That role can manage the catalog and delivery area. Assign picker, dispatcher, or rider access separately when the same staff member needs it.
+
+```sql
+insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, active)
+values ('ramanathapuram-city-center', '<confirmed staff user UUID>', 'admin', true)
+on conflict (hub_slug, user_id, role) do update set active = excluded.active;
+```
+
+On the ZooGet staging web deployment, set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and `NEXT_PUBLIC_ENABLE_STAGING_STAFF_EMAIL=true`, then redeploy. Open [Hub Operations](https://zoo-get.vercel.app/operations) and sign in with the staging staff account.
+
+1. Open **Catalog**, add a product with its English and Tamil names, unit, price in rupees, and on-hand stock, then mark it visible.
+2. Open **Delivery area**. Draw the approved city-center boundary by selecting its corners, or enter the coordinates directly. Save it as a draft, review the outline, and enable delivery when the boundary is approved.
+3. Check an inside and an outside location in the portal. Reopen the ZooGet staging app and use **Check my location** to verify coverage on the phone. The app reads the same catalog and delivery area from Supabase.
+
+Checkout has its own hub setting. An existing active area installed outside the portal stays in use until a database operator reviews and migrates it. The portal preserves stock held by active baskets when saving inventory changes.
+
 ## Deploy the web app on Vercel
 
 Import the GitHub repository, select **Next.js**, and set the **Root Directory** to `apps/web`. Keep **Include files outside the root directory in the Build Step** enabled for the shared workspace package. Use Node.js 24.x and the detected pnpm lockfile. Set both `NEXT_PUBLIC_SUPABASE_*` values for the preview environment when staging is ready, then redeploy to bake them into the browser build. Vercel hosts the web storefront. Expo builds the Android and iOS clients.
