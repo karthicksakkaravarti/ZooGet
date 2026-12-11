@@ -107,6 +107,10 @@ function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction
       </li>)}
     </ul>
     <div className="order-total"><strong>{labels.subtotal}</strong><strong>{formatPrice(order.subtotalPaise, language)}</strong></div>
+    {order.deliveryAddress && <dl className="operation-drop-off">
+      <div><dt>{staff.deliveryAddress}</dt><dd>{order.deliveryAddress.addressLine}</dd></div>
+      <div><dt>{staff.landmark}</dt><dd>{order.deliveryAddress.landmark}</dd></div>
+    </dl>}
     {route && <a className="quiet operation-route" href={route} target="_blank" rel="noopener noreferrer">{staff.route}</a>}
     {order.allowedActions.length > 0 && <div className="operation-actions">
       {order.allowedActions.map((action) => {

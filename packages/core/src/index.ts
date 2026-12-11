@@ -78,6 +78,7 @@ export type FulfillmentOrder = FulfillmentUpdate & {
   riderName: string | null;
   latitude: number | null;
   longitude: number | null;
+  deliveryAddress: { addressLine: string; landmark: string } | null;
   allowedActions: FulfillmentAction[];
 };
 
@@ -267,6 +268,15 @@ function parseFulfillmentUpdate(data: unknown): FulfillmentUpdate {
   return { id: order_id, status, updatedAt: updated_at, riderId: rider_id };
 }
 
+function parseDeliveryAddress(value: unknown): FulfillmentOrder["deliveryAddress"] {
+  if (value == null) return null;
+  if (!isRecord(value) || typeof value.address_line !== "string" || !value.address_line.trim() ||
+      typeof value.landmark !== "string" || !value.landmark.trim()) {
+    throw new FulfillmentError("unknown");
+  }
+  return { addressLine: value.address_line, landmark: value.landmark };
+}
+
 function parseHubFulfillment(data: unknown): HubFulfillment {
   if (!isRecord(data) || !Array.isArray(data.roles) || !Array.isArray(data.riders) || !Array.isArray(data.orders)) {
     throw new FulfillmentError("unknown");
@@ -285,7 +295,7 @@ function parseHubFulfillment(data: unknown): HubFulfillment {
   const orders = data.orders.map((row) => {
     const update = parseFulfillmentUpdate(row);
     if (!isRecord(row)) throw new FulfillmentError("unknown");
-    const { created_at, subtotal_paise, items, is_test_order, rider_name, latitude, longitude, allowed_actions } = row;
+    const { created_at, subtotal_paise, items, is_test_order, rider_name, latitude, longitude, delivery_address, allowed_actions } = row;
     const validPoint = (latitude === null && longitude === null) ||
       (typeof latitude === "number" && Number.isFinite(latitude) && Math.abs(latitude) <= 90 &&
         typeof longitude === "number" && Number.isFinite(longitude) && Math.abs(longitude) <= 180);
@@ -293,6 +303,7 @@ function parseHubFulfillment(data: unknown): HubFulfillment {
         typeof subtotal_paise !== "number" || !Number.isSafeInteger(subtotal_paise) || subtotal_paise <= 0 ||
         (is_test_order !== undefined && typeof is_test_order !== "boolean") ||
         (rider_name != null && typeof rider_name !== "string") ||
+        (delivery_address != null && (latitude === null || longitude === null)) ||
         !validPoint || !Array.isArray(allowed_actions)) {
       throw new FulfillmentError("unknown");
     }
@@ -303,7 +314,7 @@ function parseHubFulfillment(data: unknown): HubFulfillment {
     return { ...update, createdAt: created_at, subtotalPaise: subtotal_paise, items: parseCheckoutItems(items, subtotal_paise),
       isTestOrder: is_test_order ?? false, riderName: rider_name?.trim() || null,
       latitude: typeof latitude === "number" ? latitude : null, longitude: typeof longitude === "number" ? longitude : null,
-      allowedActions };
+      deliveryAddress: parseDeliveryAddress(delivery_address), allowedActions };
   });
   return { roles, riders, orders };
 }

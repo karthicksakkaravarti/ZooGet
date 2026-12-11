@@ -6,7 +6,8 @@ enum StorefrontFixture {
     private static let process = ProcessInfo.processInfo
     private static let restockingCatalog = process.arguments.contains("--uitest-catalog-refresh")
     private static let testCheckout = process.arguments.contains("--uitest-staging-checkout")
-    private static let razorpay = process.arguments.contains("--uitest-razorpay-checkout")
+    private static let deliveryAddress = process.arguments.contains("--uitest-delivery-address")
+    private static let razorpay = deliveryAddress || process.arguments.contains("--uitest-razorpay-checkout")
     private static let checkoutFixture = testCheckout || razorpay
     private static let staging = checkoutFixture || restockingCatalog || process.arguments.contains("--uitest-staging-auth")
     private static let enabled = staging || process.arguments.contains("--uitest-auth")
@@ -21,6 +22,7 @@ enum StorefrontFixture {
     private static let providerOrderID = "order_ZooGetFixture"
     private static let providerPaymentID = "pay_ZooGetFixture"
     private static let providerSignature = String(repeating: "a", count: 64)
+    private static let addressSnapshot = #"{"address_line":"12 Market Street","landmark":"Clock tower"}"#
     private static let checkoutItems = """
     [{"product_id":"\(checkoutProductID)","name_en":"Tomatoes","name_ta":"தக்காளி","quantity":1,"unit_price_paise":2800}]
     """
@@ -33,7 +35,7 @@ enum StorefrontFixture {
         guard enabled else { return nil }
         return StorefrontClient(
             baseURL: origin, key: key, stagingTestCheckoutOptIn: testCheckout,
-            stagingRazorpayCheckoutOptIn: razorpay, transport: send
+            stagingRazorpayCheckoutOptIn: razorpay, deliveryAddressOptIn: deliveryAddress, transport: send
         )
     }
 
@@ -74,13 +76,22 @@ enum StorefrontFixture {
             result = (200, await catalogResponse())
         case ("/rest/v1/rpc/check_serviceability_v1", nil) where authenticated && checkoutFixture:
             result = (200, #"[{"serviceable":true}]"#)
-        case ("/rest/v1/rpc/reserve_checkout_v1", nil) where authenticated && checkoutFixture:
+        case ("/rest/v1/rpc/reserve_checkout_v1", nil) where authenticated && checkoutFixture && !deliveryAddress,
+             ("/rest/v1/rpc/reserve_checkout_v2", nil) where authenticated && deliveryAddress:
             guard let items = body?["p_items"] as? [[String: Any]], items.count == 1,
                   items[0]["product_id"] as? String == checkoutProductID,
                   items[0]["quantity"] as? Int == 1 else { throw URLError(.badServerResponse) }
+            if deliveryAddress {
+                guard body?["p_address_line"] as? String == "12 Market Street",
+                      body?["p_landmark"] as? String == "Clock tower",
+                      let latitude = body?["p_latitude"] as? Double, (9.36...9.38).contains(latitude),
+                      let longitude = body?["p_longitude"] as? Double, (78.82...78.84).contains(longitude)
+                else { throw URLError(.badServerResponse) }
+            }
             let expiry = ISO8601DateFormatter().string(from: Date.now.addingTimeInterval(600))
+            let addressField = deliveryAddress ? ",\"delivery_address\":\(addressSnapshot)" : ""
             result = (200, """
-            [{"reservation_id":"\(checkoutReservationID)","expires_at":"\(expiry)","subtotal_paise":2800,"items":\(checkoutItems)}]
+            [{"reservation_id":"\(checkoutReservationID)","expires_at":"\(expiry)","subtotal_paise":2800,"items":\(checkoutItems)\(addressField)}]
             """)
         case ("/functions/v1/staging-test-checkout", nil)
             where authenticated && testCheckout && body?["reservationId"] as? String == checkoutReservationID:
@@ -88,7 +99,8 @@ enum StorefrontFixture {
         case ("/functions/v1/checkout-payment", nil)
             where authenticated && razorpay && body?["reservationId"] as? String == checkoutReservationID.lowercased():
             result = await razorpayPayment(body ?? [:])
-        case ("/rest/v1/rpc/customer_orders_v2", nil) where authenticated:
+        case ("/rest/v1/rpc/customer_orders_v2", nil) where authenticated && !deliveryAddress,
+             ("/rest/v1/rpc/customer_orders_v3", nil) where authenticated && deliveryAddress:
             result = (200, await ordersResponse())
         default:
             result = (400, #"{"error_code":"invalid_credentials"}"#)
@@ -126,8 +138,9 @@ enum StorefrontFixture {
     @MainActor private static func ordersResponse() -> String {
         guard checkoutFixture, didPlaceTestOrder else { return "[]" }
         let createdAt = ISO8601DateFormatter().string(from: .now)
+        let addressField = deliveryAddress ? ",\"delivery_address\":\(addressSnapshot)" : ""
         return """
-        [{"order_id":"\(checkoutOrderID)","reservation_id":"\(checkoutReservationID)","status":"confirmed","created_at":"\(createdAt)","subtotal_paise":2800,"items":\(checkoutItems)}]
+        [{"order_id":"\(checkoutOrderID)","reservation_id":"\(checkoutReservationID)","status":"confirmed","created_at":"\(createdAt)","subtotal_paise":2800,"items":\(checkoutItems)\(addressField)}]
         """
     }
 

@@ -11,6 +11,7 @@ struct StorefrontView: View {
     @State private var openOrdersAfterBasket = false
     @State private var accountPresented = false
     @State private var ordersPresented = false
+    @State private var deliveryAddressPresented = false
 
     private var labels: StorefrontCopy { language.copy }
 
@@ -50,6 +51,9 @@ struct StorefrontView: View {
             guard scenePhase == .active else { return }
             async let catalog: Void = model.loadCatalog()
             await model.reconcileRazorpayPayment()
+            if model.locationStatus == nil, let saved = model.selectedDeliveryAddress {
+                await model.validateDeliveryAddress(saved)
+            }
             await catalog
         }
         .task(id: model.reservation?.id) {
@@ -78,6 +82,9 @@ struct StorefrontView: View {
             if let ordersSource {
                 CustomerOrdersView(source: ordersSource, language: language)
             }
+        }
+        .sheet(isPresented: $deliveryAddressPresented) {
+            DeliveryAddressView(model: model, language: language)
         }
     }
 
@@ -169,17 +176,29 @@ struct StorefrontView: View {
                 .accessibilityAddTraits(.isHeader)
             Text(labels.subtitle)
                 .font(.callout)
-            if model.canCheckLocation {
+            if model.addressEnabled {
+                let copy = language.deliveryAddressCopy
+                let address = model.selectedDeliveryAddress
+                if let address {
+                    DeliveryAddressLines(addressLine: address.addressLine, landmark: address.landmark, language: language)
+                }
+                Button(address == nil ? copy.setAddress : copy.editAddress) {
+                    deliveryAddressPresented = true
+                }
+                .buttonStyle(Brand.Action())
+                .disabled(!model.canEditDeliveryAddress)
+                .accessibilityIdentifier("open-delivery-address")
+            } else if model.canCheckLocation {
                 Button(labels.checkLocation) { Task { await model.checkLocation() } }
                     .buttonStyle(Brand.Action())
                     .disabled(model.locationStatus == .checking || model.checkoutLocked)
                     .accessibilityIdentifier("delivery-check")
-                if let status = model.locationStatus {
-                    Text(language.locationStatus(status))
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(Brand.goldWash)
-                        .accessibilityIdentifier("delivery-result")
-                }
+            }
+            if let status = model.locationStatus {
+                Text(language.locationStatus(status))
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Brand.goldWash)
+                    .accessibilityIdentifier("delivery-result")
             }
         }
         .padding(22)

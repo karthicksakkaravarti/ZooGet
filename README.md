@@ -64,6 +64,8 @@ Staff sign in on `/operations` and delivery partners sign in on `/delivery`. For
 
 Apply the staging migrations through `20261210000600_fulfillment_queue_details.sql`. Find the confirmed test order in **Order queue** using the same short reference shown in iPhone **Orders**. Select **Start picking**, **Mark packed**, **Assign delivery partner**, then **Dispatch**. In a separate browser session, the selected partner can open **My deliveries** and use the customer’s six-digit PIN to confirm handoff. Repeated incorrect codes temporarily lock confirmation. On iPhone, refresh the order after each update and select **Show delivery PIN** when the order is out for delivery. After handoff, refresh to see **Delivered**.
 
+With `20261210000800_delivery_addresses.sql`, the customer iOS beta can attach a verified map pin, address line, and landmark to a stock hold. The order keeps that snapshot. Dispatchers and assigned riders see the address and landmark in the staging portal, and the assigned rider can see the same details in ZooGet Delivery. [Test the address and handoff](docs/native-apps.md#verify-delivery-address-and-handoff)
+
 ### Catalog and delivery area
 
 Apply the migrations in order through `20261210000400_admin_catalog_delivery.sql`. In Supabase Authentication, create a dedicated staff user. An authorized project operator grants that confirmed user's UUID the `admin` role for `ramanathapuram-city-center` in `zooget_private.hub_staff_memberships`. That role can manage the catalog and delivery area. Assign picker, dispatcher, or rider access separately when the same staff member needs it.

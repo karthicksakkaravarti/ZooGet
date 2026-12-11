@@ -15,6 +15,7 @@ struct DeliveryOrder: Decodable, Identifiable {
     let isTestOrder: Bool
     let latitude: Double?
     let longitude: Double?
+    let deliveryAddress: DeliveryAddressDetails?
     let canConfirmDelivery: Bool
 
     var reference: String { "#" + id.uuidString.prefix(8) }
@@ -27,6 +28,7 @@ struct DeliveryOrder: Decodable, Identifiable {
         case subtotalPaise = "subtotal_paise"
         case riderID = "rider_id"
         case isTestOrder = "is_test_order"
+        case deliveryAddress = "delivery_address"
         case allowedActions = "allowed_actions"
     }
 
@@ -59,6 +61,10 @@ struct DeliveryOrder: Decodable, Identifiable {
         isTestOrder = try fields.decodeIfPresent(Bool.self, forKey: .isTestOrder) ?? false
         self.latitude = latitude
         self.longitude = longitude
+        deliveryAddress = try fields.decodeIfPresent(DeliveryAddressDetails.self, forKey: .deliveryAddress)
+        if deliveryAddress != nil && latitude == nil {
+            throw DecodingError.dataCorruptedError(forKey: .deliveryAddress, in: fields, debugDescription: "Delivery address has no pin")
+        }
         let actions = try fields.decode([String].self, forKey: .allowedActions)
         canConfirmDelivery = status == .outForDelivery && actions.contains("deliver")
     }

@@ -201,6 +201,66 @@ final class StorefrontTests: XCTestCase {
     }
 
     @MainActor
+    func testDeliveryAddressAllowsAManualPinAndAppearsOnThePaidOrder() {
+        let app = launch("--uitest-delivery-address")
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+
+        let add = app.buttons["add-FCDE58FE-BB86-4E1C-A30C-C2C23FCA4873"]
+        XCTAssertTrue(add.waitForExistence(timeout: 6))
+        app.scrollViews.firstMatch.swipeUp()
+        reveal(add, in: app)
+        add.tap()
+        let basket = app.buttons["open-basket"]
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "(1)"), evaluatedWith: basket)
+        waitForExpectations(timeout: 5)
+        basket.tap()
+
+        let reserve = app.buttons["reserve-basket"]
+        let edit = app.buttons["basket-delivery-address"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 6))
+        XCTAssertFalse(reserve.exists)
+        edit.tap()
+
+        let line = app.textFields["delivery-address-line"]
+        let landmark = app.textFields["delivery-landmark"]
+        let confirm = app.buttons["confirm-delivery-address"]
+        XCTAssertTrue(line.waitForExistence(timeout: 6))
+        XCTAssertFalse(confirm.isEnabled)
+        reveal(line, in: app)
+        line.tap()
+        line.typeText("12 Market Street\n")
+        reveal(landmark, in: app)
+        landmark.tap()
+        landmark.typeText("Clock tower\n")
+        reveal(confirm, in: app)
+        confirm.tap()
+
+        XCTAssertTrue(reserve.waitForExistence(timeout: 8))
+        reveal(reserve, in: app)
+        reserve.tap()
+        let pay = app.buttons["pay-razorpay-test-order"]
+        XCTAssertTrue(pay.waitForExistence(timeout: 6))
+        XCTAssertFalse(edit.exists)
+        reveal(pay, in: app)
+        pay.tap()
+
+        let check = app.buttons["check-razorpay-payment"]
+        XCTAssertTrue(check.waitForExistence(timeout: 6))
+        reveal(check, in: app)
+        check.tap()
+        let viewOrders = app.buttons["open-placed-order"]
+        XCTAssertTrue(viewOrders.waitForExistence(timeout: 6))
+        reveal(viewOrders, in: app)
+        viewOrders.tap()
+        let order = app.buttons["customer-order-A5416653-5459-4809-A15C-ADCD058C2330"]
+        XCTAssertTrue(order.waitForExistence(timeout: 6))
+        order.tap()
+        XCTAssertTrue(app.staticTexts["12 Market Street"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Nearby landmark · Clock tower"].exists)
+    }
+
+    @MainActor
     private func holdFixtureBasket(_ app: XCUIApplication) {
         let delivery = app.buttons["delivery-check"]
         XCTAssertTrue(delivery.waitForExistence(timeout: 5))

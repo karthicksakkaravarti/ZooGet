@@ -11,6 +11,7 @@ final class DeliveryClientTests: XCTestCase {
     private let staging = URL(string: DeliveryClient.stagingOrigin)!
     private let key = "sb_publishable_test"
     private let accessToken = "test-bearer"
+    private let address = #"{"address_line":"12 கடற்கரை தெரு","landmark":"Opposite the library"}"#
 
     func testQueueKeepsOnlyTheAssignedRidersOrdersAndAuthorizedActions() async throws {
         let client = DeliveryClient(baseURL: staging, key: key) { request in
@@ -22,8 +23,8 @@ final class DeliveryClientTests: XCTestCase {
             XCTAssertEqual(body, ["p_hub_slug": "ramanathapuram-city-center"])
             return try self.response(request, body: """
             {"roles":["dispatcher","rider"],"riders":[],"orders":[
-                \(self.orderRow(id: self.order, riderID: self.rider)),
-                \(self.orderRow(id: self.otherOrder, riderID: self.otherRider))
+                \(self.orderRow(id: self.order, riderID: self.rider, deliveryAddress: self.address)),
+                \(self.orderRow(id: self.otherOrder, riderID: self.otherRider, deliveryAddress: self.address))
             ]}
             """)
         }
@@ -34,8 +35,24 @@ final class DeliveryClientTests: XCTestCase {
         XCTAssertEqual(assigned.status, .outForDelivery)
         XCTAssertEqual(assigned.subtotalPaise, 7200)
         XCTAssertEqual(assigned.latitude, 9.37)
+        XCTAssertEqual(assigned.deliveryAddress?.addressLine, "12 கடற்கரை தெரு")
+        XCTAssertEqual(assigned.deliveryAddress?.landmark, "Opposite the library")
         XCTAssertTrue(assigned.isTestOrder)
         XCTAssertTrue(assigned.canConfirmDelivery)
+    }
+
+    func testLegacyOrdersKeepTheirPinsWithoutAddressText() async throws {
+        let client = DeliveryClient(baseURL: staging, key: key) { request in
+            try self.response(request, body: """
+            {"roles":["rider"],"riders":[],"orders":[
+                \(self.orderRow(id: self.order, riderID: self.rider)),
+                \(self.orderRow(id: self.otherOrder, riderID: self.rider, deliveryAddress: "null"))
+            ]}
+            """)
+        }
+        let orders = try await client.orders(accessToken: accessToken, riderID: rider)
+        XCTAssertEqual(orders.count, 2)
+        XCTAssertTrue(orders.allSatisfy { $0.deliveryAddress == nil && $0.longitude == 78.83 })
     }
 
     func testQueueRequiresAnActiveRiderRoleBeforeItReturnsOrders() async throws {
@@ -52,11 +69,14 @@ final class DeliveryClientTests: XCTestCase {
         }
     }
 
-    func testQueueRejectsMismatchedItemTotalsAndInvalidCoordinates() async throws {
+    func testQueueRejectsMismatchedTotalsInvalidCoordinatesAndUnpinnedAddresses() async throws {
         let valid = orderRow(id: order, riderID: rider)
+        let unpinned = orderRow(id: order, riderID: rider, deliveryAddress: address)
+            .replacingOccurrences(of: "\"latitude\":9.37,\"longitude\":78.83", with: "\"latitude\":null,\"longitude\":null")
         for invalid in [
             valid.replacingOccurrences(of: "\"subtotal_paise\":7200", with: "\"subtotal_paise\":7100"),
-            valid.replacingOccurrences(of: "\"latitude\":9.37", with: "\"latitude\":91")
+            valid.replacingOccurrences(of: "\"latitude\":9.37", with: "\"latitude\":91"),
+            unpinned
         ] {
             let client = DeliveryClient(baseURL: staging, key: key) { request in
                 try self.response(request, body: """
@@ -154,11 +174,13 @@ final class DeliveryClientTests: XCTestCase {
         }
     }
 
-    private func orderRow(id: UUID, riderID: UUID) -> String {
-        """
+    private func orderRow(id: UUID, riderID: UUID, deliveryAddress: String? = nil) -> String {
+        let addressField = deliveryAddress.map { "\"delivery_address\":\($0)," } ?? ""
+        return """
         {"order_id":"\(id)","rider_id":"\(riderID)","status":"out_for_delivery","subtotal_paise":7200,
          "created_at":"2026-12-11T11:20:40Z","updated_at":"2026-12-11T12:03:20.12345+00:00",
          "latitude":9.37,"longitude":78.83,"allowed_actions":["deliver","dispatch"],"is_test_order":true,
+         \(addressField)
          "items":[{"product_id":"FCDE58FE-BB86-4E1C-A30C-C2C23FCA4873","name_en":"Ponni Rice",
                    "name_ta":"பொன்னி அரிசி","quantity":1,"unit_price_paise":7200}]}
         """

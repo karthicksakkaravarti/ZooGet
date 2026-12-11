@@ -14,6 +14,7 @@ struct CustomerOrder: Decodable, Identifiable {
     let subtotalPaise: Int
     let createdAt: Date
     let items: [CheckoutReservation.Item]
+    let deliveryAddress: DeliveryAddressDetails?
 
     enum CodingKeys: String, CodingKey {
         case id = "order_id"
@@ -22,6 +23,7 @@ struct CustomerOrder: Decodable, Identifiable {
         case subtotalPaise = "subtotal_paise"
         case createdAt = "created_at"
         case items
+        case deliveryAddress = "delivery_address"
     }
 
     init(from decoder: Decoder) throws {
@@ -47,6 +49,7 @@ struct CustomerOrder: Decodable, Identifiable {
         subtotalPaise = subtotal
         createdAt = date
         items = lines
+        deliveryAddress = try fields.decodeIfPresent(DeliveryAddressDetails.self, forKey: .deliveryAddress)
     }
 
     private init(id: UUID, reservationID: UUID, status: Status, items: [CheckoutReservation.Item], createdAt: Date) {
@@ -56,6 +59,7 @@ struct CustomerOrder: Decodable, Identifiable {
         subtotalPaise = items.reduce(0) { $0 + $1.quantity * $1.unitPricePaise }
         self.items = items
         self.createdAt = createdAt
+        deliveryAddress = nil
     }
 
     static var samples: [CustomerOrder] {

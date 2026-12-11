@@ -64,9 +64,10 @@ enum StorefrontConfiguration {
         guard let baseURL = url.url else { return .unavailable }
         let allowsTestCheckout = bundle.object(forInfoDictionaryKey: "ZooGetStagingTestCheckout") as? String == "1"
         let allowsRazorpayCheckout = bundle.object(forInfoDictionaryKey: "ZooGetStagingRazorpayCheckout") as? String == "1"
+        let deliveryAddressOptIn = bundle.object(forInfoDictionaryKey: "ZooGetDeliveryAddress") as? String == "1"
         return .connected(StorefrontClient(
             baseURL: baseURL, key: key, stagingTestCheckoutOptIn: allowsTestCheckout,
-            stagingRazorpayCheckoutOptIn: allowsRazorpayCheckout
+            stagingRazorpayCheckoutOptIn: allowsRazorpayCheckout, deliveryAddressOptIn: deliveryAddressOptIn
         ))
     }
 }
@@ -75,6 +76,7 @@ struct StorefrontClient {
     let baseURL: URL
     let key: String
     let allowsStagingTestCheckout: Bool
+    let allowsDeliveryAddress: Bool
     let razorpayTestPaymentClient: RazorpayTestPaymentClient
     private let transport: (URLRequest) async throws -> (Data, URLResponse)
 
@@ -83,11 +85,14 @@ struct StorefrontClient {
         key: String,
         stagingTestCheckoutOptIn: Bool = false,
         stagingRazorpayCheckoutOptIn: Bool = false,
+        deliveryAddressOptIn: Bool = false,
         transport: @escaping (URLRequest) async throws -> (Data, URLResponse) = { try await ZooGetHTTPTransport.session.data(for: $0) }
     ) {
         self.baseURL = baseURL
         self.key = key
-        allowsStagingTestCheckout = stagingTestCheckoutOptIn && baseURL.absoluteString == "https://ylmsejecbgavymaqscjt.supabase.co"
+        let isZooGetStaging = baseURL.absoluteString == "https://ylmsejecbgavymaqscjt.supabase.co"
+        allowsStagingTestCheckout = stagingTestCheckoutOptIn && isZooGetStaging
+        allowsDeliveryAddress = deliveryAddressOptIn && isZooGetStaging
         razorpayTestPaymentClient = RazorpayTestPaymentClient(
             baseURL: baseURL, key: key, optedIn: stagingRazorpayCheckoutOptIn, transport: transport
         )
@@ -122,8 +127,11 @@ struct StorefrontClient {
         guard !accessToken.isEmpty else { throw StorefrontError.requestFailed }
         guard attempt.validLocation else { throw CheckoutNotice.outsideZone }
         guard let quantities = attempt.quantities else { throw CheckoutNotice.invalidBasket }
-        let rows: [CheckoutReservation] = try await rpc("reserve_checkout_v1", attempt, accessToken: accessToken)
-        guard rows.count == 1, let reservation = rows.first, reservation.matches(quantities) else {
+        guard allowsDeliveryAddress == (attempt.deliveryAddress != nil) else { throw CheckoutNotice.invalidDeliveryAddress }
+        let function = allowsDeliveryAddress ? "reserve_checkout_v2" : "reserve_checkout_v1"
+        let rows: [CheckoutReservation] = try await rpc(function, attempt, accessToken: accessToken)
+        guard rows.count == 1, let reservation = rows.first, reservation.matches(quantities),
+              reservation.deliveryAddress == attempt.deliveryAddress else {
             throw StorefrontError.invalidResponse
         }
         return reservation
@@ -161,7 +169,8 @@ struct StorefrontClient {
 
     func orders(accessToken: String) async throws -> [CustomerOrder] {
         guard !accessToken.isEmpty else { throw StorefrontError.requestFailed }
-        let orders: [CustomerOrder] = try await rpc("customer_orders_v2", [String: String](), accessToken: accessToken)
+        let function = allowsDeliveryAddress ? "customer_orders_v3" : "customer_orders_v2"
+        let orders: [CustomerOrder] = try await rpc(function, [String: String](), accessToken: accessToken)
         guard orders.count <= 25, Set(orders.map(\.id)).count == orders.count else {
             throw StorefrontError.invalidResponse
         }
@@ -197,11 +206,11 @@ struct StorefrontClient {
         let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse else { throw StorefrontError.requestFailed }
         if !(200..<300).contains(http.statusCode) {
-            if function == "customer_orders_v2", http.statusCode == 404,
+            if ["customer_orders_v2", "customer_orders_v3"].contains(function), http.statusCode == 404,
                let issue = try? JSONDecoder().decode(RPCError.self, from: data), issue.code == "PGRST202" {
                 throw CustomerOrdersError.unavailable
             }
-            if ["reserve_checkout_v1", "release_checkout_v1"].contains(function),
+            if ["reserve_checkout_v1", "reserve_checkout_v2", "release_checkout_v1"].contains(function),
                let issue = try? JSONDecoder().decode(RPCError.self, from: data) {
                 if issue.code == "P0001", let notice = CheckoutNotice(rawValue: issue.message), notice != .released {
                     throw notice

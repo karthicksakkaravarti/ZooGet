@@ -43,7 +43,8 @@ final class BasketReservation {
         for owner: String,
         accessToken: String,
         location: CLLocationCoordinate2D?,
-        items: [CheckoutAttempt.Item]
+        items: [CheckoutAttempt.Item],
+        deliveryAddress: DeliveryAddressDetails? = nil
     ) async {
         guard !accessToken.isEmpty, !inFlight else { return }
         expireIfNeeded()
@@ -52,7 +53,7 @@ final class BasketReservation {
         case let .retry(previous): attempt = previous
         case .idle:
             guard let location, !items.isEmpty else { return }
-            attempt = CheckoutAttempt(location: location, items: items)
+            attempt = CheckoutAttempt(location: location, items: items, deliveryAddress: deliveryAddress)
         default: return
         }
 

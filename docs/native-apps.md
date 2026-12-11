@@ -18,6 +18,7 @@ ZooGet has five client targets. The native builds are being evaluated alongside 
 4. Verify native sign-in and checkout stock reservations on both platforms, including retry, release, and expiry.
 5. Verify order history, delivery tracking, and the delivery partner handoff with a no-charge iPhone order. Then complete a Razorpay Test Mode payment on the staging web storefront and verify that the same test order appears in the customer app and Hub Operations. [Sandbox checkout setup](../README.md#sandbox-checkout-and-orders)
 6. Complete a Razorpay Test Mode payment inside the customer iOS app. Verify the resulting order and repeat with an interrupted payment to check recovery. [iPhone test steps](#pay-for-a-staging-order-on-iphone)
+7. Set a delivery pin and landmark before payment. Check that the same address reaches the order, Hub Operations, and the assigned rider. [Delivery address test steps](#verify-delivery-address-and-handoff)
 
 ## Build locally
 
@@ -91,7 +92,7 @@ To enable the rehearsal, apply the staging test checkout migration, deploy `stag
 
 ZooGet customer iOS `0.1.0 (8)` includes Razorpay Test Mode and is available to **ZooGet Internal**. Install or update ZooGet from TestFlight on your iPhone. [ZooGet Internal builds](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6845697701/testflight/groups/b68207ee-9090-4933-9f4d-60ff77764e45/builds)
 
-1. Sign in with your approved staging customer email and password. From inside the Ramanathapuram city-center delivery area, tap **Check my location** and verify that the app confirms coverage.
+1. Sign in with your approved staging customer email and password. On Build 8, tap **Check my location** inside Ramanathapuram city center. From Build 9, [confirm a delivery address](#verify-delivery-address-and-handoff).
 2. Add a stocked item and open **Basket**. Tap **Hold basket items**. Verify the held total and expiry time, then tap **Pay in Test Mode** beside the held amount.
 3. If Razorpay asks for a mobile contact, enter it on the Razorpay screen and tap **Continue**. Then select **Card** and use the test Visa number `4100 2800 0000 1007`, a future expiry, and any three-digit CVV. You can also choose a listed bank under **Netbanking**. Choose **Success** when Razorpay shows the mock bank page. Razorpay simulates the payment with a ₹0 real charge. [Razorpay iOS test payment details](https://razorpay.com/docs/payments/payment-gateway/ios-integration/standard/integration-steps#2-test-integration)
 4. Wait for **Test payment confirmed** and tap **View Orders**. Match the order reference and total with the test order in Hub Operations. [Hub Operations](https://zoo-get.vercel.app/operations)
@@ -104,6 +105,17 @@ Set `ZOOGET_ENABLE_STAGING_RAZORPAY_CHECKOUT=1` and `ZOOGET_ENABLE_STAGING_EMAIL
 | `pending` | A `start` response with a valid Razorpay order opens the SDK while the same stock hold is active. `status` checks for a captured payment, including after the app relaunches. |
 | `confirmed` | The server checks the signed callback sent by `confirm` or finds the capture during a status check. The app clears the held basket items and displays the ZooGet order reference after server confirmation. |
 | `refund_required` | The app displays refund review and keeps the basket items. The server records captures for review when it cannot fulfill the stock hold, including after expiry. |
+
+## Verify delivery address and handoff
+
+Use customer iOS **0.1.0 (9)**, **ZooGet Delivery 0.1.0 (2)**, and the staging Hub Operations portal. Install both apps through their internal TestFlight groups.
+
+1. In the customer app, tap **Set delivery address**. Move the map so the pin marks the drop-off, or use **Use my location** to center it. Enter the house number and street and a nearby landmark, then tap **Confirm delivery address**. Try a pin outside Ramanathapuram city center and verify that the app rejects it.
+2. Add an in-stock item, hold the basket, and complete a [Razorpay Test Mode payment](#pay-for-a-staging-order-on-iphone). Verify the address and landmark in the order details. Change the saved address after checkout and verify the placed order keeps its original address.
+3. In Hub Operations, match the order reference, verify the address as a dispatcher, and assign it to the staging rider. In **ZooGet Delivery**, open the assignment and verify the address, landmark, and Maps route.
+4. Dispatch the order. Reveal the six-digit PIN in customer **Orders** and enter it in **ZooGet Delivery**. Refresh customer **Orders** to verify **Delivered** and check that the rider's active assignment is gone.
+
+Apply migration `20261210000800_delivery_addresses.sql` to staging before distributing the customer build. Archive the customer scheme with `ZOOGET_ENABLE_DELIVERY_ADDRESS=1` and the existing staging sign-in and payment settings. Checkout uses `reserve_checkout_v2` and validates the pin again while holding stock. The customer reads the snapshot with `customer_orders_v3`. The existing `hub_fulfillment_v1` includes address details for the dispatcher and the active rider assigned to that order. Older orders may only have a Maps pin.
 
 ## Verify native orders and delivery tracking
 

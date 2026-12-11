@@ -44,6 +44,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>ZooGetDeliveryAddress</key>
+	<string>$(ZOOGET_ENABLE_DELIVERY_ADDRESS)</string>
 	<key>ZooGetStagingEmailSignIn</key>
 	<string>$(ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN)</string>
 	<key>ZooGetStagingRazorpayCheckout</key>

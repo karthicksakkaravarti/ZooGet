@@ -2,6 +2,7 @@ import SwiftUI
 
 struct BasketView: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var addressPresented = false
     let model: StorefrontModel
     let language: Language
     let openOrders: () -> Void
@@ -11,6 +12,9 @@ struct BasketView: View {
     var body: some View {
         NavigationStack {
             List {
+                if model.addressEnabled, model.reservation != nil || !model.basket.isEmpty {
+                    deliveryAddress
+                }
                 if model.usesRazorpayCheckout {
                     razorpayBasket
                 } else {
@@ -32,6 +36,28 @@ struct BasketView: View {
         .tint(Brand.navy)
         .interactiveDismissDisabled(model.razorpayPaymentBusy)
         .task { await model.reconcileRazorpayPayment() }
+        .sheet(isPresented: $addressPresented) {
+            DeliveryAddressView(model: model, language: language)
+        }
+    }
+
+    @ViewBuilder
+    private var deliveryAddress: some View {
+        let copy = language.deliveryAddressCopy
+        let held = model.reservation?.deliveryAddress
+        let saved = model.selectedDeliveryAddress
+        Section(copy.title) {
+            if let held {
+                DeliveryAddressLines(addressLine: held.addressLine, landmark: held.landmark, language: language)
+            } else if let saved, model.reservation == nil {
+                DeliveryAddressLines(addressLine: saved.addressLine, landmark: saved.landmark, language: language)
+            }
+            if model.canEditDeliveryAddress {
+                Button(saved == nil ? copy.setAddress : copy.editAddress) { addressPresented = true }
+                    .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                    .accessibilityIdentifier("basket-delivery-address")
+            }
+        }
     }
 
     @ViewBuilder
@@ -185,7 +211,8 @@ struct BasketView: View {
         case let .idle(notice):
             if model.canReserve {
                 reserveButton(copy.reserve)
-            } else if case .connected = model.configuration, !model.checkoutLocked, !model.basket.isEmpty {
+            } else if case .connected = model.configuration, !model.addressEnabled,
+                      !model.checkoutLocked, !model.basket.isEmpty {
                 checkoutMessage(model.account?.session == nil ? copy.signIn : copy.location)
             }
             if let notice { checkoutMessage(language.checkoutNotice(notice)) }

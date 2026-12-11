@@ -119,6 +119,9 @@ dialog::backdrop { background: rgb(11 34 69 / 55%); }
 .operation-lines { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .operation-lines li { display: flex; justify-content: space-between; gap: 7px; font-size: 14px; }
 .operation-lines li span:last-child { white-space: nowrap; }
+.operation-drop-off { display: grid; gap: 8px; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; overflow-wrap: anywhere; }
+.operation-drop-off dt { color: var(--muted); font-size: 13px; font-weight: 700; }
+.operation-drop-off dd { margin: 2px 0 0; font-size: 14px; }
 .operation-route { justify-self: start; }
 .operation-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .operation-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }

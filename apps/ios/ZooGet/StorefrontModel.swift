@@ -23,6 +23,7 @@ final class StorefrontModel {
     private(set) var catalogRefreshFailed = false
     var isRefreshingCatalog: Bool { catalogRequestID != nil }
     private var locationCheck: (sessionID: UUID, status: LocationStatus, coordinate: CLLocationCoordinate2D?)?
+    private var addressValidation: (sessionID: UUID, requestID: UUID)?
     private var previewLocationChecked = false
     private var savedBaskets: [String: [String: Int]] = [:]
     private var placingTestOrderFor: UUID?
@@ -88,12 +89,37 @@ final class StorefrontModel {
 
     var locationStatus: LocationStatus? {
         if case .preview = configuration { return previewLocationChecked ? .preview : nil }
+        if isCheckingDeliveryAddress { return .checking }
         return currentLocationCheck?.status
     }
 
     private var currentLocationCheck: (sessionID: UUID, status: LocationStatus, coordinate: CLLocationCoordinate2D?)? {
         guard let locationCheck, locationCheck.sessionID == activeSessionID else { return nil }
         return locationCheck
+    }
+
+    var addressEnabled: Bool {
+        if case let .connected(client) = configuration { return client.allowsDeliveryAddress }
+        return false
+    }
+
+    private var deliveryAddressKey: String? {
+        guard addressEnabled, let basketKey else { return nil }
+        return "\(basketKey).delivery-address"
+    }
+
+    var selectedDeliveryAddress: DeliveryDestination? {
+        guard let deliveryAddressKey, let data = defaults.data(forKey: deliveryAddressKey) else { return nil }
+        return try? JSONDecoder().decode(DeliveryDestination.self, from: data)
+    }
+
+    private var isCheckingDeliveryAddress: Bool {
+        guard let activeSessionID else { return false }
+        return addressValidation?.sessionID == activeSessionID
+    }
+
+    var canEditDeliveryAddress: Bool {
+        deliveryAddressKey != nil && !checkoutLocked && !isCheckingDeliveryAddress && account?.isBusy == false
     }
 
     var products: [Product] {
@@ -122,10 +148,12 @@ final class StorefrontModel {
     var subtotal: Int { basket.reduce(0) { $0 + $1.product.pricePaise * $1.quantity } }
     var canReserve: Bool {
         guard account?.activeSession != nil, checkout?.inFlight == false, pendingTestOrder == nil,
-              pendingRazorpayPayment == nil, !razorpayPaymentBusy else { return false }
+              pendingRazorpayPayment == nil, !razorpayPaymentBusy, !isCheckingDeliveryAddress else { return false }
         switch checkoutState {
         case .retry: return true
-        case .idle: return currentLocationCheck?.coordinate != nil && !basket.isEmpty
+        case .idle:
+            return currentLocationCheck?.coordinate != nil && !basket.isEmpty &&
+                (!addressEnabled || selectedDeliveryAddress != nil)
         default: return false
         }
     }
@@ -259,7 +287,7 @@ final class StorefrontModel {
     }
 
     func checkLocation() async {
-        guard locationStatus != .checking, !checkoutLocked else { return }
+        guard !addressEnabled, locationStatus != .checking, !checkoutLocked else { return }
         switch configuration {
         case .preview:
             previewLocationChecked = true
@@ -286,6 +314,41 @@ final class StorefrontModel {
         }
     }
 
+    func suggestedDeliveryCoordinate() async -> CLLocationCoordinate2D? {
+        guard canEditDeliveryAddress, let sessionID = activeSessionID else { return nil }
+        let coordinate = try? await currentCoordinate()
+        guard activeSessionID == sessionID, !checkoutLocked, !Task.isCancelled else { return nil }
+        return coordinate
+    }
+
+    @discardableResult
+    func validateDeliveryAddress(_ destination: DeliveryDestination) async -> LocationStatus? {
+        guard canEditDeliveryAddress, let sessionID = activeSessionID, let deliveryAddressKey, let account,
+              case let .connected(client) = configuration,
+              let data = try? JSONEncoder().encode(destination), !Task.isCancelled else { return nil }
+        let requestID = UUID()
+        addressValidation = (sessionID, requestID)
+        defer {
+            if addressValidation?.requestID == requestID { addressValidation = nil }
+        }
+
+        await account.restoreSession()
+        guard activeSessionID == sessionID, let session = account.activeSession, !Task.isCancelled else { return nil }
+        let status: LocationStatus
+        do {
+            let inside = try await client.isServiceable(at: destination.coordinate, accessToken: session.accessToken)
+            status = inside ? .inside : .outside
+        } catch {
+            status = .failed
+        }
+        guard activeSessionID == sessionID, !checkoutLocked, !Task.isCancelled else { return nil }
+        if status == .inside {
+            defaults.set(data, forKey: deliveryAddressKey)
+            locationCheck = (sessionID, .inside, destination.coordinate)
+        }
+        return status
+    }
+
     func reserveBasket() async {
         guard canReserve, let sessionID = activeSessionID, let account, !account.isBusy else { return }
         testOrderResult = nil
@@ -293,7 +356,10 @@ final class StorefrontModel {
         await account.restoreSession()
         guard canReserve, sessionID == activeSessionID, let session = account.activeSession else { return }
         let items = basket.map { CheckoutAttempt.Item(productID: $0.product.id, quantity: $0.quantity) }
-        await checkout?.reserve(for: session.ownerID, accessToken: session.accessToken, location: currentLocationCheck?.coordinate, items: items)
+        await checkout?.reserve(
+            for: session.ownerID, accessToken: session.accessToken, location: currentLocationCheck?.coordinate,
+            items: items, deliveryAddress: selectedDeliveryAddress?.details
+        )
         if sessionID == activeSessionID, case .idle(.outsideZone) = checkoutState {
             locationCheck = (sessionID, .outside, nil)
         }

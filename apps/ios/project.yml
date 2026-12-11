@@ -39,6 +39,7 @@ targets:
         ZooGetStagingEmailSignIn: $(ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN)
         ZooGetStagingTestCheckout: $(ZOOGET_ENABLE_STAGING_TEST_CHECKOUT)
         ZooGetStagingRazorpayCheckout: $(ZOOGET_ENABLE_STAGING_RAZORPAY_CHECKOUT)
+        ZooGetDeliveryAddress: $(ZOOGET_ENABLE_DELIVERY_ADDRESS)
         UILaunchScreen:
           UIColorName: LaunchBackground
           UIImageName: StorePin

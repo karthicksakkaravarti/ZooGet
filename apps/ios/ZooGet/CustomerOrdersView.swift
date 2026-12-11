@@ -157,6 +157,15 @@ struct CustomerOrdersView: View {
                     if order.status == .outForDelivery {
                         detailsCard { deliveryPIN(order.id) }
                     }
+                    if let address = order.deliveryAddress {
+                        detailsCard {
+                            Text(language.deliveryAddressCopy.title).font(.headline).accessibilityAddTraits(.isHeader)
+                            DeliveryAddressLines(
+                                addressLine: address.addressLine, landmark: address.landmark, language: language
+                            )
+                            .accessibilityIdentifier("order-delivery-address")
+                        }
+                    }
                     detailsCard { orderItems(order) }
                 } else if model.canAccess {
                     notice(model.isRefreshing ? copy.loading : copy.detailsUnavailable, icon: "shippingbox")

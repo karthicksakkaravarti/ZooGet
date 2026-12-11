@@ -197,6 +197,26 @@ private struct DeliveryDetail: View {
     private func orderSummary(_ order: DeliveryOrder) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             DeliveryBadges(order: order)
+            if let address = order.deliveryAddress {
+                VStack(alignment: .leading, spacing: 7) {
+                    Label("Delivery address", systemImage: "mappin.and.ellipse")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(verbatim: address.addressLine)
+                        .font(.subheadline)
+                        .privacySensitive()
+                        .accessibilityIdentifier("delivery-address")
+                    Text("Landmark")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.top, 4)
+                    Text(verbatim: address.landmark)
+                        .font(.subheadline)
+                        .privacySensitive()
+                        .accessibilityIdentifier("delivery-landmark")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            }
             if let latitude = order.latitude, let longitude = order.longitude {
                 Button {
                     let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)

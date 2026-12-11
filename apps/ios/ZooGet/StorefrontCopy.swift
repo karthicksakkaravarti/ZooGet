@@ -58,6 +58,7 @@ enum Language: String {
         case (.english, .checkoutClosed): "Stock holds are currently closed."
         case (.english, .outsideZone): "This location is outside the delivery area. Check your location again."
         case (.english, .invalidBasket): "Review your basket quantities and try again."
+        case (.english, .invalidDeliveryAddress): deliveryAddressCopy.invalid
         case (.english, .stockUnavailable): "Some items are out of stock. Adjust the basket and try again."
         case (.english, .requestConflict): "This hold request changed. Check your basket and try again."
         case (.english, .reservationExpired): "The stock hold has expired. You can edit your basket or try another hold."
@@ -66,6 +67,7 @@ enum Language: String {
         case (.tamil, .checkoutClosed): "தற்போது பொருட்களை ஒதுக்க முடியாது."
         case (.tamil, .outsideZone): "இந்த இருப்பிடம் விநியோகப் பகுதிக்கு வெளியே உள்ளது. இருப்பிடத்தை மீண்டும் சரிபாருங்கள்."
         case (.tamil, .invalidBasket): "கூடையில் உள்ள பொருட்களின் எண்ணிக்கையைச் சரிபார்த்து மீண்டும் முயலுங்கள்."
+        case (.tamil, .invalidDeliveryAddress): deliveryAddressCopy.invalid
         case (.tamil, .stockUnavailable): "சில பொருட்கள் இருப்பில் இல்லை. கூடையை மாற்றி மீண்டும் முயலுங்கள்."
         case (.tamil, .requestConflict): "ஒதுக்கீட்டுக் கோரிக்கை மாறியுள்ளது. கூடையைச் சரிபார்த்து மீண்டும் முயலுங்கள்."
         case (.tamil, .reservationExpired): "ஒதுக்கீடு காலாவதியானது. கூடையை மாற்றலாம் அல்லது மீண்டும் ஒதுக்க முயலலாம்."

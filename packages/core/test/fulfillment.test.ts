@@ -20,7 +20,7 @@ test("staff dashboard reads the city-center queue and uses only server-provided 
     roles: ["rider"], riders: [], orders: [{
       id, status: "out_for_delivery", createdAt: time, updatedAt: time, subtotalPaise: 16_200,
       items: [{ productId: items[0].product_id, nameEn: "Ponni rice", nameTa: "பொன்னி அரிசி", quantity: 2, unitPricePaise: 8_100 }],
-      riderId: rider, isTestOrder: false, riderName: null, latitude: 9.37, longitude: 78.83, allowedActions: ["deliver"]
+      riderId: rider, isTestOrder: false, riderName: null, latitude: 9.37, longitude: 78.83, deliveryAddress: null, allowedActions: ["deliver"]
     }]
   });
   const [url, init] = fetchMock.mock.calls[0].arguments as unknown as [string, RequestInit];
@@ -30,12 +30,29 @@ test("staff dashboard reads the city-center queue and uses only server-provided 
 });
 
 test("staff dashboard retains test-order and assigned partner details when returned", async (context) => {
+  const deliveryAddress = { address_line: "12 கடற்கரை தெரு", landmark: "Opposite the library" };
   context.mock.method(globalThis, "fetch", async () => Response.json({
-    roles: ["dispatcher"], riders: [], orders: [{ ...row, is_test_order: true, rider_name: "City-center pilot" }]
+    roles: ["dispatcher"], riders: [], orders: [
+      { ...row, is_test_order: true, rider_name: "City-center pilot", delivery_address: deliveryAddress }
+    ]
   }));
   const [order] = (await store.getHubFulfillment(accessToken)).orders;
   assert.equal(order.isTestOrder, true);
   assert.equal(order.riderName, "City-center pilot");
+  assert.deepEqual(order.deliveryAddress, { addressLine: deliveryAddress.address_line, landmark: deliveryAddress.landmark });
+});
+
+test("fulfillment accepts a redacted address and rejects malformed or unpinned addresses", async (context) => {
+  const deliveryAddress = { address_line: "12 Market Road", landmark: "Opposite the library" };
+  const responses = [
+    { ...row, latitude: null, longitude: null, delivery_address: null },
+    { ...row, latitude: null, longitude: null, delivery_address: deliveryAddress },
+    { ...row, delivery_address: { ...deliveryAddress, landmark: " " } }
+  ];
+  context.mock.method(globalThis, "fetch", async () => Response.json({ roles: ["picker"], riders: [], orders: [responses.shift()] }));
+  assert.equal((await store.getHubFulfillment(accessToken)).orders[0].deliveryAddress, null);
+  await assert.rejects(store.getHubFulfillment(accessToken), { name: "FulfillmentError", code: "unknown" });
+  await assert.rejects(store.getHubFulfillment(accessToken), { name: "FulfillmentError", code: "unknown" });
 });
 
 test("fulfillment fails closed for missing sessions and maps server role denials", async (context) => {
