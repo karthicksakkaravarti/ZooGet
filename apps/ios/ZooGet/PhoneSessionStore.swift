@@ -3,18 +3,20 @@ import Security
 
 struct PhoneSessionStore {
     private let origin: String
+    private let service: String
 
-    init(baseURL: URL) {
+    init(baseURL: URL, service: String = "app.zooget.customer.supabase.session") {
         let scheme = baseURL.scheme?.lowercased() ?? ""
         let host = baseURL.host()?.lowercased() ?? ""
         let port = baseURL.port ?? 443
         origin = "\(scheme)://\(host):\(port)"
+        self.service = service
     }
 
     private var attributes: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "app.zooget.customer.supabase.session",
+            kSecAttrService as String: service,
             kSecAttrAccount as String: origin
         ]
     }

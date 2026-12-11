@@ -37,7 +37,7 @@ struct PhoneAuthClient {
         baseURL: URL,
         key: String,
         stagingEmailOptIn: Bool = Bundle.main.object(forInfoDictionaryKey: "ZooGetStagingEmailSignIn") as? String == "1",
-        transport: @escaping Transport = { try await StorefrontClient.session.data(for: $0) }
+        transport: @escaping Transport = { try await ZooGetHTTPTransport.session.data(for: $0) }
     ) {
         self.baseURL = baseURL
         self.key = key

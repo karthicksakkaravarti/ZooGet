@@ -1,0 +1,211 @@
+import Foundation
+
+struct DeliveryOrder: Decodable, Identifiable {
+    enum Status: String, Decodable {
+        case confirmed, picking, packed, outForDelivery = "out_for_delivery", delivered
+    }
+
+    let id: UUID
+    let status: Status
+    let createdAt: Date
+    let updatedAt: Date
+    let subtotalPaise: Int
+    let items: [CheckoutReservation.Item]
+    let riderID: UUID?
+    let isTestOrder: Bool
+    let latitude: Double?
+    let longitude: Double?
+    let canConfirmDelivery: Bool
+
+    var reference: String { "#" + id.uuidString.prefix(8) }
+
+    private enum CodingKeys: String, CodingKey {
+        case id = "order_id"
+        case status, items, latitude, longitude
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case subtotalPaise = "subtotal_paise"
+        case riderID = "rider_id"
+        case isTestOrder = "is_test_order"
+        case allowedActions = "allowed_actions"
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let lines = try fields.decode([CheckoutReservation.Item].self, forKey: .items)
+        let subtotal = try fields.decode(Int.self, forKey: .subtotalPaise)
+        guard (1...50).contains(lines.count), Set(lines.map(\.id)).count == lines.count,
+              lines.allSatisfy({ (1...99).contains($0.quantity) && (1...Int(Int32.max)).contains($0.unitPricePaise) }),
+              lines.reduce(0, { $0 + $1.quantity * $1.unitPricePaise }) == subtotal else {
+            throw DecodingError.dataCorruptedError(forKey: .items, in: fields, debugDescription: "Invalid delivery item totals")
+        }
+        let latitude = try fields.decodeIfPresent(Double.self, forKey: .latitude)
+        let longitude = try fields.decodeIfPresent(Double.self, forKey: .longitude)
+        switch (latitude, longitude) {
+        case (nil, nil):
+            break
+        case let (latitude?, longitude?) where (-90...90).contains(latitude) && (-180...180).contains(longitude):
+            break
+        default:
+            throw DecodingError.dataCorruptedError(forKey: .latitude, in: fields, debugDescription: "Invalid delivery coordinates")
+        }
+        id = try fields.decode(UUID.self, forKey: .id)
+        status = try fields.decode(Status.self, forKey: .status)
+        createdAt = try fields.decode(Date.self, forKey: .createdAt)
+        updatedAt = try fields.decode(Date.self, forKey: .updatedAt)
+        subtotalPaise = subtotal
+        items = lines
+        riderID = try fields.decodeIfPresent(UUID.self, forKey: .riderID)
+        isTestOrder = try fields.decodeIfPresent(Bool.self, forKey: .isTestOrder) ?? false
+        self.latitude = latitude
+        self.longitude = longitude
+        let actions = try fields.decode([String].self, forKey: .allowedActions)
+        canConfirmDelivery = status == .outForDelivery && actions.contains("deliver")
+    }
+}
+
+struct DeliveryClient {
+    typealias Transport = (URLRequest) async throws -> (Data, URLResponse)
+
+    enum Failure: Error, Equatable {
+        case forbidden, sessionExpired, invalidPIN, lockedPIN, staleOrder, invalidRequest, requestFailed
+    }
+
+    static let stagingOrigin = "https://ylmsejecbgavymaqscjt.supabase.co"
+
+    private let baseURL: URL
+    private let key: String
+    private let transport: Transport
+
+    init(
+        baseURL: URL,
+        key: String,
+        transport: @escaping Transport = { try await ZooGetHTTPTransport.session.data(for: $0) }
+    ) {
+        self.baseURL = baseURL
+        self.key = key
+        self.transport = transport
+    }
+
+    static func isValidPIN(_ pin: String) -> Bool {
+        pin.utf8.count == 6 && pin.utf8.allSatisfy { (48...57).contains($0) }
+    }
+
+    func orders(accessToken: String, riderID: UUID) async throws -> [DeliveryOrder] {
+        let queue: Queue = try await rpc(
+            "hub_fulfillment_v1",
+            parameters: ["p_hub_slug": "ramanathapuram-city-center"],
+            accessToken: accessToken
+        )
+        guard queue.roles.contains("rider") else { throw Failure.forbidden }
+        let assigned = queue.orders.filter { $0.riderID == riderID }
+        guard Set(assigned.map(\.id)).count == assigned.count else { throw Failure.requestFailed }
+        return assigned
+    }
+
+    func confirmDelivery(
+        orderID: UUID, pin: String, requestID: UUID, accessToken: String, riderID: UUID
+    ) async throws {
+        guard Self.isValidPIN(pin) else { throw Failure.invalidRequest }
+        let rows: [Confirmation] = try await rpc(
+            "advance_order_fulfillment_v1",
+            parameters: [
+                "p_order_id": orderID.uuidString.lowercased(),
+                "p_action": "deliver",
+                "p_request_id": requestID.uuidString.lowercased(),
+                "p_delivery_pin": pin
+            ],
+            accessToken: accessToken
+        )
+        guard rows.count == 1, let result = rows.first, result.id == orderID, result.riderID == riderID else {
+            throw Failure.requestFailed
+        }
+        if let code = result.errorCode { throw Self.failure(code: code) }
+        guard result.status == .delivered else { throw Failure.requestFailed }
+    }
+
+    private func rpc<Value: Decodable>(
+        _ name: String, parameters: [String: String], accessToken: String
+    ) async throws -> Value {
+        guard baseURL.absoluteString == Self.stagingOrigin,
+              key.hasPrefix("sb_publishable_"), key.count > "sb_publishable_".count else {
+            throw Failure.invalidRequest
+        }
+        guard !accessToken.isEmpty else { throw Failure.sessionExpired }
+        var request = URLRequest(url: baseURL.appending(path: "rest/v1/rpc").appending(path: name), timeoutInterval: 12)
+        request.httpMethod = "POST"
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue(key, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer " + accessToken, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(parameters)
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await transport(request)
+        } catch {
+            throw Failure.requestFailed
+        }
+        guard let http = response as? HTTPURLResponse else { throw Failure.requestFailed }
+        if http.statusCode == 401 { throw Failure.sessionExpired }
+        if http.statusCode == 403 { throw Failure.forbidden }
+        guard (200..<300).contains(http.statusCode) else {
+            let error = try? JSONDecoder().decode(RPCError.self, from: data)
+            // P0001 carries a known domain error in its message field.
+            throw Self.failure(code: error?.code == "P0001" ? error?.message : error?.code)
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let field = try decoder.singleValueContainer()
+            let timestamp = try field.decode(String.self)
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let date = formatter.date(from: timestamp) { return date }
+            formatter.formatOptions = [.withInternetDateTime]
+            guard let date = formatter.date(from: timestamp) else {
+                throw DecodingError.dataCorruptedError(in: field, debugDescription: "Invalid delivery timestamp")
+            }
+            return date
+        }
+        guard let value = try? decoder.decode(Value.self, from: data) else { throw Failure.requestFailed }
+        return value
+    }
+
+    private static func failure(code: String?) -> Failure {
+        switch code {
+        case "forbidden", "42501": .forbidden
+        case "pin_invalid": .invalidPIN
+        case "pin_locked": .lockedPIN
+        case "stale_transition", "request_conflict": .staleOrder
+        case "invalid_action", "invalid_request": .invalidRequest
+        default: .requestFailed
+        }
+    }
+
+    private struct Queue: Decodable {
+        let roles: [String]
+        let orders: [DeliveryOrder]
+    }
+
+    private struct Confirmation: Decodable {
+        let id: UUID
+        let riderID: UUID
+        let status: DeliveryOrder.Status
+        let updatedAt: Date
+        let errorCode: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id = "order_id"
+            case riderID = "rider_id"
+            case status
+            case updatedAt = "updated_at"
+            case errorCode = "error_code"
+        }
+    }
+
+    private struct RPCError: Decodable {
+        let code: String?
+        let message: String?
+    }
+}

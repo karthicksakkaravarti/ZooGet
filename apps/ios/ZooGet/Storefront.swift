@@ -71,14 +71,13 @@ struct StorefrontClient {
     let baseURL: URL
     let key: String
     let allowsStagingTestCheckout: Bool
-    static let session = URLSession(configuration: .ephemeral, delegate: StorefrontRedirectPolicy(), delegateQueue: nil)
     private let transport: (URLRequest) async throws -> (Data, URLResponse)
 
     init(
         baseURL: URL,
         key: String,
         stagingTestCheckoutOptIn: Bool = false,
-        transport: @escaping (URLRequest) async throws -> (Data, URLResponse) = { try await session.data(for: $0) }
+        transport: @escaping (URLRequest) async throws -> (Data, URLResponse) = { try await ZooGetHTTPTransport.session.data(for: $0) }
     ) {
         self.baseURL = baseURL
         self.key = key
@@ -216,16 +215,4 @@ struct StorefrontClient {
         let code: String
     }
     private enum StorefrontError: Error { case invalidResponse, requestFailed }
-}
-
-private final class StorefrontRedirectPolicy: NSObject, URLSessionTaskDelegate {
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
-    }
 }

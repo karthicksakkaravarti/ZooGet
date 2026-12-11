@@ -73,6 +73,57 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: app.zooget.customer.tests
+  ZooGetDelivery:
+    type: application
+    platform: iOS
+    sources:
+      - ZooGetDelivery
+      - ZooGet/Brand.swift
+      - ZooGet/CheckoutReservation.swift
+      - ZooGet/PhoneAccountModel.swift
+      - ZooGet/PhoneAuth.swift
+      - ZooGet/PhoneSessionStore.swift
+      - ZooGet/ZooGetHTTPTransport.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.zooget.delivery
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: ZooGetDelivery/Info.plist
+      properties:
+        CFBundleDisplayName: ZooGet Delivery
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        ZooGetSupabaseURL: $(ZOOGET_SUPABASE_URL)
+        ZooGetSupabasePublishableKey: $(ZOOGET_SUPABASE_PUBLISHABLE_KEY)
+        ZooGetStagingEmailSignIn: $(ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN)
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    preBuildScripts:
+      - name: Validate Supabase publishable key
+        basedOnDependencyAnalysis: false
+        showEnvVars: false
+        script: |
+          case "${ZOOGET_SUPABASE_PUBLISHABLE_KEY:-}" in
+            ''|sb_publishable_?*) ;;
+            *) echo 'error: ZOOGET_SUPABASE_PUBLISHABLE_KEY must be a Supabase publishable key.' >&2; exit 1 ;;
+          esac
+  ZooGetDeliveryTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - ZooGetDeliveryTests
+    dependencies:
+      - target: ZooGetDelivery
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.zooget.delivery.tests
 schemes:
   ZooGet:
     build:
@@ -82,3 +133,10 @@ schemes:
       targets:
         - ZooGetUITests
         - ZooGetTests
+  ZooGetDelivery:
+    build:
+      targets:
+        ZooGetDelivery: all
+    test:
+      targets:
+        - ZooGetDeliveryTests

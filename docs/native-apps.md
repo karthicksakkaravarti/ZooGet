@@ -1,10 +1,11 @@
 # ZooGet native apps
 
-ZooGet has four client targets. The native builds are being evaluated alongside Expo during the Ramanathapuram city-center pilot.
+ZooGet has five client targets. The native builds are being evaluated alongside Expo during the Ramanathapuram city-center pilot.
 
 | Target | Project | Distribution |
 | --- | --- | --- |
 | iOS customer | SwiftUI in `apps/ios` | iPhone simulator and internal TestFlight |
+| iOS delivery partner | SwiftUI in `apps/ios` | iPhone development builds and an app-specific internal TestFlight beta |
 | Android customer | Kotlin and Jetpack Compose in `apps/android` | Android debug APK for the pilot team |
 | Cross-platform customer | React Native and Expo in `apps/mobile` | Expo Go for comparison |
 | Web storefront and staff dashboard | Next.js in `apps/web` | Vercel, with staff operations at `/operations` |
@@ -19,10 +20,12 @@ ZooGet has four client targets. The native builds are being evaluated alongside 
 
 ## Build locally
 
-Build the iOS app with the `ZooGet` Xcode scheme. The project targets iOS 17 and uses Xcode 26 for App Store Connect uploads. Regenerate `ZooGet.xcodeproj` with `xcodegen generate` from `apps/ios` after changing `project.yml`.
+Build the iOS customer app with the `ZooGet` Xcode scheme and the partner app with `ZooGetDelivery`. The project targets iOS 17 and uses Xcode 26 for App Store Connect uploads. Regenerate `ZooGet.xcodeproj` with `xcodegen generate` from `apps/ios` after changing `project.yml`.
 
 ```sh
 xcodebuild -project apps/ios/ZooGet.xcodeproj -scheme ZooGet \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
+xcodebuild -project apps/ios/ZooGet.xcodeproj -scheme ZooGetDelivery \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
 ```
 
@@ -91,13 +94,19 @@ To rehearse on an internal staging build, sign in with the staging account, open
 
 For a hosted rehearsal with staff, apply the checkout, payment, and fulfillment migrations to the ZooGet staging project in order. Use the [hub fulfillment runbook](../README.md#hub-fulfillment) to create a confirmed sandbox order, advance it through delivery, and confirm that a second customer sees their own order history. The native apps use `customer_orders_v2` and `get_order_delivery_pin_v1` with the signed-in customer's token.
 
+## Verify native delivery handoff
+
+Build the `ZooGetDelivery` scheme with the ZooGet staging URL, publishable key, and `ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN=1`. Install it beside the customer app. Sign into **ZooGet Delivery** with the staged account that has the city-center rider role. The two apps keep separate Keychain sessions.
+
+In [Hub Operations](https://zoo-get.vercel.app/operations), pick and pack a test order and assign it to the rider. Refresh **My deliveries** in ZooGet Delivery and open the matching order reference. The partner can view the drop-off in Maps, and the handoff confirmation appears after staff dispatch the order. Open **Orders** in the customer app, refresh, and choose **Show delivery PIN**. Enter that PIN in ZooGet Delivery and confirm. Refresh the customer order to see **Delivered**. Recheck an interrupted confirmation from ZooGet Delivery before retrying another handoff. The app keeps the original request ID for this recovery.
+
 ## Distribution
 
-Keep one ZooGet iOS app record for the bundle identifier used by the native beta. Expo Go can run beside the TestFlight build. A second standalone iOS build installed at the same time needs a distinct bundle identifier.
+The customer app uses `app.zooget.customer` and **ZooGet Delivery** uses `app.zooget.delivery`. Each has an App Store Connect record and an internal tester group. Create the partner record using the display name **ZooGet Delivery** and SKU `ZOOGET-DELIVERY-IOS`. Create **ZooGet Delivery Internal** in that record’s TestFlight tab and add the same internal testers who test the customer app. [Create an app record](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app) · [Add internal testers](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/)
 
-For each internal iOS beta, archive with the authorized Apple Developer team and upload a new build number to the matching App Store Connect record. The TestFlight handoff is complete once the processed build is verified in **ZooGet Internal**.
+For each internal iOS beta, archive with the authorized Apple Developer team and upload a new build number to the matching App Store Connect record. Verify the processed build in the matching internal group.
 
-Set `ZOOGET_ASC_KEY_ID` and `ZOOGET_ASC_KEY_PATH` to use an Apple API key with ZooGet build management access. Keep the private `.p8` file outside the repository. A team key also requires `ZOOGET_ASC_ISSUER_ID`. After Apple finishes processing, run the assignment command with the uploaded version and build number. It adds the build and reads back the group membership.
+For the customer app, set `ZOOGET_ASC_KEY_ID` and `ZOOGET_ASC_KEY_PATH` to use an Apple API key with ZooGet build management access. Keep the private `.p8` file outside the repository. A team key also requires `ZOOGET_ASC_ISSUER_ID`. After Apple finishes processing, run the assignment command with the uploaded version and build number. It adds the customer build and reads back the group membership.
 
 ```sh
 node scripts/assign-testflight-build.mjs 0.1.0 5
