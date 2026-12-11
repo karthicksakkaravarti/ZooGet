@@ -5,7 +5,7 @@ ZooGet has five client targets. The native builds are being evaluated alongside 
 | Target | Project | Distribution |
 | --- | --- | --- |
 | iOS customer | SwiftUI in `apps/ios` | iPhone simulator and internal TestFlight |
-| iOS delivery partner | SwiftUI in `apps/ios` | iPhone development builds and an app-specific internal TestFlight beta |
+| iOS delivery partner | SwiftUI in `apps/ios` | iPhone simulator and internal TestFlight |
 | Android customer | Kotlin and Jetpack Compose in `apps/android` | Android debug APK for the pilot team |
 | Cross-platform customer | React Native and Expo in `apps/mobile` | Expo Go for comparison |
 | Web storefront and staff dashboard | Next.js in `apps/web` | Vercel, with staff operations at `/operations` |
@@ -96,13 +96,15 @@ For a hosted rehearsal with staff, apply the checkout, payment, and fulfillment 
 
 ## Verify native delivery handoff
 
-Build the `ZooGetDelivery` scheme with the ZooGet staging URL, publishable key, and `ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN=1`. Install it beside the customer app. Sign into **ZooGet Delivery** with the staged account that has the city-center rider role. The two apps keep separate Keychain sessions.
+Build the `ZooGetDelivery` scheme with the ZooGet staging URL, publishable key, and `ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN=1`. Install both apps from TestFlight on the tester’s iPhone. Sign into **ZooGet Delivery** with the staged account that has the city-center rider role. The two apps keep separate Keychain sessions.
 
 In [Hub Operations](https://zoo-get.vercel.app/operations), pick and pack a test order and assign it to the rider. Refresh **My deliveries** in ZooGet Delivery and open the matching order reference. The partner can view the drop-off in Maps, and the handoff confirmation appears after staff dispatch the order. Open **Orders** in the customer app, refresh, and choose **Show delivery PIN**. Enter that PIN in ZooGet Delivery and confirm. Refresh the customer order to see **Delivered**. Recheck an interrupted confirmation from ZooGet Delivery before retrying another handoff. The app keeps the original request ID for this recovery.
 
 ## Distribution
 
-The customer app uses `app.zooget.customer` and **ZooGet Delivery** uses `app.zooget.delivery`. Each has an App Store Connect record and an internal tester group. Create the partner record using the display name **ZooGet Delivery** and SKU `ZOOGET-DELIVERY-IOS`. Create **ZooGet Delivery Internal** in that record’s TestFlight tab and add the same internal testers who test the customer app. [Create an app record](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app) · [Add internal testers](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/)
+Distribute every ZooGet iPhone beta through internal TestFlight. Use the iOS Simulator for local installation and development checks.
+
+The customer app uses `app.zooget.customer` and **ZooGet Delivery** uses `app.zooget.delivery`. Each needs its own App Store Connect record and internal tester group. Create the partner record using the display name **ZooGet Delivery** and SKU `ZOOGET-DELIVERY-IOS`. Create **ZooGet Delivery Internal** in that record’s TestFlight tab and add the same internal testers who test the customer app. [Create an app record](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app) · [Add internal testers](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/)
 
 For each internal iOS beta, archive with the authorized Apple Developer team and upload a new build number to the matching App Store Connect record. Verify the processed build in the matching internal group.
 
