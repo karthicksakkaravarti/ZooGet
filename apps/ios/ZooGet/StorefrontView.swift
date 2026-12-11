@@ -48,7 +48,9 @@ struct StorefrontView: View {
         .foregroundStyle(Brand.navy)
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
-            await model.loadCatalog()
+            async let catalog: Void = model.loadCatalog()
+            await model.reconcileRazorpayPayment()
+            await catalog
         }
         .task(id: model.reservation?.id) {
             guard let reservation = model.reservation else { return }
@@ -315,7 +317,12 @@ struct StorefrontView: View {
     }
 
     private var basketBar: some View {
-        let status = model.stagingTestCheckoutEnabled ? language.stagingTestCheckoutCopy.label : labels.orderingPaused
+        let status: String
+        if model.usesRazorpayCheckout {
+            status = language.razorpayCheckoutCopy.label
+        } else {
+            status = model.stagingTestCheckoutEnabled ? language.stagingTestCheckoutCopy.label : labels.orderingPaused
+        }
         return ViewThatFits(in: .horizontal) {
             HStack {
                 Text(status)

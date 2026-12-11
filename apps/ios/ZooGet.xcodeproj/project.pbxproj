@@ -8,12 +8,15 @@
 
 /* Begin PBXBuildFile section */
 		033E13CE02BF25AF47782699 /* CustomerOrdersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A25BE8172530E4CC7A6D4FE8 /* CustomerOrdersView.swift */; };
+		04543217681877B763FC2468 /* RazorpayCheckout in Frameworks */ = {isa = PBXBuildFile; productRef = DF9F2BBE48464B1703C3666E /* RazorpayCheckout */; };
 		0A0BE65B6AE5EC3CF6500A47 /* CustomerOrders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66DDF8E6F153169BC0B3A78E /* CustomerOrders.swift */; };
 		0D3C246654C70EA29ED7980B /* DeliveryWorkModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFEC1065891D0EBD081F944C /* DeliveryWorkModel.swift */; };
 		0F57DE696AF534BF1B606114 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6D17BBF14058034BA675E2BE /* Assets.xcassets */; };
+		0F6AC78BE23FE217372FE8E8 /* RazorpayTestPaymentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A02A42311A5B6E92168BC6D /* RazorpayTestPaymentTests.swift */; };
 		20770CAFF9EC2271CFA3F64B /* DeliveryWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA7445F6B77C1BCF699079C7 /* DeliveryWorkspace.swift */; };
 		2BB2B0400209FEC0092C7C12 /* PhoneAccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61AB529338B5C03250357994 /* PhoneAccountView.swift */; };
 		2F336C50B3180029A4CFBC5C /* DeliveryWorkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CE26422C752E58F870EA3B6 /* DeliveryWorkTests.swift */; };
+		33D1654C07413EEC04315525 /* NativeRazorpayCheckout.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD07D941EDF890086539F71B /* NativeRazorpayCheckout.swift */; };
 		33DAB18F757D0470247C9DF8 /* DeliveryClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30A7AA1BE1E96C2D159E0ACC /* DeliveryClientTests.swift */; };
 		34F3DD3A7FB1EFC537532543 /* StorefrontEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1B91600E1AE46BF63FAF7B /* StorefrontEntryView.swift */; };
 		36CD20AB2C7598588367D1CB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B7E96E92DCBFE00A90D20D45 /* Assets.xcassets */; };
@@ -23,6 +26,7 @@
 		5161AD4FC8C5A43EB16C7ACE /* BasketReservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA33FDEED951CB5231CE2F95 /* BasketReservation.swift */; };
 		56A407F89739EEC4D40FFC8E /* ZooGetDeliveryApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E14520875D7E7CE9AFA1E0E0 /* ZooGetDeliveryApp.swift */; };
 		5CA4D6C13B1DBB149CCD17C4 /* ZooGetApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24DBCA367B7535D4B7FB3449 /* ZooGetApp.swift */; };
+		5FB7295673FE823E61DD7457 /* RazorpayTestPayment.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5F2426DE07180D6FC9439BB /* RazorpayTestPayment.swift */; };
 		61C961C957BAFF0C0EFEAFE6 /* ZooGetHTTPTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78CD1A17513393C446C96D45 /* ZooGetHTTPTransport.swift */; };
 		654826CB648819F87E001F71 /* PhoneAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65D37F444D76ADE78C52F94D /* PhoneAuth.swift */; };
 		6BB9482043587548F192C1E3 /* Brand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 312D7ACF00EA14227C87C6C4 /* Brand.swift */; };
@@ -35,6 +39,7 @@
 		A479403E4B2464FD2468A8CB /* PhoneAccountModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11A065F9BB9F86ECC90C5792 /* PhoneAccountModel.swift */; };
 		A4A645D36DACEA5C627FA17A /* StagingTestOrderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6717DD03DCCFD1BF71D24836 /* StagingTestOrderTests.swift */; };
 		ABED9B346A5FB7CC913D423A /* StorefrontModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81F9342D0E6D2F8465318D28 /* StorefrontModel.swift */; };
+		B60C3F3469A781BCE3B0E0D7 /* RazorpayCheckoutCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = D93A0D2EF5B3081A729C2093 /* RazorpayCheckoutCopy.swift */; };
 		B723BD07D7B751C1B633F43E /* PhoneWelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31AF9601B6D7286471A3F997 /* PhoneWelcomeView.swift */; };
 		C5D6E102375151ACD8D2DC61 /* CheckoutReservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09F521CAA960793C81BD5A77 /* CheckoutReservation.swift */; };
 		CB77C3C791F199FEB3C1BD75 /* PhoneAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65D37F444D76ADE78C52F94D /* PhoneAuth.swift */; };
@@ -82,6 +87,7 @@
 		11A065F9BB9F86ECC90C5792 /* PhoneAccountModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAccountModel.swift; sourceTree = "<group>"; };
 		19566AE9F844A26BD60C6D93 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		24DBCA367B7535D4B7FB3449 /* ZooGetApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZooGetApp.swift; sourceTree = "<group>"; };
+		2A02A42311A5B6E92168BC6D /* RazorpayTestPaymentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RazorpayTestPaymentTests.swift; sourceTree = "<group>"; };
 		30A7AA1BE1E96C2D159E0ACC /* DeliveryClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryClientTests.swift; sourceTree = "<group>"; };
 		312D7ACF00EA14227C87C6C4 /* Brand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Brand.swift; sourceTree = "<group>"; };
 		31AF9601B6D7286471A3F997 /* PhoneWelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWelcomeView.swift; sourceTree = "<group>"; };
@@ -103,12 +109,15 @@
 		A1F6796A079CC958136296F4 /* DeliveryClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryClient.swift; sourceTree = "<group>"; };
 		A25BE8172530E4CC7A6D4FE8 /* CustomerOrdersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomerOrdersView.swift; sourceTree = "<group>"; };
 		AB259A9DE0EAE93B8305DC16 /* StorefrontCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontCopy.swift; sourceTree = "<group>"; };
+		AD07D941EDF890086539F71B /* NativeRazorpayCheckout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeRazorpayCheckout.swift; sourceTree = "<group>"; };
+		B5F2426DE07180D6FC9439BB /* RazorpayTestPayment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RazorpayTestPayment.swift; sourceTree = "<group>"; };
 		B7E96E92DCBFE00A90D20D45 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		BA1B91600E1AE46BF63FAF7B /* StorefrontEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontEntryView.swift; sourceTree = "<group>"; };
 		BA7445F6B77C1BCF699079C7 /* DeliveryWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryWorkspace.swift; sourceTree = "<group>"; };
 		C84B79B2A1DD34FEECF3EAFE /* ZooGetUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ZooGetUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		CFF49EB5CAA304C3EF59529F /* ZooGetDeliveryTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ZooGetDeliveryTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D6B412E81BF288155884FE48 /* PhoneSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSessionStore.swift; sourceTree = "<group>"; };
+		D93A0D2EF5B3081A729C2093 /* RazorpayCheckoutCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RazorpayCheckoutCopy.swift; sourceTree = "<group>"; };
 		DA06AC2D8452271149F7867F /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		DCE6F305934F021782239824 /* BasketReservationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BasketReservationTests.swift; sourceTree = "<group>"; };
 		E14520875D7E7CE9AFA1E0E0 /* ZooGetDeliveryApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZooGetDeliveryApp.swift; sourceTree = "<group>"; };
@@ -118,6 +127,17 @@
 		FA33FDEED951CB5231CE2F95 /* BasketReservation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BasketReservation.swift; sourceTree = "<group>"; };
 		FFEC1065891D0EBD081F944C /* DeliveryWorkModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryWorkModel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		7EEA6A5D781685F4C0EE128E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				04543217681877B763FC2468 /* RazorpayCheckout in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		1658D138C9A80E6D72E7E818 = {
@@ -143,12 +163,15 @@
 				66DDF8E6F153169BC0B3A78E /* CustomerOrders.swift */,
 				A25BE8172530E4CC7A6D4FE8 /* CustomerOrdersView.swift */,
 				19566AE9F844A26BD60C6D93 /* Info.plist */,
+				AD07D941EDF890086539F71B /* NativeRazorpayCheckout.swift */,
 				11A065F9BB9F86ECC90C5792 /* PhoneAccountModel.swift */,
 				61AB529338B5C03250357994 /* PhoneAccountView.swift */,
 				65D37F444D76ADE78C52F94D /* PhoneAuth.swift */,
 				D6B412E81BF288155884FE48 /* PhoneSessionStore.swift */,
 				31AF9601B6D7286471A3F997 /* PhoneWelcomeView.swift */,
 				DA06AC2D8452271149F7867F /* PrivacyInfo.xcprivacy */,
+				D93A0D2EF5B3081A729C2093 /* RazorpayCheckoutCopy.swift */,
+				B5F2426DE07180D6FC9439BB /* RazorpayTestPayment.swift */,
 				078105E5D281C47CF02234CB /* StagingTestOrder.swift */,
 				794AA99245D1E97B32F310FF /* Storefront.swift */,
 				AB259A9DE0EAE93B8305DC16 /* StorefrontCopy.swift */,
@@ -202,6 +225,7 @@
 				DCE6F305934F021782239824 /* BasketReservationTests.swift */,
 				36E10C7FFB89368E98D0A190 /* CustomerOrdersTests.swift */,
 				E1AA4B0FEBC61FF79E982BDD /* PhoneAccountTests.swift */,
+				2A02A42311A5B6E92168BC6D /* RazorpayTestPaymentTests.swift */,
 				6717DD03DCCFD1BF71D24836 /* StagingTestOrderTests.swift */,
 			);
 			path = ZooGetTests;
@@ -280,6 +304,8 @@
 				F962C1CF41E45143C818D150 /* Validate Supabase publishable key */,
 				F50FFC147F1F487C79E8BE9F /* Sources */,
 				4857C8BB981DFA735890B3D1 /* Resources */,
+				7EEA6A5D781685F4C0EE128E /* Frameworks */,
+				672FAB606BEB060EBE240A37 /* Normalize Razorpay privacy disclosure */,
 			);
 			buildRules = (
 			);
@@ -287,6 +313,7 @@
 			);
 			name = ZooGet;
 			packageProductDependencies = (
+				DF9F2BBE48464B1703C3666E /* RazorpayCheckout */,
 			);
 			productName = ZooGet;
 			productReference = 9CEB85019429E69A927B1E2B /* ZooGet.app */;
@@ -340,6 +367,9 @@
 			);
 			mainGroup = 1658D138C9A80E6D72E7E818;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				15C6D94D4ADEC30430DE9FF2 /* XCRemoteSwiftPackageReference "razorpay-pod" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 3C7AD22279889C679A4B5A32 /* Products */;
 			projectDirPath = "";
@@ -376,6 +406,27 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		672FAB606BEB060EBE240A37 /* Normalize Razorpay privacy disclosure */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/RazorpayStandard.framework",
+			);
+			name = "Normalize Razorpay privacy disclosure";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "#!/bin/sh\nset -eu\n\nframework=\"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/RazorpayStandard.framework\"\nmanifest=\"$framework/PrivacyInfo.xcprivacy\"\n\n# Razorpay 1.5.10 uses Apple's display name for email in its privacy manifest.\n# Correct the embedded copy while preserving the SDK download and its disclosures.\ncount=$(/usr/bin/plutil -extract NSPrivacyCollectedDataTypes raw -expect array -o - \"$manifest\")\nindex=0\nchanged=false\nwhile [ \"$index\" -lt \"$count\" ]; do\n    key=\"NSPrivacyCollectedDataTypes.$index.NSPrivacyCollectedDataType\"\n    data_type=$(/usr/bin/plutil -extract \"$key\" raw -expect string -o - \"$manifest\")\n    if [ \"$data_type\" = 'Email address' ]; then\n        /usr/bin/plutil -replace \"$key\" -string NSPrivacyCollectedDataTypeEmailAddress \"$manifest\"\n        changed=true\n    fi\n    index=$((index + 1))\ndone\n/usr/bin/plutil -lint -s \"$manifest\"\n\nif [ \"${CODE_SIGNING_ALLOWED:-NO}\" = YES ] && [ -n \"${EXPANDED_CODE_SIGN_IDENTITY:-}\" ]; then\n    if [ \"$changed\" = true ]; then\n        /usr/bin/codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" --timestamp=none \\\n            --preserve-metadata=identifier,entitlements,flags --generate-entitlement-der \"$framework\"\n    fi\n    /usr/bin/codesign --verify --strict \"$framework\"\nfi\n";
+			showEnvVarsInLog = 0;
+		};
 		A4F35FDD210D302C192A05A6 /* Validate Supabase publishable key */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -451,6 +502,7 @@
 				D5363D28661D83F733229267 /* BasketReservationTests.swift in Sources */,
 				FA944782D8D0832B44B973C1 /* CustomerOrdersTests.swift in Sources */,
 				D2CACA1F20CF9956043D60EE /* PhoneAccountTests.swift in Sources */,
+				0F6AC78BE23FE217372FE8E8 /* RazorpayTestPaymentTests.swift in Sources */,
 				A4A645D36DACEA5C627FA17A /* StagingTestOrderTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -474,11 +526,14 @@
 				CC84A9F2E198FC7FEF36C28C /* CheckoutReservation.swift in Sources */,
 				0A0BE65B6AE5EC3CF6500A47 /* CustomerOrders.swift in Sources */,
 				033E13CE02BF25AF47782699 /* CustomerOrdersView.swift in Sources */,
+				33D1654C07413EEC04315525 /* NativeRazorpayCheckout.swift in Sources */,
 				A479403E4B2464FD2468A8CB /* PhoneAccountModel.swift in Sources */,
 				2BB2B0400209FEC0092C7C12 /* PhoneAccountView.swift in Sources */,
 				CB77C3C791F199FEB3C1BD75 /* PhoneAuth.swift in Sources */,
 				80F9A7B4A05468EF2D4310EA /* PhoneSessionStore.swift in Sources */,
 				B723BD07D7B751C1B633F43E /* PhoneWelcomeView.swift in Sources */,
+				B60C3F3469A781BCE3B0E0D7 /* RazorpayCheckoutCopy.swift in Sources */,
+				5FB7295673FE823E61DD7457 /* RazorpayTestPayment.swift in Sources */,
 				9A01F683B6BDD0AD77DD6AB9 /* StagingTestOrder.swift in Sources */,
 				DB68363BA0F986F91DF0C2B0 /* Storefront.swift in Sources */,
 				39648E25768FE923A1F50368 /* StorefrontCopy.swift in Sources */,
@@ -863,6 +918,25 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		15C6D94D4ADEC30430DE9FF2 /* XCRemoteSwiftPackageReference "razorpay-pod" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/razorpay/razorpay-pod.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.5.10;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		DF9F2BBE48464B1703C3666E /* RazorpayCheckout */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 15C6D94D4ADEC30430DE9FF2 /* XCRemoteSwiftPackageReference "razorpay-pod" */;
+			productName = RazorpayCheckout;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 2BC5A9B8A96E0B4FD7CEBFB5 /* Project object */;
 }

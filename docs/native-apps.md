@@ -17,6 +17,7 @@ ZooGet has five client targets. The native builds are being evaluated alongside 
 3. Configure the native apps with the existing Supabase staging project's URL and publishable key. Verify catalog permissions and delivery coverage for the approved city-center polygon.
 4. Verify native sign-in and checkout stock reservations on both platforms, including retry, release, and expiry.
 5. Verify order history, delivery tracking, and the delivery partner handoff with a no-charge iPhone order. Then complete a Razorpay Test Mode payment on the staging web storefront and verify that the same test order appears in the customer app and Hub Operations. [Sandbox checkout setup](../README.md#sandbox-checkout-and-orders)
+6. Complete a Razorpay Test Mode payment inside the customer iOS app. Verify the resulting order and repeat with an interrupted payment to check recovery. [iPhone test steps](#pay-for-a-staging-order-on-iphone)
 
 ## Build locally
 
@@ -86,6 +87,24 @@ The rehearsal uses the Supabase stock hold and order workflow. The separate stag
 
 To enable the rehearsal, apply the staging test checkout migration, deploy `staging-test-checkout` to the ZooGet staging project, set the server flag `ZOOGET_ENABLE_STAGING_TEST_CHECKOUT=1`, and add the verified customer to the private tester allowlist. Then enable checkout for the existing city-center staging hub. To stop new test orders, turn off the function flag and the hub checkout switch.
 
+## Pay for a staging order on iPhone
+
+ZooGet customer iOS `0.1.0 (8)` is the intended Razorpay Test Mode beta for **ZooGet Internal**. Install or update ZooGet from TestFlight on your iPhone once Build 8 appears in the group. [ZooGet Internal builds](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6845697701/testflight/groups/b68207ee-9090-4933-9f4d-60ff77764e45/builds)
+
+1. Sign in with your approved staging customer email and password. From inside the Ramanathapuram city-center delivery area, tap **Check my location** and verify that the app confirms coverage.
+2. Add a stocked item and open **Basket**. Tap **Hold basket items**. Verify the held total and expiry time, then tap **Pay in Test Mode** beside the held amount.
+3. In Razorpay, select **Card** and use the test Visa number `4100 2800 0000 1007`, a future expiry, and any three-digit CVV. Choose **Success** if the mock bank page appears. Razorpay simulates the payment with a ₹0 real charge. [Razorpay iOS test payment details](https://razorpay.com/docs/payments/payment-gateway/ios-integration/standard/integration-steps#2-test-integration)
+4. Wait for **Test payment confirmed** and tap **View Orders**. Match the order reference and total with the test order in Hub Operations. [Hub Operations](https://zoo-get.vercel.app/operations)
+5. For a separate recovery test, open Razorpay and dismiss it before completing payment. Reopen **Basket**, or relaunch ZooGet and reopen **Basket**, then tap **Check payment status** if it appears. An unpaid hold can be resumed while it is active. After expiry, **Return to basket** lets you start a fresh hold once the app has checked the earlier payment.
+
+Set `ZOOGET_ENABLE_STAGING_RAZORPAY_CHECKOUT=1` and `ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN=1` when archiving the `ZooGet` scheme with the ZooGet staging URL and publishable key. The Razorpay option is scoped to the exact ZooGet staging project and a signed-in email account. To start a payment, the server requires checkout enabled for the city-center hub and the customer on its private tester roster. Follow the server runbook to deploy `checkout-payment` and `razorpay-webhook`, configure Test Mode credentials and automatic capture, and set `ZOOGET_ENABLE_RAZORPAY_TEST_PAYMENTS=1` in Supabase. The native app receives the public Test Mode key ID from the server and uses the held INR total returned by Supabase. [Sandbox checkout setup](../README.md#sandbox-checkout-and-orders)
+
+| `checkout-payment` response | Customer app behavior |
+| --- | --- |
+| `pending` | A `start` response with a valid Razorpay order opens the SDK while the same stock hold is active. `status` checks for a captured payment, including after the app relaunches. |
+| `confirmed` | The server checks the signed callback sent by `confirm` or finds the capture during a status check. The app clears the held basket items and displays the ZooGet order reference after server confirmation. |
+| `refund_required` | The app displays refund review and keeps the basket items. The server records captures for review when it cannot fulfill the stock hold, including after expiry. |
+
 ## Verify native orders and delivery tracking
 
 Open **Orders** in the signed-in shop. Select an order to see its items, total, and progress from confirmation to delivery. Refresh after staff advance an order. The app fetches the delivery PIN when the customer requests it for an order that is out for delivery. A delivered order hides the PIN.
@@ -108,10 +127,12 @@ The customer app uses `app.zooget.customer` and the **ZooGet Internal** group. *
 
 For each internal iOS beta, archive with the authorized Apple Developer team and upload a new build number to the matching App Store Connect record. Verify the processed build in the matching internal group.
 
+For the Razorpay customer beta, upload Build 8 using **TestFlight Internal Only** and verify **ZooGet Internal** is the only assigned group.
+
 For the customer app, set `ZOOGET_ASC_KEY_ID` and `ZOOGET_ASC_KEY_PATH` to use an Apple API key with ZooGet build management access. Keep the private `.p8` file outside the repository. A team key also requires `ZOOGET_ASC_ISSUER_ID`. After Apple finishes processing, run the assignment command with the uploaded version and build number. It adds the customer build and reads back the group membership.
 
 ```sh
-node scripts/assign-testflight-build.mjs 0.1.0 5
+node scripts/assign-testflight-build.mjs 0.1.0 8
 ```
 
 For manual assignment, open **ZooGet Internal → Builds**, select **+**, choose the processed build, and verify it appears in the group. Use the debug APK for Android pilot devices. [ZooGet Internal builds](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6845697701/testflight/groups/b68207ee-9090-4933-9f4d-60ff77764e45/builds)

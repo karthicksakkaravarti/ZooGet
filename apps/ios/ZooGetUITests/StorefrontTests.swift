@@ -148,26 +148,10 @@ final class StorefrontTests: XCTestCase {
         let app = launch("--uitest-staging-checkout")
         defer { app.terminate() }
         signInWithStagingFixture(app)
-
-        let delivery = app.buttons["delivery-check"]
-        XCTAssertTrue(delivery.waitForExistence(timeout: 5))
-        delivery.tap()
-        let coverage = app.staticTexts["delivery-result"]
-        expectation(for: NSPredicate(format: "label == %@", "You are in the configured delivery area."), evaluatedWith: coverage)
-        waitForExpectations(timeout: 5)
-
+        holdFixtureBasket(app)
         let add = app.buttons["add-FCDE58FE-BB86-4E1C-A30C-C2C23FCA4873"]
-        XCTAssertTrue(add.waitForExistence(timeout: 5))
-        app.scrollViews.firstMatch.swipeUp()
-        add.tap()
         let basket = app.buttons["open-basket"]
-        expectation(for: NSPredicate(format: "label CONTAINS %@", "(1)"), evaluatedWith: basket)
-        waitForExpectations(timeout: 5)
-        basket.tap()
-
         let reserve = app.buttons["reserve-basket"]
-        XCTAssertTrue(reserve.waitForExistence(timeout: 5))
-        reserve.tap()
         let place = app.buttons["place-test-order"]
         XCTAssertTrue(place.waitForExistence(timeout: 5))
         place.tap()
@@ -190,6 +174,53 @@ final class StorefrontTests: XCTestCase {
         basket.tap()
         XCTAssertTrue(reserve.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["test-order-confirmed"].exists)
+    }
+
+    @MainActor
+    func testRazorpayCheckoutChecksServerStatusBeforeShowingAnOrder() {
+        let app = launch("--uitest-razorpay-checkout")
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+        holdFixtureBasket(app)
+
+        let pay = app.buttons["pay-razorpay-test-order"]
+        XCTAssertTrue(pay.waitForExistence(timeout: 5))
+        XCTAssertTrue(pay.label.contains("₹"))
+        pay.tap()
+
+        let status = app.buttons["check-razorpay-payment"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["razorpay-payment-confirmed"].exists)
+        status.tap()
+        XCTAssertTrue(app.staticTexts["razorpay-payment-confirmed"].waitForExistence(timeout: 5))
+        app.buttons["open-placed-order"].tap()
+        XCTAssertTrue(app.buttons["customer-order-A5416653-5459-4809-A15C-ADCD058C2330"].waitForExistence(timeout: 5))
+        app.buttons["close-orders"].tap()
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "(0)"), evaluatedWith: app.buttons["open-basket"])
+        waitForExpectations(timeout: 5)
+    }
+
+    @MainActor
+    private func holdFixtureBasket(_ app: XCUIApplication) {
+        let delivery = app.buttons["delivery-check"]
+        XCTAssertTrue(delivery.waitForExistence(timeout: 5))
+        delivery.tap()
+        let coverage = app.staticTexts["delivery-result"]
+        expectation(for: NSPredicate(format: "label == %@", "You are in the configured delivery area."), evaluatedWith: coverage)
+        waitForExpectations(timeout: 5)
+
+        let add = app.buttons["add-FCDE58FE-BB86-4E1C-A30C-C2C23FCA4873"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        app.scrollViews.firstMatch.swipeUp()
+        add.tap()
+        let basket = app.buttons["open-basket"]
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "(1)"), evaluatedWith: basket)
+        waitForExpectations(timeout: 5)
+        basket.tap()
+
+        let reserve = app.buttons["reserve-basket"]
+        XCTAssertTrue(reserve.waitForExistence(timeout: 5))
+        reserve.tap()
     }
 
     @MainActor

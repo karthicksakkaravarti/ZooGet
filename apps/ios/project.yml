@@ -7,12 +7,19 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+packages:
+  RazorpaySDK:
+    url: https://github.com/razorpay/razorpay-pod.git
+    exactVersion: "1.5.10"
 targets:
   ZooGet:
     type: application
     platform: iOS
     sources:
       - ZooGet
+    dependencies:
+      - package: RazorpaySDK
+        product: RazorpayCheckout
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.zooget.customer
@@ -31,6 +38,7 @@ targets:
         ZooGetSupabasePublishableKey: $(ZOOGET_SUPABASE_PUBLISHABLE_KEY)
         ZooGetStagingEmailSignIn: $(ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN)
         ZooGetStagingTestCheckout: $(ZOOGET_ENABLE_STAGING_TEST_CHECKOUT)
+        ZooGetStagingRazorpayCheckout: $(ZOOGET_ENABLE_STAGING_RAZORPAY_CHECKOUT)
         UILaunchScreen:
           UIColorName: LaunchBackground
           UIImageName: StorePin
@@ -51,6 +59,13 @@ targets:
             ''|sb_publishable_?*) ;;
             *) echo 'error: ZOOGET_SUPABASE_PUBLISHABLE_KEY must be a Supabase publishable key.' >&2; exit 1 ;;
           esac
+    postBuildScripts:
+      - name: Normalize Razorpay privacy disclosure
+        basedOnDependencyAnalysis: false
+        showEnvVars: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/RazorpayStandard.framework
+        path: scripts/normalize-razorpay-privacy.sh
   ZooGetUITests:
     type: bundle.ui-testing
     platform: iOS

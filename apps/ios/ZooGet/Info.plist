@@ -46,6 +46,8 @@
 	</array>
 	<key>ZooGetStagingEmailSignIn</key>
 	<string>$(ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN)</string>
+	<key>ZooGetStagingRazorpayCheckout</key>
+	<string>$(ZOOGET_ENABLE_STAGING_RAZORPAY_CHECKOUT)</string>
 	<key>ZooGetStagingTestCheckout</key>
 	<string>$(ZOOGET_ENABLE_STAGING_TEST_CHECKOUT)</string>
 	<key>ZooGetSupabasePublishableKey</key>

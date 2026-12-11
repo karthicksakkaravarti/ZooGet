@@ -63,7 +63,11 @@ enum StorefrontConfiguration {
         url.path = ""
         guard let baseURL = url.url else { return .unavailable }
         let allowsTestCheckout = bundle.object(forInfoDictionaryKey: "ZooGetStagingTestCheckout") as? String == "1"
-        return .connected(StorefrontClient(baseURL: baseURL, key: key, stagingTestCheckoutOptIn: allowsTestCheckout))
+        let allowsRazorpayCheckout = bundle.object(forInfoDictionaryKey: "ZooGetStagingRazorpayCheckout") as? String == "1"
+        return .connected(StorefrontClient(
+            baseURL: baseURL, key: key, stagingTestCheckoutOptIn: allowsTestCheckout,
+            stagingRazorpayCheckoutOptIn: allowsRazorpayCheckout
+        ))
     }
 }
 
@@ -71,17 +75,22 @@ struct StorefrontClient {
     let baseURL: URL
     let key: String
     let allowsStagingTestCheckout: Bool
+    let razorpayTestPaymentClient: RazorpayTestPaymentClient
     private let transport: (URLRequest) async throws -> (Data, URLResponse)
 
     init(
         baseURL: URL,
         key: String,
         stagingTestCheckoutOptIn: Bool = false,
+        stagingRazorpayCheckoutOptIn: Bool = false,
         transport: @escaping (URLRequest) async throws -> (Data, URLResponse) = { try await ZooGetHTTPTransport.session.data(for: $0) }
     ) {
         self.baseURL = baseURL
         self.key = key
         allowsStagingTestCheckout = stagingTestCheckoutOptIn && baseURL.absoluteString == "https://ylmsejecbgavymaqscjt.supabase.co"
+        razorpayTestPaymentClient = RazorpayTestPaymentClient(
+            baseURL: baseURL, key: key, optedIn: stagingRazorpayCheckoutOptIn, transport: transport
+        )
         self.transport = transport
     }
 

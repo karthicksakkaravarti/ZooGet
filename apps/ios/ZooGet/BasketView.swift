@@ -11,18 +11,11 @@ struct BasketView: View {
     var body: some View {
         NavigationStack {
             List {
-                switch model.testCheckoutState {
-                case .confirmed:
-                    testOrderActions
-                case .placing, .retry:
-                    basketContents
-                    testOrderActions
-                case .idle, .rejected:
-                    basketContents
-                    checkoutActions
-                    if model.stagingTestCheckoutEnabled { testOrderActions }
+                if model.usesRazorpayCheckout {
+                    razorpayBasket
+                } else {
+                    simulatedBasket
                 }
-                checkoutMessage(model.stagingTestCheckoutEnabled ? language.stagingTestCheckoutCopy.label : labels.orderingPaused)
             }
             .scrollContentBackground(.hidden)
             .background(Brand.cream)
@@ -31,11 +24,73 @@ struct BasketView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(labels.close) { dismiss() }
+                        .disabled(model.razorpayPaymentBusy)
                         .accessibilityIdentifier("close-basket")
                 }
             }
         }
         .tint(Brand.navy)
+        .interactiveDismissDisabled(model.razorpayPaymentBusy)
+        .task { await model.reconcileRazorpayPayment() }
+    }
+
+    @ViewBuilder
+    private var simulatedBasket: some View {
+        switch model.testCheckoutState {
+        case .confirmed:
+            testOrderActions
+        case .placing, .retry:
+            basketContents
+            testOrderActions
+        case .idle, .rejected:
+            basketContents
+            checkoutActions
+            if model.stagingTestCheckoutEnabled { testOrderActions }
+        }
+        checkoutMessage(model.stagingTestCheckoutEnabled ? language.stagingTestCheckoutCopy.label : labels.orderingPaused)
+    }
+
+    @ViewBuilder
+    private var razorpayBasket: some View {
+        let copy = language.razorpayCheckoutCopy
+        if case let .confirmed(orderID) = model.razorpayPaymentState {
+            orderConfirmation(orderID, title: copy.confirmed, identifier: "razorpay-payment-confirmed")
+        } else {
+            basketContents
+            checkoutActions
+            switch model.razorpayPaymentState {
+            case .idle, .confirmed:
+                EmptyView()
+            case .working:
+                ProgressView(copy.checking)
+            case .presenting:
+                ProgressView(copy.opening)
+            case .pending:
+                checkoutMessage(copy.pending)
+            case .refundRequired:
+                checkoutMessage(copy.refundReview)
+            case .expiredUnpaid:
+                checkoutMessage(copy.expired)
+                Button(copy.returnToBasket) { model.discardExpiredRazorpayHold() }
+                    .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                    .accessibilityIdentifier("discard-expired-razorpay-hold")
+            case let .failed(error):
+                checkoutMessage(language.razorpayCheckoutError(error))
+            }
+            if model.canStartRazorpayPayment, let amount = model.razorpayAmountPaise {
+                Button("\(copy.pay) · \(language.price(amount))") {
+                    Task { await model.payWithRazorpay() }
+                }
+                .buttonStyle(Brand.Action())
+                .accessibilityIdentifier("pay-razorpay-test-order")
+            }
+            if model.canReconcileRazorpayPayment {
+                Button(copy.checkStatus) { Task { await model.reconcileRazorpayPayment() } }
+                    .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                    .accessibilityIdentifier("check-razorpay-payment")
+            }
+            checkoutMessage(copy.note)
+        }
     }
 
     @ViewBuilder
@@ -49,6 +104,8 @@ struct BasketView: View {
                 }
             }
             subtotal(reservation.subtotalPaise)
+        } else if model.usesRazorpayCheckout, let amount = model.razorpayAmountPaise {
+            subtotal(amount)
         } else {
             if model.basket.isEmpty { Text(labels.emptyBasket).foregroundStyle(Brand.muted) }
             ForEach(model.basket) { line in basketRow(line) }
@@ -63,10 +120,7 @@ struct BasketView: View {
         case .placing:
             ProgressView(copy.placing)
         case .confirmed(let orderID):
-            Text(copy.confirmed).font(.headline)
-                .accessibilityIdentifier("test-order-confirmed")
-            Text("\(copy.order) #\(orderID.uuidString.prefix(8))")
-            viewOrdersButton
+            orderConfirmation(orderID, title: copy.confirmed, identifier: "test-order-confirmed")
         case .retry:
             checkoutMessage(copy.retryNotice)
             testOrderButton(copy.retry, identifier: "retry-test-order")
@@ -77,6 +131,14 @@ struct BasketView: View {
             checkoutMessage(language.stagingTestOrderNotice(notice))
             if model.canPlaceTestOrder { testOrderButton(copy.place, identifier: "place-test-order") }
         }
+    }
+
+    @ViewBuilder
+    private func orderConfirmation(_ id: UUID, title: String, identifier: String) -> some View {
+        Text(title).font(.headline)
+            .accessibilityIdentifier(identifier)
+        Text("\(language.stagingTestCheckoutCopy.order) #\(id.uuidString.prefix(8))")
+        viewOrdersButton
     }
 
     private func testOrderButton(_ title: String, identifier: String) -> some View {
@@ -123,7 +185,7 @@ struct BasketView: View {
         case let .idle(notice):
             if model.canReserve {
                 reserveButton(copy.reserve)
-            } else if case .connected = model.configuration, !model.basket.isEmpty {
+            } else if case .connected = model.configuration, !model.checkoutLocked, !model.basket.isEmpty {
                 checkoutMessage(model.account?.session == nil ? copy.signIn : copy.location)
             }
             if let notice { checkoutMessage(language.checkoutNotice(notice)) }
