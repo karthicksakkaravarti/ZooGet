@@ -207,12 +207,13 @@ test('status reconciles through Razorpay if a webhook was missed and rejects a m
   assert.equal(f.counts().captureCount, 1);
 });
 
-test('webhooks verify the raw bytes and signal retry until a provider order is bound', async () => {
+test('webhooks verify the raw bytes and acknowledge captures for orders outside ZooGet', async () => {
   const f = fixture();
   const raw = eventBody();
   assert.equal((await f.webhook(signedWebhook(raw + '\n', sign(values.RAZORPAY_TEST_WEBHOOK_SECRET, raw)))).status, 401);
   assert.equal(f.counts().captureCount, 0);
-  assert.equal((await f.webhook(signedWebhook(raw))).status, 503);
+  assert.deepEqual(await (await f.webhook(signedWebhook(raw))).json(), { received: true });
+  assert.equal(f.counts().settled, false);
   await f.handle(checkoutRequest('start'));
   assert.deepEqual(await (await f.webhook(signedWebhook(raw))).json(), { received: true });
   assert.equal((await f.webhook(signedWebhook(raw))).status, 200);

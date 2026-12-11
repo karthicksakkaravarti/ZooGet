@@ -200,9 +200,10 @@ export function razorpayWebhookHandler(config: PaymentConfig | null, fetcher: ty
       if (event.event === 'payment.captured') {
         const payment = parsePayment(record(record(event.payload).payment).entity);
         if (!payment.captured) throw new PaymentFault(409, 'payment_mismatch');
-        // The payment ID is unique in the capture ledger, including webhook and client replays.
-        const result = await checkoutDatabase(config, fetcher).recordCapture(payment);
-        if (!result) throw new PaymentFault(503, 'payment_pending');
+        // An account-level webhook also sees captures from other Test Mode integrations.
+        // ZooGet hands the browser an order only after binding it. A capture replay for
+        // a bound order is deduplicated by the payment ID in the database.
+        await checkoutDatabase(config, fetcher).recordCapture(payment);
       }
       return json({ received: true });
     } catch (error) {
