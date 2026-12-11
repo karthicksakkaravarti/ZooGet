@@ -38,8 +38,8 @@ export const copy = {
     release: "Release hold",
     releasing: "Releasing hold…",
     releaseError: "We couldn’t confirm the release. Try again or wait for the hold to expire.",
-    testPayment: "Open test payment",
-    testPaymentNote: "Razorpay test mode. No real funds are used.",
+    testPayment: "Open Razorpay test checkout",
+    testPaymentNote: "Razorpay test gateway. No real money is charged.",
     refreshPayment: "Check payment status",
     paymentClosed: "Test checkout closed. Check its status before trying again.",
     paymentFailed: "Razorpay reported a test payment failure.",
@@ -48,6 +48,7 @@ export const copy = {
     paymentRefundRequired: "This test payment cannot complete the order. It needs a refund review.",
     paymentErrors: {
       payment_disabled: "Test payments are unavailable.",
+      forbidden: "Use your approved staging customer account to try test payments.",
       reservation_expired: "The hold ended. Check payment status if you already tried to pay.",
       payment_pending: "The server is still checking this test payment.",
       unknown: "We couldn’t verify the test payment. Check its status before trying again."
@@ -104,6 +105,9 @@ export const copy = {
     },
     signIn: "Sign in",
     signOut: "Sign out",
+    stagingCustomerEmail: {
+      email: "Staging customer email", password: "Password", retry: "Check your staging email and password, then try again."
+    },
     phone: "Mobile number",
     code: "SMS code",
     sendCode: "Send code",
@@ -153,8 +157,8 @@ export const copy = {
     release: "ஒதுக்கீட்டை விடுவி",
     releasing: "ஒதுக்கீட்டை விடுவிக்கிறோம்…",
     releaseError: "விடுவிப்பை உறுதிப்படுத்த முடியவில்லை. மீண்டும் முயலுங்கள் அல்லது நேரம் முடியும் வரை காத்திருங்கள்.",
-    testPayment: "சோதனைக் கட்டணத்தைத் திற",
-    testPaymentNote: "Razorpay சோதனை முறை. உண்மையான பணம் பயன்படுத்தப்படாது.",
+    testPayment: "Razorpay சோதனைக் கட்டணத்தைத் திற",
+    testPaymentNote: "Razorpay சோதனைக் கட்டண முறை. உண்மையான பணம் வசூலிக்கப்படாது.",
     refreshPayment: "கட்டண நிலையைச் சரிபார்",
     paymentClosed: "சோதனைக் கட்டணச் சாளரம் மூடப்பட்டது. மீண்டும் முயல்வதற்கு முன் நிலையைச் சரிபார்க்கவும்.",
     paymentFailed: "சோதனைக் கட்டணம் தோல்வியடைந்ததாக Razorpay தெரிவித்தது.",
@@ -163,6 +167,7 @@ export const copy = {
     paymentRefundRequired: "சோதனைக் கட்டணத்தால் ஆர்டரை முடிக்க முடியவில்லை. பணம் திரும்ப வழங்குவதைச் சரிபார்க்க வேண்டும்.",
     paymentErrors: {
       payment_disabled: "சோதனைக் கட்டணம் கிடைக்கவில்லை.",
+      forbidden: "சோதனைக் கட்டணத்திற்கு அங்கீகரிக்கப்பட்ட சோதனை வாடிக்கையாளர் கணக்கைப் பயன்படுத்தவும்.",
       reservation_expired: "ஒதுக்கீட்டு நேரம் முடிந்தது. ஏற்கெனவே கட்டணம் செலுத்த முயன்றிருந்தால் நிலையைச் சரிபார்க்கவும்.",
       payment_pending: "சோதனைக் கட்டணத்தைச் சேவையகம் இன்னும் சரிபார்க்கிறது.",
       unknown: "சோதனைக் கட்டணத்தை உறுதிப்படுத்த முடியவில்லை. மீண்டும் முயல்வதற்கு முன் நிலையைச் சரிபார்க்கவும்."
@@ -221,6 +226,10 @@ export const copy = {
     },
     signIn: "உள்நுழையவும்",
     signOut: "வெளியேறவும்",
+    stagingCustomerEmail: {
+      email: "சோதனை வாடிக்கையாளர் மின்னஞ்சல்", password: "கடவுச்சொல்",
+      retry: "சோதனை மின்னஞ்சலையும் கடவுச்சொல்லையும் சரிபார்த்து மீண்டும் முயலுங்கள்."
+    },
     phone: "கைபேசி எண்",
     code: "SMS குறியீடு",
     sendCode: "குறியீட்டை அனுப்பு",

@@ -62,11 +62,7 @@ function loadRazorpay(): Promise<RazorpayConstructor> {
 }
 
 function paymentError(error: unknown): PaymentError {
-  if (error instanceof CheckoutPaymentError &&
-      (error.code === "payment_disabled" || error.code === "reservation_expired" || error.code === "payment_pending")) {
-    return error.code;
-  }
-  return "unknown";
+  return error instanceof CheckoutPaymentError ? error.code : "unknown";
 }
 
 export function SandboxPayment({ reservation, releasePending, client, accessToken, labels, lockPayment, onConfirmed }: {

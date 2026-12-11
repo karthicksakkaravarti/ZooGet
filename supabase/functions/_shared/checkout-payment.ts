@@ -1,4 +1,4 @@
-import { failure, fetchJson, json, parseJson, PaymentFault, readBody, record, uuid } from './payment-http.ts';
+import { failure, fetchJson, json, parseJson, PaymentFault, readBody, record, uuid, zooGetStagingOrigin } from './payment-http.ts';
 import {
   parsePayment, providerOrderId, providerPaymentId, razorpay, testKeyId, verifyCheckoutSignature, verifySignature,
   type RazorpayConfig, type VerifiedPayment
@@ -35,7 +35,8 @@ export function paymentConfig(env: (key: string) => string | undefined): Payment
   const keyId = env('RAZORPAY_TEST_KEY_ID')?.trim();
   const keySecret = env('RAZORPAY_TEST_KEY_SECRET')?.trim();
   const webhookSecret = env('RAZORPAY_TEST_WEBHOOK_SECRET')?.trim();
-  if (!databaseUrl || !anonKey || !serviceRoleKey || !keyId || !testKeyId.test(keyId) || !keySecret || !webhookSecret) return null;
+  if (databaseUrl !== zooGetStagingOrigin || env('ZOOGET_ENABLE_RAZORPAY_TEST_PAYMENTS') !== '1' ||
+      !anonKey || !serviceRoleKey || !keyId || !testKeyId.test(keyId) || !keySecret || !webhookSecret) return null;
   return { databaseUrl, anonKey, serviceRoleKey, razorpay: { keyId, keySecret, webhookSecret } };
 }
 
@@ -69,7 +70,11 @@ function checkoutDatabase(config: PaymentConfig, fetcher: typeof fetch) {
     });
     if (!response.ok) {
       const error = data && typeof data === 'object' ? data as Record<string, unknown> : {};
-      if (error.code === 'P0001' && error.message === 'reservation_expired') throw new PaymentFault(409, 'reservation_expired');
+      if (error.code === 'P0001' && error.message === 'forbidden') throw new PaymentFault(403, 'forbidden');
+      if (error.code === 'P0001' && ['reservation_expired', 'outside_zone'].includes(String(error.message))) {
+        throw new PaymentFault(409, 'reservation_expired');
+      }
+      if (error.code === 'P0001' && error.message === 'checkout_closed') throw new PaymentFault(409, 'payment_disabled');
       if (error.code === 'P0001' && ['payment_mismatch', 'payment_conflict'].includes(String(error.message))) {
         throw new PaymentFault(409, 'payment_mismatch');
       }
@@ -91,17 +96,14 @@ function checkoutDatabase(config: PaymentConfig, fetcher: typeof fetch) {
       if (typeof id !== 'string' || !uuid.test(id)) throw new PaymentFault(401, 'unauthorized');
       return id;
     },
-    prepare: (userId: string, reservationId: string) => rpc('prepare_checkout_payment_v1', {
-      p_user_id: userId, p_reservation_id: reservationId
-    }),
-    get: (userId: string, reservationId: string) => rpc('get_checkout_payment_v1', {
-      p_user_id: userId, p_reservation_id: reservationId
+    attempt: (userId: string, reservationId: string, prepare = false) => rpc('staging_razorpay_checkout_attempt_v1', {
+      p_user_id: userId, p_reservation_id: reservationId, p_prepare: prepare
     }),
     bind: (userId: string, attempt: Attempt, id: string) => rpc('bind_checkout_payment_v1', {
       p_user_id: userId, p_reservation_id: attempt.reservationId, p_provider_order_id: id,
       p_amount_paise: attempt.amountPaise, p_currency: 'INR'
     }),
-    recordCapture: (payment: VerifiedPayment) => rpc('record_checkout_capture_v1', {
+    recordCapture: (payment: VerifiedPayment) => rpc('record_staging_razorpay_capture_v1', {
       p_provider_order_id: payment.orderId, p_provider_payment_id: payment.id,
       p_amount_paise: payment.amountPaise, p_currency: payment.currency
     })
@@ -131,16 +133,17 @@ export function checkoutPaymentHandler(config: PaymentConfig | null, fetcher: ty
 
     try {
       const input = parseJson(await readBody(request, 4096));
-      const { action, reservationId } = input;
-      if (typeof reservationId !== 'string' || !uuid.test(reservationId) ||
+      const { action, reservationId: rawReservationId } = input;
+      if (typeof rawReservationId !== 'string' || !uuid.test(rawReservationId) ||
           (action !== 'start' && action !== 'confirm' && action !== 'status')) {
         throw new PaymentFault(400, 'invalid_request');
       }
+      const reservationId = rawReservationId.toLowerCase();
 
       const database = checkoutDatabase(config, fetcher);
       const gateway = razorpay(config.razorpay, fetcher);
       const userId = await database.signedInUser(request);
-      let attempt = action === 'start' ? await database.prepare(userId, reservationId) : await database.get(userId, reservationId);
+      let attempt = await database.attempt(userId, reservationId, action === 'start');
       if (!attempt) throw new PaymentFault(404, 'reservation_expired');
       if (attempt.status !== 'pending') return json(view(attempt), 200, cors);
 
@@ -171,7 +174,7 @@ export function checkoutPaymentHandler(config: PaymentConfig | null, fetcher: ty
           if (!payment.captured || !await database.recordCapture(payment)) throw new PaymentFault(503, 'payment_pending');
         }
         if (captures.length) {
-          attempt = await database.get(userId, reservationId);
+          attempt = await database.attempt(userId, reservationId);
           if (!attempt) throw new PaymentFault(503, 'payment_pending');
         }
       }

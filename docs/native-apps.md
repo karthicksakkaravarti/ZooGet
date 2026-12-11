@@ -16,7 +16,7 @@ ZooGet has five client targets. The native builds are being evaluated alongside 
 2. Install the native iOS beta from internal TestFlight and the Android debug APK. Compare the same tasks in all three mobile implementations on real devices.
 3. Configure the native apps with the existing Supabase staging project's URL and publishable key. Verify catalog permissions and delivery coverage for the approved city-center polygon.
 4. Verify native sign-in and checkout stock reservations on both platforms, including retry, release, and expiry.
-5. Add native order history and delivery tracking, rehearse a no-charge staging order on iPhone, then connect the Razorpay test gateway. Rehearse the delivery handoff with the existing staff dashboard. Use the device tests to choose which implementation to release.
+5. Verify order history, delivery tracking, and the delivery partner handoff with a no-charge iPhone order. Then complete a Razorpay Test Mode payment on the staging web storefront and verify that the same test order appears in the customer app and Hub Operations. [Sandbox checkout setup](../README.md#sandbox-checkout-and-orders)
 
 ## Build locally
 

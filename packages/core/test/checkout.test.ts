@@ -145,11 +145,16 @@ test("payment requests use the authenticated Edge endpoint and reject a live che
     reservationId: reservation.reservation_id, status: "pending", orderId: null, amountPaise: reservation.subtotal_paise,
     currency: "INR", gateway: { keyId: "rzp_test_fixture", orderId: "order_Fixture" }
   };
-  const responses = [payment, { ...payment, gateway: { ...payment.gateway, keyId: "rzp_live_fixture" } }];
-  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json(responses.shift()));
+  const responses = [
+    Response.json(payment),
+    Response.json({ ...payment, gateway: { ...payment.gateway, keyId: "rzp_live_fixture" } }),
+    Response.json({ code: "forbidden" }, { status: 403 })
+  ];
+  const fetchMock = context.mock.method(globalThis, "fetch", async () => responses.shift()!);
 
   assert.deepEqual(await storefront.startPayment(reservation.reservation_id, accessToken), payment);
   await assert.rejects(storefront.startPayment(reservation.reservation_id, accessToken), { name: "CheckoutPaymentError", code: "unknown" });
+  await assert.rejects(storefront.startPayment(reservation.reservation_id, accessToken), { name: "CheckoutPaymentError", code: "forbidden" });
   for (const call of fetchMock.mock.calls) {
     const [endpoint, options] = call.arguments as unknown as [string, RequestInit];
     assert.equal(endpoint, "https://example.invalid/functions/v1/checkout-payment");

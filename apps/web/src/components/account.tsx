@@ -5,9 +5,9 @@ import { copy } from "./copy";
 
 type Labels = (typeof copy)[Language];
 
-export function Account({ labels, client, signedIn, checkoutLocked = false, allowSignup = true, staffEmail }: {
+export function Account({ labels, client, signedIn, checkoutLocked = false, allowSignup = true, stagingEmail }: {
   labels: Labels; client: SupabaseClient; signedIn: boolean; checkoutLocked?: boolean; allowSignup?: boolean;
-  staffEmail?: { email: string; password: string; retry: string };
+  stagingEmail?: { email: string; password: string; retry: string };
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [phone, setPhone] = useState("");
@@ -20,7 +20,7 @@ export function Account({ labels, client, signedIn, checkoutLocked = false, allo
     event.preventDefault();
     if (working) return;
 
-    if (staffEmail) {
+    if (stagingEmail) {
       const form = event.currentTarget;
       const fields = new FormData(form);
       const email = String(fields.get("email") ?? "").trim();
@@ -29,7 +29,7 @@ export function Account({ labels, client, signedIn, checkoutLocked = false, allo
       setWorking(true);
       try {
         const { data, error: signInError } = await client.auth.signInWithPassword({ email, password });
-        if (signInError || !data.session) throw new Error("Staff sign-in failed");
+        if (signInError || !data.session) throw new Error("Staging email sign-in failed");
         dialog.current?.close();
       } catch {
         setError("authError");
@@ -81,18 +81,18 @@ export function Account({ labels, client, signedIn, checkoutLocked = false, allo
     {signedIn ? <button className="quiet" onClick={signOut} disabled={checkoutLocked}>{labels.signOut}</button>
       : <button className="quiet" onClick={() => dialog.current?.showModal()}>{labels.signIn}</button>}
     <dialog ref={dialog} aria-labelledby="account-heading" onClose={event => {
-      if (staffEmail) event.currentTarget.querySelector("form")?.reset();
+      if (stagingEmail) event.currentTarget.querySelector("form")?.reset();
     }}>
       <div className="dialog-head">
         <h2 id="account-heading">{labels.signIn}</h2>
         <button className="quiet" onClick={() => dialog.current?.close()}>{labels.close}</button>
       </div>
       <form onSubmit={submit} className="account-form">
-        {staffEmail ? <>
-          <label>{staffEmail.email}
+        {stagingEmail ? <>
+          <label>{stagingEmail.email}
             <input type="email" name="email" autoComplete="username" required maxLength={254} />
           </label>
-          <label>{staffEmail.password}
+          <label>{stagingEmail.password}
             <input type="password" name="password" autoComplete="current-password" required />
           </label>
         </> : submittedPhone ? <label>{labels.code}
@@ -102,14 +102,14 @@ export function Account({ labels, client, signedIn, checkoutLocked = false, allo
           <input key="phone" placeholder="+91" autoComplete="tel" inputMode="tel" maxLength={20} required
             value={phone} onChange={(event) => setPhone(event.target.value)} />
         </label>}
-        {!staffEmail && submittedPhone && <button type="button" className="quiet" disabled={working} onClick={() => {
+        {!stagingEmail && submittedPhone && <button type="button" className="quiet" disabled={working} onClick={() => {
           setSubmittedPhone("");
           setCode("");
           setError(undefined);
         }}>{labels.changePhone}</button>}
-        {error && <p role="alert" className="error">{staffEmail?.retry ?? labels[error]}</p>}
+        {error && <p role="alert" className="error">{stagingEmail?.retry ?? labels[error]}</p>}
         <button className="primary" disabled={working} type="submit">
-          {working ? labels.working : staffEmail ? labels.signIn : submittedPhone ? labels.verifyCode : labels.sendCode}
+          {working ? labels.working : stagingEmail ? labels.signIn : submittedPhone ? labels.verifyCode : labels.sendCode}
         </button>
       </form>
     </dialog>

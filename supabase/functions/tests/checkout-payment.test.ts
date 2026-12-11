@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import test from 'node:test';
 import { checkoutPaymentHandler, paymentConfig, razorpayWebhookHandler } from '../_shared/checkout-payment.ts';
+import { zooGetStagingOrigin } from '../_shared/payment-http.ts';
 
 const user = '4052ade7-60af-4a56-888c-0b7d92333c29';
+const unapprovedUser = 'f65d65be-c41d-4650-b8ab-100770c6e71a';
 const reservationId = '4d41e093-f0da-4ab7-88c9-ae88ee25a307';
 const orderId = '950c6bc1-6ab4-403d-b832-561ca1942874';
 const receipt = `zg_${reservationId.replaceAll('-', '')}`;
@@ -11,7 +13,8 @@ const providerOrder = 'order_TestOne';
 const providerPayment = 'pay_TestOne';
 const amount = 16700;
 const values: Record<string, string> = {
-  SUPABASE_URL: 'https://db.example.invalid', SUPABASE_ANON_KEY: 'local-fixture-publishable',
+  SUPABASE_URL: zooGetStagingOrigin, SUPABASE_ANON_KEY: 'local-fixture-publishable',
+  ZOOGET_ENABLE_RAZORPAY_TEST_PAYMENTS: '1',
   SUPABASE_SERVICE_ROLE_KEY: 'local-fixture-service-role', RAZORPAY_TEST_KEY_ID: 'rzp_test_fixture',
   RAZORPAY_TEST_KEY_SECRET: 'checkout-fixture-secret', RAZORPAY_TEST_WEBHOOK_SECRET: 'webhook-fixture-secret'
 };
@@ -66,22 +69,26 @@ function fixture() {
     const url = new URL(String(input));
     const headers = new Headers(init?.headers);
     if (url.pathname === '/auth/v1/user') {
+      assert.equal(url.origin, zooGetStagingOrigin);
+      if (headers.get('authorization') === 'Bearer unapproved-jwt') return Response.json({ id: unapprovedUser });
       return headers.get('authorization') === 'Bearer customer-jwt'
         ? Response.json({ id: user }) : Response.json({}, { status: 401 });
     }
     if (url.pathname.startsWith('/rest/v1/rpc/')) {
+      assert.equal(url.origin, zooGetStagingOrigin);
       assert.equal(headers.get('authorization'), `Bearer ${values.SUPABASE_SERVICE_ROLE_KEY}`);
       const body = JSON.parse(String(init?.body));
       switch (url.pathname.split('/').at(-1)) {
-        case 'prepare_checkout_payment_v1':
-        case 'get_checkout_payment_v1':
-          return Response.json(body.p_user_id === user && body.p_reservation_id === reservationId ? result() : []);
+        case 'staging_razorpay_checkout_attempt_v1':
+          assert.equal(typeof body.p_prepare, 'boolean');
+          if (body.p_user_id !== user) return Response.json({ code: 'P0001', message: 'forbidden' }, { status: 400 });
+          return Response.json(body.p_reservation_id === reservationId ? result() : []);
         case 'bind_checkout_payment_v1':
           assert.deepEqual(body, { p_user_id: user, p_reservation_id: reservationId, p_provider_order_id: providerOrder,
             p_amount_paise: amount, p_currency: 'INR' });
           bound = true;
           return Response.json(result());
-        case 'record_checkout_capture_v1':
+        case 'record_staging_razorpay_capture_v1':
           captureCount++;
           assert.deepEqual(body, { p_provider_order_id: providerOrder, p_provider_payment_id: providerPayment,
             p_amount_paise: amount, p_currency: 'INR' });
@@ -120,13 +127,20 @@ function fixture() {
   };
 }
 
-test('checkout is disabled with live keys or missing webhook credentials', async () => {
-  for (const key of ['RAZORPAY_TEST_KEY_ID', 'RAZORPAY_TEST_WEBHOOK_SECRET']) {
-    const closed = paymentConfig((name) => name === key ? key.endsWith('KEY_ID') ? 'rzp_live_fixture' : undefined : values[name]);
+test('the Razorpay handlers require the staging project, the opt-in, and test credentials', async () => {
+  for (const override of [
+    { SUPABASE_URL: 'https://other.example.invalid' },
+    { ZOOGET_ENABLE_RAZORPAY_TEST_PAYMENTS: '0' },
+    { RAZORPAY_TEST_KEY_ID: 'rzp_live_fixture' },
+    { RAZORPAY_TEST_WEBHOOK_SECRET: '' }
+  ]) {
+    const configured = { ...values, ...override };
+    const closed = paymentConfig((name) => configured[name]);
     assert.equal(closed, null);
     const response = await checkoutPaymentHandler(closed)(checkoutRequest('start'));
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), { code: 'payment_disabled' });
+    assert.equal((await razorpayWebhookHandler(closed)(signedWebhook(eventBody()))).status, 503);
   }
 });
 
@@ -136,6 +150,16 @@ test('begin authenticates first and never creates a Razorpay order for another r
   assert.equal((await f.handle(checkoutRequest('start', {}, 'other-token'))).status, 401);
   assert.equal((await f.handle(checkoutRequest('start', { reservationId: orderId }))).status, 404);
   assert.equal(f.counts().createCount, 0);
+});
+
+test('an authenticated account without staging checkout access cannot use Razorpay', async () => {
+  const f = fixture();
+  for (const action of ['start', 'status', 'confirm']) {
+    const response = await f.handle(checkoutRequest(action, {}, 'unapproved-jwt'));
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { code: 'forbidden' });
+  }
+  assert.deepEqual(f.counts(), { createCount: 0, captureCount: 0, lookups: 0, settled: false });
 });
 
 test('begin recovers a lost gateway response by receipt and returns only the server amount and test public key', async () => {

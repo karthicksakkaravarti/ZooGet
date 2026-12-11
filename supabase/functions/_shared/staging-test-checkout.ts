@@ -1,6 +1,4 @@
-import { failure, fetchJson, json, parseJson, PaymentFault, readBody, uuid } from './payment-http.ts';
-
-const stagingOrigin = 'https://ylmsejecbgavymaqscjt.supabase.co';
+import { failure, fetchJson, json, parseJson, PaymentFault, readBody, uuid, zooGetStagingOrigin } from './payment-http.ts';
 
 type StagingCheckoutConfig = {
   anonKey: string;
@@ -11,7 +9,7 @@ export function stagingCheckoutConfig(env: (key: string) => string | undefined):
   const databaseUrl = env('SUPABASE_URL')?.trim().replace(/\/+$/, '');
   const anonKey = env('SUPABASE_ANON_KEY')?.trim();
   const serviceRoleKey = env('SUPABASE_SERVICE_ROLE_KEY')?.trim();
-  if (databaseUrl !== stagingOrigin || env('ZOOGET_ENABLE_STAGING_TEST_CHECKOUT') !== '1' ||
+  if (databaseUrl !== zooGetStagingOrigin || env('ZOOGET_ENABLE_STAGING_TEST_CHECKOUT') !== '1' ||
       !anonKey || !serviceRoleKey) return null;
   return { anonKey, serviceRoleKey };
 }
@@ -46,14 +44,14 @@ export function stagingCheckoutHandler(config: StagingCheckoutConfig | null, fet
       }
       const reservationId = body.reservationId.toLowerCase();
 
-      const identity = await fetchJson(fetcher, `${stagingOrigin}/auth/v1/user`, {
+      const identity = await fetchJson(fetcher, `${zooGetStagingOrigin}/auth/v1/user`, {
         headers: { apikey: config.anonKey, Authorization: authorization }
       });
       if (identity.response.status === 401 || identity.response.status === 403) throw new PaymentFault(401, 'unauthorized');
       const { id } = object(identity.data);
       if (!identity.response.ok || typeof id !== 'string' || !uuid.test(id)) throw new PaymentFault(503, 'payment_pending');
 
-      const result = await fetchJson(fetcher, `${stagingOrigin}/rest/v1/rpc/place_staging_test_order_v1`, {
+      const result = await fetchJson(fetcher, `${zooGetStagingOrigin}/rest/v1/rpc/place_staging_test_order_v1`, {
         method: 'POST',
         headers: {
           apikey: config.serviceRoleKey,

@@ -310,7 +310,7 @@ export function Operations({ deliveryPartner = false }: { deliveryPartner?: bool
           <button className="quiet language" lang={language === "en" ? "ta" : "en"}
             onClick={() => setLanguage(language === "en" ? "ta" : "en")}>{language === "en" ? "தமிழ்" : "English"}</button>
           {authClient && <Account labels={labels} client={authClient} signedIn={Boolean(session)} allowSignup={false}
-            staffEmail={email} />}
+            stagingEmail={email} />}
         </div>
       </div>
     </header>

@@ -10,6 +10,7 @@ export class PaymentFault extends Error {
 }
 
 export const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export const zooGetStagingOrigin = 'https://ylmsejecbgavymaqscjt.supabase.co';
 
 export function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new PaymentFault(400, 'invalid_request');

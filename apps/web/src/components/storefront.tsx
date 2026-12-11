@@ -17,7 +17,9 @@ const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
 const configured = Boolean(url && publishableKey);
 const preview = !url && !publishableKey;
-const sandboxPaymentsEnabled = process.env.NEXT_PUBLIC_ENABLE_SANDBOX_PAYMENTS === "true";
+const isZooGetStaging = url === "https://ylmsejecbgavymaqscjt.supabase.co";
+const allowCustomerEmail = isZooGetStaging && process.env.NEXT_PUBLIC_ENABLE_STAGING_CUSTOMER_EMAIL === "true";
+const sandboxPaymentsEnabled = isZooGetStaging && process.env.NEXT_PUBLIC_ENABLE_SANDBOX_PAYMENTS === "true";
 const storefront = url && publishableKey ? createStorefrontClient({ url, publishableKey }) : null;
 const categories = ["all", "pantry", "produce", "household"] as const;
 
@@ -210,7 +212,8 @@ export default function Storefront() {
         <div className="nav-actions">
           <button className="quiet language" lang={language === "en" ? "ta" : "en"}
             onClick={() => setLanguage(language === "en" ? "ta" : "en")}>{language === "en" ? "தமிழ்" : "English"}</button>
-          {authClient && <Account labels={labels} client={authClient} signedIn={Boolean(session)} checkoutLocked={checkoutLocked} />}
+          {authClient && <Account labels={labels} client={authClient} signedIn={Boolean(session)} checkoutLocked={checkoutLocked}
+            stagingEmail={allowCustomerEmail ? labels.stagingCustomerEmail : undefined} />}
           {storefront && session && <OrderHistory key={session.user.id} language={language} getOrders={getOrders}
             getDeliveryPin={getDeliveryPin} orderRevision={orderRevision} />}
           <a href="#basket" className="basket-link">{labels.basket}{count > 0 && <span>{count}</span>}</a>

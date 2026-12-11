@@ -112,7 +112,7 @@ export class CheckoutError extends Error {
   }
 }
 
-const knownPaymentErrors = ["payment_disabled", "reservation_expired", "payment_pending"] as const;
+const knownPaymentErrors = ["payment_disabled", "forbidden", "reservation_expired", "payment_pending"] as const;
 export type CheckoutPaymentErrorCode = (typeof knownPaymentErrors)[number] | "unknown";
 
 export class CheckoutPaymentError extends Error {
