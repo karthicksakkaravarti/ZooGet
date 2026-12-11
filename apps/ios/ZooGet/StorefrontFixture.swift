@@ -3,11 +3,13 @@ import Foundation
 
 enum StorefrontFixture {
     private static let process = ProcessInfo.processInfo
-    private static let staging = process.arguments.contains("--uitest-staging-auth")
+    private static let restockingCatalog = process.arguments.contains("--uitest-catalog-refresh")
+    private static let staging = restockingCatalog || process.arguments.contains("--uitest-staging-auth")
     private static let enabled = staging || process.arguments.contains("--uitest-auth")
     private static let isolatedOrigin = URL(string: "https://\(process.environment["ZOOGET_TEST_DEFAULTS"] ?? UUID().uuidString).fixture.invalid")!
     private static let origin = staging ? URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")! : isolatedOrigin
     private static let key = "sb_publishable_ui_test"
+    @MainActor private static var didReadCatalog = false
 
     static var client: StorefrontClient? {
         guard enabled else { return nil }
@@ -40,7 +42,7 @@ enum StorefrontFixture {
         case ("/auth/v1/logout", "scope=local") where authenticated:
             result = (204, "")
         case ("/rest/v1/rpc/storefront_catalog_v1", nil) where authenticated:
-            result = (200, #"[{"id":"tomatoes","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"}]"#)
+            result = (200, await catalogResponse())
         case ("/rest/v1/rpc/customer_orders_v2", nil) where authenticated:
             result = (200, "[]")
         default:
@@ -50,6 +52,14 @@ enum StorefrontFixture {
             throw URLError(.badServerResponse)
         }
         return (Data(result.1.utf8), response)
+    }
+
+    @MainActor private static func catalogResponse() -> String {
+        if restockingCatalog, !didReadCatalog {
+            didReadCatalog = true
+            return "[]"
+        }
+        return #"[{"id":"tomatoes","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"}]"#
     }
 }
 #endif

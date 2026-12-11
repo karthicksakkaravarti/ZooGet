@@ -18,6 +18,9 @@ final class StorefrontModel {
     private let checkout: BasketReservation?
     private(set) var catalog: Catalog
     private var catalogSessionID: UUID?
+    private var catalogRequestID: UUID?
+    private(set) var catalogRefreshFailed = false
+    var isRefreshingCatalog: Bool { catalogRequestID != nil }
     private var locationCheck: (sessionID: UUID, status: LocationStatus, coordinate: CLLocationCoordinate2D?)?
     private var previewLocationChecked = false
     private var savedBaskets: [String: [String: Int]] = [:]
@@ -121,16 +124,32 @@ final class StorefrontModel {
     }
 
     func loadCatalog() async {
-        guard case let .connected(client) = configuration, let account, let session = account.activeSession else { return }
+        guard !Task.isCancelled, case let .connected(client) = configuration,
+              let account, let session = account.activeSession else { return }
         let sessionID = account.sessionID
-        catalog = .loading
+        let requestID = UUID()
+        let hasProducts = !products.isEmpty
+        if catalogSessionID != sessionID {
+            catalog = .loading
+            catalogSessionID = nil
+        }
+        catalogRequestID = requestID
+        catalogRefreshFailed = false
+        defer {
+            if catalogRequestID == requestID { catalogRequestID = nil }
+        }
         do {
             let products = try await client.catalog(accessToken: session.accessToken)
-            guard !Task.isCancelled, isCurrentSession(sessionID) else { return }
+            guard !Task.isCancelled, catalogRequestID == requestID, activeSessionID == sessionID else { return }
             catalogSessionID = sessionID
             catalog = .ready(products)
         } catch {
-            if !Task.isCancelled, isCurrentSession(sessionID) { catalog = .failed }
+            guard !Task.isCancelled, catalogRequestID == requestID, activeSessionID == sessionID else { return }
+            if hasProducts {
+                catalogRefreshFailed = true
+            } else {
+                catalog = .failed
+            }
         }
     }
 

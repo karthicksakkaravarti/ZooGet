@@ -3,6 +3,7 @@ import SwiftUI
 struct StorefrontView: View {
     @AppStorage("zooget.language") private var language: Language = .english
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
     let model: StorefrontModel
     @State private var category: Category = .all
     @State private var search = ""
@@ -44,7 +45,10 @@ struct StorefrontView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { basketBar }
         .background(Brand.cream.ignoresSafeArea())
         .foregroundStyle(Brand.navy)
-        .task { await model.loadCatalog() }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await model.loadCatalog()
+        }
         .task(id: model.reservation?.id) {
             guard let reservation = model.reservation else { return }
             do {
@@ -245,11 +249,15 @@ struct StorefrontView: View {
             notice(labels.unavailable)
         case .failed:
             notice(labels.loadError)
-            Button(labels.retry) { Task { await model.loadCatalog() } }
-                .buttonStyle(Brand.Action(fill: Brand.goldWash))
+            catalogRefreshButton(labels.retry)
         case let .ready(products):
+            if model.catalogRefreshFailed {
+                notice(labels.refreshError)
+                catalogRefreshButton(labels.retry)
+            }
             if products.isEmpty {
                 notice(labels.emptyCatalog)
+                catalogRefreshButton(labels.refreshCatalog)
             } else if visibleProducts.isEmpty {
                 notice(labels.emptySearch)
             } else {
@@ -263,6 +271,13 @@ struct StorefrontView: View {
                 }
             }
         }
+    }
+
+    private func catalogRefreshButton(_ title: String) -> some View {
+        Button(title) { Task { await model.loadCatalog() } }
+            .buttonStyle(Brand.Action(fill: Brand.goldWash))
+            .disabled(model.isRefreshingCatalog)
+            .accessibilityIdentifier("catalog-refresh")
     }
 
     private func productCard(_ product: Product) -> some View {

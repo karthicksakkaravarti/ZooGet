@@ -78,16 +78,7 @@ final class StorefrontTests: XCTestCase {
         XCTAssertFalse(app.buttons["open-basket"].exists)
         XCTAssertFalse(app.buttons["open-orders"].exists)
 
-        email.tap()
-        email.typeText("test@example.invalid")
-        let password = app.secureTextFields["staging-password"]
-        reveal(password, in: app)
-        password.tap()
-        password.typeText("fixture-password")
-        let signIn = app.buttons["staging-sign-in"]
-        reveal(signIn, in: app)
-        signIn.tap()
-
+        signInWithStagingFixture(app)
         XCTAssertTrue(app.buttons["open-account"].waitForExistence(timeout: 5))
         capture("ZooGet iPhone storefront with Orders", app)
         app.buttons["open-orders"].tap()
@@ -119,6 +110,37 @@ final class StorefrontTests: XCTestCase {
         signOut(app)
         XCTAssertTrue(email.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["open-basket"].exists)
+    }
+
+    @MainActor
+    func testEmptyCatalogRefreshShowsNewlyListedProducts() {
+        let app = launch("--uitest-catalog-refresh")
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+
+        let refresh = app.buttons["catalog-refresh"]
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["add-tomatoes"].exists)
+        reveal(refresh, in: app)
+        refresh.tap()
+        XCTAssertTrue(app.buttons["add-tomatoes"].waitForExistence(timeout: 5))
+        XCTAssertFalse(refresh.exists)
+    }
+
+    @MainActor
+    func testReturningToTheAppRefreshesAnEmptyCatalog() {
+        let app = launch("--uitest-catalog-refresh")
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+
+        let refresh = app.buttons["catalog-refresh"]
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["add-tomatoes"].exists)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(app.buttons["add-tomatoes"].waitForExistence(timeout: 5))
+        XCTAssertFalse(refresh.exists)
     }
 
     @MainActor
@@ -173,6 +195,21 @@ final class StorefrontTests: XCTestCase {
         app.launchEnvironment = ["ZOOGET_TEST_DEFAULTS": "zooget.ui-tests.\(UUID().uuidString)"]
         app.launch()
         return app
+    }
+
+    @MainActor
+    private func signInWithStagingFixture(_ app: XCUIApplication) {
+        let email = app.textFields["staging-email"]
+        XCTAssertTrue(email.waitForExistence(timeout: 5))
+        email.tap()
+        email.typeText("test@example.invalid")
+        let password = app.secureTextFields["staging-password"]
+        reveal(password, in: app)
+        password.tap()
+        password.typeText("fixture-password")
+        let signIn = app.buttons["staging-sign-in"]
+        reveal(signIn, in: app)
+        signIn.tap()
     }
 
     @MainActor

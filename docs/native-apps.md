@@ -51,6 +51,8 @@ The optional `ZOOGET_EXPECT_CLOSED_STAGING` flag checks the empty catalog and th
 
 For a side-by-side iOS simulator check, use `PRODUCT_BUNDLE_IDENTIFIER=app.zooget.customer.staging` with the same client settings. An empty catalog and an unavailable location are expected while the hub is closed. [The staging SQL verification](https://supabase.com/dashboard/project/ylmsejecbgavymaqscjt/sql/f9d81ae9-4d0f-4fd4-85ab-f98347c59328) exercises stock filtering and inside, boundary, and outside coverage with fixtures that roll back before the query finishes.
 
+When testing a newly listed product on iOS, select **All** and clear any search. Build 6 refreshes the catalog when you return to ZooGet and offers **Refresh catalog** on the empty screen. On build 5, close ZooGet from the App Switcher and reopen it to fetch a new catalog. The location button checks coverage separately.
+
 ## Verify native sign-in and storefront access
 
 Configured iOS and Android builds start on the ZooGet welcome screen. A valid Supabase session opens the storefront. When the app restores a valid session on relaunch, it can open the storefront directly. Signing out returns to welcome. The unconfigured sample build opens its local catalog for demos.

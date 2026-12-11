@@ -128,6 +128,8 @@ struct StorefrontCopy {
     let close: String
     let loading: String
     let loadError: String
+    let refreshError: String
+    let refreshCatalog: String
     let retry: String
     let unavailable: String
     let emptyCatalog: String
@@ -150,6 +152,8 @@ struct StorefrontCopy {
         close: "Done",
         loading: "Loading the catalog…",
         loadError: "The catalog could not be loaded.",
+        refreshError: "The catalog could not be refreshed.",
+        refreshCatalog: "Refresh catalog",
         retry: "Try again",
         unavailable: "The storefront connection is unavailable.",
         emptyCatalog: "Products aren’t available yet.",
@@ -173,6 +177,8 @@ struct StorefrontCopy {
         close: "மூடு",
         loading: "பொருட்கள் ஏற்றப்படுகின்றன…",
         loadError: "பொருட்களை ஏற்ற முடியவில்லை.",
+        refreshError: "பொருள் பட்டியலைப் புதுப்பிக்க முடியவில்லை.",
+        refreshCatalog: "பட்டியலைப் புதுப்பி",
         retry: "மீண்டும் முயலுங்கள்",
         unavailable: "கடையுடன் இணைக்க முடியவில்லை.",
         emptyCatalog: "பொருட்கள் இன்னும் கிடைக்கவில்லை.",
