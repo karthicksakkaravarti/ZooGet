@@ -81,7 +81,7 @@ For a hosted rehearsal, apply `20261210000100_checkout_reservations.sql` to the 
 
 ## Place a no-charge staging order on iPhone
 
-Install the internal iOS build with `ZOOGET_ENABLE_STAGING_TEST_CHECKOUT=1` and sign in as the approved staging customer. Check location from inside the published city-center delivery area, add a stocked product, and open **Basket**. Choose **Hold basket items**, then **Place test order**. The confirmation shows that the order is a test and no money was charged. Open **Orders** to see the confirmed order and its delivery progress.
+Use the earlier no-charge iOS beta or archive a build with `ZOOGET_ENABLE_STAGING_TEST_CHECKOUT=1` and `ZOOGET_ENABLE_STAGING_RAZORPAY_CHECKOUT` unset. Install through internal TestFlight and sign in as the approved staging customer. Check location from inside the published city-center delivery area, add a stocked product, and open **Basket**. Choose **Hold basket items**, then **Place test order**. The confirmation shows that the order is a test and no money was charged. Open **Orders** to see the confirmed order and its delivery progress.
 
 The rehearsal uses the Supabase stock hold and order workflow. The separate staging function checks the signed-in customer and a private allowlist, then settles the test reservation without contacting a payment provider. Test orders use a distinct sandbox identifier for reconciliation. Razorpay test card and webhook testing require the gateway setup in the [sandbox checkout runbook](../README.md#sandbox-checkout-and-orders).
 
@@ -89,11 +89,11 @@ To enable the rehearsal, apply the staging test checkout migration, deploy `stag
 
 ## Pay for a staging order on iPhone
 
-ZooGet customer iOS `0.1.0 (8)` is the intended Razorpay Test Mode beta for **ZooGet Internal**. Install or update ZooGet from TestFlight on your iPhone once Build 8 appears in the group. [ZooGet Internal builds](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6845697701/testflight/groups/b68207ee-9090-4933-9f4d-60ff77764e45/builds)
+ZooGet customer iOS `0.1.0 (8)` includes Razorpay Test Mode and is available to **ZooGet Internal**. Install or update ZooGet from TestFlight on your iPhone. [ZooGet Internal builds](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6845697701/testflight/groups/b68207ee-9090-4933-9f4d-60ff77764e45/builds)
 
 1. Sign in with your approved staging customer email and password. From inside the Ramanathapuram city-center delivery area, tap **Check my location** and verify that the app confirms coverage.
 2. Add a stocked item and open **Basket**. Tap **Hold basket items**. Verify the held total and expiry time, then tap **Pay in Test Mode** beside the held amount.
-3. In Razorpay, select **Card** and use the test Visa number `4100 2800 0000 1007`, a future expiry, and any three-digit CVV. Choose **Success** if the mock bank page appears. Razorpay simulates the payment with a ₹0 real charge. [Razorpay iOS test payment details](https://razorpay.com/docs/payments/payment-gateway/ios-integration/standard/integration-steps#2-test-integration)
+3. If Razorpay asks for a mobile contact, enter it on the Razorpay screen and tap **Continue**. Then select **Card** and use the test Visa number `4100 2800 0000 1007`, a future expiry, and any three-digit CVV. You can also choose a listed bank under **Netbanking**. Choose **Success** when Razorpay shows the mock bank page. Razorpay simulates the payment with a ₹0 real charge. [Razorpay iOS test payment details](https://razorpay.com/docs/payments/payment-gateway/ios-integration/standard/integration-steps#2-test-integration)
 4. Wait for **Test payment confirmed** and tap **View Orders**. Match the order reference and total with the test order in Hub Operations. [Hub Operations](https://zoo-get.vercel.app/operations)
 5. For a separate recovery test, open Razorpay and dismiss it before completing payment. Reopen **Basket**, or relaunch ZooGet and reopen **Basket**, then tap **Check payment status** if it appears. An unpaid hold can be resumed while it is active. After expiry, **Return to basket** lets you start a fresh hold once the app has checked the earlier payment.
 
