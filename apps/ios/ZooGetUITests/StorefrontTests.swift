@@ -41,15 +41,19 @@ final class StorefrontTests: XCTestCase {
         XCTAssertTrue(app.buttons["open-account"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.textFields["account-otp"].exists)
         let add = app.buttons["add-tomatoes"]
-        reveal(add, in: app)
         XCTAssertTrue(add.waitForExistence(timeout: 5))
+        app.scrollViews.firstMatch.swipeUp()
         add.tap()
+        let basket = app.buttons["open-basket"]
+        let basketUpdated = NSPredicate(format: "label CONTAINS %@", "(1)")
+        expectation(for: basketUpdated, evaluatedWith: basket)
+        waitForExpectations(timeout: 5)
 
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["open-account"].waitForExistence(timeout: 5))
         XCTAssertFalse(mobile.exists)
-        app.buttons["open-basket"].tap()
+        basket.tap()
         XCTAssertEqual(app.staticTexts["quantity-tomatoes"].label, "1")
         app.buttons["close-basket"].tap()
         signOut(app)
@@ -72,6 +76,7 @@ final class StorefrontTests: XCTestCase {
         XCTAssertFalse(app.textFields["account-phone"].exists)
         XCTAssertFalse(app.buttons["switch-staging-auth"].exists)
         XCTAssertFalse(app.buttons["open-basket"].exists)
+        XCTAssertFalse(app.buttons["open-orders"].exists)
 
         email.tap()
         email.typeText("test@example.invalid")
@@ -84,6 +89,33 @@ final class StorefrontTests: XCTestCase {
         signIn.tap()
 
         XCTAssertTrue(app.buttons["open-account"].waitForExistence(timeout: 5))
+        capture("ZooGet iPhone storefront with Orders", app)
+        app.buttons["open-orders"].tap()
+        XCTAssertTrue(app.staticTexts["You haven’t placed any orders yet."].waitForExistence(timeout: 5))
+        app.buttons["open-sample-tracking"].tap()
+        XCTAssertTrue(app.staticTexts["sample-tracking-note"].waitForExistence(timeout: 5))
+        capture("ZooGet iPhone sample orders", app)
+
+        app.buttons["customer-order-9D34D7A1-4C90-480F-9528-0468BB0E3221"].tap()
+        let pin = app.staticTexts["revealed-delivery-pin"]
+        let showPIN = app.buttons["show-delivery-pin"]
+        XCTAssertTrue(showPIN.waitForExistence(timeout: 5))
+        XCTAssertFalse(pin.exists)
+        showPIN.tap()
+        XCTAssertTrue(pin.waitForExistence(timeout: 5))
+        XCTAssertEqual(pin.label, "0 4 1 5 9 2")
+        capture("ZooGet iPhone sample delivery PIN", app)
+        app.buttons["hide-delivery-pin"].tap()
+        XCTAssertFalse(pin.exists)
+
+        app.navigationBars["Sample order"].buttons.firstMatch.tap()
+        app.buttons["customer-order-411DE0EA-5935-4843-B915-33B9B8B6606F"].tap()
+        XCTAssertTrue(app.staticTexts["Delivered"].waitForExistence(timeout: 5))
+        XCTAssertFalse(showPIN.exists)
+        app.navigationBars["Sample order"].buttons.firstMatch.tap()
+        app.buttons["close-sample-tracking"].tap()
+        app.buttons["close-orders"].tap()
+
         signOut(app)
         XCTAssertTrue(email.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["open-basket"].exists)
@@ -148,6 +180,14 @@ final class StorefrontTests: XCTestCase {
         for _ in 0..<3 where !element.isHittable {
             app.scrollViews.firstMatch.swipeUp()
         }
+    }
+
+    @MainActor
+    private func capture(_ name: String, _ app: XCUIApplication) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     @MainActor

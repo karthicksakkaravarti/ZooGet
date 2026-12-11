@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		033E13CE02BF25AF47782699 /* CustomerOrdersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A25BE8172530E4CC7A6D4FE8 /* CustomerOrdersView.swift */; };
+		0A0BE65B6AE5EC3CF6500A47 /* CustomerOrders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66DDF8E6F153169BC0B3A78E /* CustomerOrders.swift */; };
 		0F57DE696AF534BF1B606114 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6D17BBF14058034BA675E2BE /* Assets.xcassets */; };
 		2BB2B0400209FEC0092C7C12 /* PhoneAccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61AB529338B5C03250357994 /* PhoneAccountView.swift */; };
 		34F3DD3A7FB1EFC537532543 /* StorefrontEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1B91600E1AE46BF63FAF7B /* StorefrontEntryView.swift */; };
@@ -28,6 +30,7 @@
 		DD0F994730820B73BE6EE8F7 /* StorefrontFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E041589BDCDBF800D25E33C /* StorefrontFixture.swift */; };
 		EC0A36DAB30A5352E93EDF36 /* Brand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 312D7ACF00EA14227C87C6C4 /* Brand.swift */; };
 		F06C74495900127BE41FAAFE /* BasketView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F48786719501DE603FBC1708 /* BasketView.swift */; };
+		FA944782D8D0832B44B973C1 /* CustomerOrdersTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36E10C7FFB89368E98D0A190 /* CustomerOrdersTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -55,15 +58,18 @@
 		24DBCA367B7535D4B7FB3449 /* ZooGetApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZooGetApp.swift; sourceTree = "<group>"; };
 		312D7ACF00EA14227C87C6C4 /* Brand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Brand.swift; sourceTree = "<group>"; };
 		31AF9601B6D7286471A3F997 /* PhoneWelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWelcomeView.swift; sourceTree = "<group>"; };
+		36E10C7FFB89368E98D0A190 /* CustomerOrdersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomerOrdersTests.swift; sourceTree = "<group>"; };
 		47593A2D0001B79CE4EA4F6F /* StorefrontView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontView.swift; sourceTree = "<group>"; };
 		4E041589BDCDBF800D25E33C /* StorefrontFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontFixture.swift; sourceTree = "<group>"; };
 		61AB529338B5C03250357994 /* PhoneAccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAccountView.swift; sourceTree = "<group>"; };
 		65D37F444D76ADE78C52F94D /* PhoneAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAuth.swift; sourceTree = "<group>"; };
+		66DDF8E6F153169BC0B3A78E /* CustomerOrders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomerOrders.swift; sourceTree = "<group>"; };
 		6D17BBF14058034BA675E2BE /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		794AA99245D1E97B32F310FF /* Storefront.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storefront.swift; sourceTree = "<group>"; };
 		7CEF3F8D0F21B5A8B2913B4D /* ZooGetTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ZooGetTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		81F9342D0E6D2F8465318D28 /* StorefrontModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontModel.swift; sourceTree = "<group>"; };
 		9CEB85019429E69A927B1E2B /* ZooGet.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ZooGet.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A25BE8172530E4CC7A6D4FE8 /* CustomerOrdersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomerOrdersView.swift; sourceTree = "<group>"; };
 		AB259A9DE0EAE93B8305DC16 /* StorefrontCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontCopy.swift; sourceTree = "<group>"; };
 		BA1B91600E1AE46BF63FAF7B /* StorefrontEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontEntryView.swift; sourceTree = "<group>"; };
 		C84B79B2A1DD34FEECF3EAFE /* ZooGetUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ZooGetUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -94,6 +100,8 @@
 				F48786719501DE603FBC1708 /* BasketView.swift */,
 				312D7ACF00EA14227C87C6C4 /* Brand.swift */,
 				09F521CAA960793C81BD5A77 /* CheckoutReservation.swift */,
+				66DDF8E6F153169BC0B3A78E /* CustomerOrders.swift */,
+				A25BE8172530E4CC7A6D4FE8 /* CustomerOrdersView.swift */,
 				19566AE9F844A26BD60C6D93 /* Info.plist */,
 				11A065F9BB9F86ECC90C5792 /* PhoneAccountModel.swift */,
 				61AB529338B5C03250357994 /* PhoneAccountView.swift */,
@@ -134,6 +142,7 @@
 			isa = PBXGroup;
 			children = (
 				DCE6F305934F021782239824 /* BasketReservationTests.swift */,
+				36E10C7FFB89368E98D0A190 /* CustomerOrdersTests.swift */,
 				E1AA4B0FEBC61FF79E982BDD /* PhoneAccountTests.swift */,
 			);
 			path = ZooGetTests;
@@ -284,6 +293,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D5363D28661D83F733229267 /* BasketReservationTests.swift in Sources */,
+				FA944782D8D0832B44B973C1 /* CustomerOrdersTests.swift in Sources */,
 				D2CACA1F20CF9956043D60EE /* PhoneAccountTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -296,6 +306,8 @@
 				F06C74495900127BE41FAAFE /* BasketView.swift in Sources */,
 				EC0A36DAB30A5352E93EDF36 /* Brand.swift in Sources */,
 				CC84A9F2E198FC7FEF36C28C /* CheckoutReservation.swift in Sources */,
+				0A0BE65B6AE5EC3CF6500A47 /* CustomerOrders.swift in Sources */,
+				033E13CE02BF25AF47782699 /* CustomerOrdersView.swift in Sources */,
 				A479403E4B2464FD2468A8CB /* PhoneAccountModel.swift in Sources */,
 				2BB2B0400209FEC0092C7C12 /* PhoneAccountView.swift in Sources */,
 				CB77C3C791F199FEB3C1BD75 /* PhoneAuth.swift in Sources */,

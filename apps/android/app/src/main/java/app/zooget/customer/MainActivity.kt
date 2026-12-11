@@ -169,6 +169,11 @@ private fun CatalogScreen(store: StorefrontViewModel, language: Language, string
     var categoryName by rememberSaveable { mutableStateOf<String?>(null) }
     var basketOpen by rememberSaveable { mutableStateOf(false) }
     var accountOpen by rememberSaveable { mutableStateOf(false) }
+    var ordersOpen by rememberSaveable(store.ordersOwner) { mutableStateOf(false) }
+    if (ordersOpen) {
+        OrdersScreen(store, language, strings) { ordersOpen = false }
+        return
+    }
     val category = Category.entries.firstOrNull { it.name == categoryName }
     val products = store.catalog
     val filtered = remember(products, category, query) { visibleProducts(products, category, query) }
@@ -235,6 +240,9 @@ private fun CatalogScreen(store: StorefrontViewModel, language: Language, string
                         Image(painterResource(R.drawable.zooget_wordmark), null, Modifier.width(110.dp).height(28.dp))
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { ordersOpen = true }) {
+                            Text(strings.getString(R.string.orders))
+                        }
                         if (store.account != null) {
                             TextButton(onClick = { accountOpen = true }) {
                                 Text(strings.getString(R.string.auth_account))

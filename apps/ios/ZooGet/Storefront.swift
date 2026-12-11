@@ -122,6 +122,26 @@ struct StorefrontClient {
         return try await rpc("release_checkout_v1", ["p_reservation_id": reservationID], accessToken: accessToken)
     }
 
+    func orders(accessToken: String) async throws -> [CustomerOrder] {
+        guard !accessToken.isEmpty else { throw StorefrontError.requestFailed }
+        let orders: [CustomerOrder] = try await rpc("customer_orders_v2", [String: String](), accessToken: accessToken)
+        guard orders.count <= 25, Set(orders.map(\.id)).count == orders.count else {
+            throw StorefrontError.invalidResponse
+        }
+        return orders
+    }
+
+    func deliveryPIN(for orderID: UUID, accessToken: String) async throws -> String? {
+        guard !accessToken.isEmpty else { throw StorefrontError.requestFailed }
+        let pin: String? = try await rpc(
+            "get_order_delivery_pin_v1", ["p_order_id": orderID], accessToken: accessToken
+        )
+        if let pin, pin.utf8.count != 6 || pin.utf8.contains(where: { !(48...57).contains($0) }) {
+            throw StorefrontError.invalidResponse
+        }
+        return pin
+    }
+
     private func rpc<Response: Decodable, Parameters: Encodable>(
         _ function: String,
         _ parameters: Parameters,
@@ -140,6 +160,10 @@ struct StorefrontClient {
         let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse else { throw StorefrontError.requestFailed }
         if !(200..<300).contains(http.statusCode) {
+            if function == "customer_orders_v2", http.statusCode == 404,
+               let issue = try? JSONDecoder().decode(RPCError.self, from: data), issue.code == "PGRST202" {
+                throw CustomerOrdersError.unavailable
+            }
             if ["reserve_checkout_v1", "release_checkout_v1"].contains(function),
                let issue = try? JSONDecoder().decode(RPCError.self, from: data) {
                 if issue.code == "P0001", let notice = CheckoutNotice(rawValue: issue.message), notice != .released {

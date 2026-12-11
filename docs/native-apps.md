@@ -15,7 +15,7 @@ ZooGet has four client targets. The native builds are being evaluated alongside 
 2. Install the native iOS beta from internal TestFlight and the Android debug APK. Compare the same tasks in all three mobile implementations on real devices.
 3. Configure the native apps with the existing Supabase staging project's URL and publishable key. Verify catalog permissions and delivery coverage for the approved city-center polygon.
 4. Verify native sign-in and checkout stock reservations on both platforms, including retry, release, and expiry.
-5. Add native sandbox payments and order tracking. Rehearse the delivery handoff with the existing staff dashboard. Use the device tests to choose which implementation to release.
+5. Add native order history and delivery tracking, then connect sandbox payments. Rehearse the delivery handoff with the existing staff dashboard. Use the device tests to choose which implementation to release.
 
 ## Build locally
 
@@ -73,10 +73,26 @@ Checkout uses `reserve_checkout_v1` and `release_checkout_v1` from the checkout 
 
 For a hosted rehearsal, apply `20261210000100_checkout_reservations.sql` to the isolated staging project and prepare approved staging coverage and inventory. Enable checkout there only for the rehearsal. Test that a second account cannot release the first account's hold and cannot reserve its held stock. A hold left behind when the app process is terminated expires on the server after ten minutes.
 
+## Verify native orders and delivery tracking
+
+Open **Orders** in the signed-in shop. Select an order to see its items, total, and progress from confirmation to delivery. Refresh after staff advance an order. The app fetches the delivery PIN when the customer requests it for an order that is out for delivery. A delivered order hides the PIN.
+
+To rehearse on an internal staging build, sign in with the staging account, open **Orders**, and choose **Try sample tracking**. Open the order that is out for delivery and reveal its six-digit sample PIN. Open the delivered sample and check that the reveal action is gone. Switch the language to Tamil and repeat. The sample flow uses its own example orders and stays available when the staging order service is still being set up.
+
+For a hosted rehearsal with staff, apply the checkout, payment, and fulfillment migrations to the ZooGet staging project in order. Use the [hub fulfillment runbook](../README.md#hub-fulfillment) to create a confirmed sandbox order, advance it through delivery, and confirm that a second customer sees their own order history. The native apps use `customer_orders_v2` and `get_order_delivery_pin_v1` with the signed-in customer's token.
+
 ## Distribution
 
 Keep one ZooGet iOS app record for the bundle identifier used by the native beta. Expo Go can run beside the TestFlight build. A second standalone iOS build installed at the same time needs a distinct bundle identifier.
 
-For each internal iOS beta, archive with the authorized Apple Developer team and upload a new build number to the matching App Store Connect record. Wait for Apple processing, then select the build for the internal testing group. Use the debug APK for Android pilot devices.
+For each internal iOS beta, archive with the authorized Apple Developer team and upload a new build number to the matching App Store Connect record. The TestFlight handoff is complete once the processed build is verified in **ZooGet Internal**.
+
+Set `ZOOGET_ASC_KEY_ID` and `ZOOGET_ASC_KEY_PATH` to use an Apple API key with ZooGet build management access. Keep the private `.p8` file outside the repository. A team key also requires `ZOOGET_ASC_ISSUER_ID`. After Apple finishes processing, run the assignment command with the uploaded version and build number. It adds the build and reads back the group membership.
+
+```sh
+node scripts/assign-testflight-build.mjs 0.1.0 5
+```
+
+For manual assignment, open **ZooGet Internal → Builds**, select **+**, choose the processed build, and verify it appears in the group. Use the debug APK for Android pilot devices. [ZooGet Internal builds](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6845697701/testflight/groups/b68207ee-9090-4933-9f4d-60ff77764e45/builds)
 
 Keep Supabase service-role keys and distribution credentials out of the app and repository. Use the sample catalog when staging configuration is absent. For a configured app, treat errors or empty results as staging responses so testers can distinguish them from sample data.

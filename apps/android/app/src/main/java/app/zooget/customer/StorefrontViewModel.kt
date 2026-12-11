@@ -33,9 +33,10 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
     internal val account = (storefront as? Storefront.Connected)?.let { backend ->
         PhoneAccount(backend.phoneAuth(), KeystorePhoneSessionStore(application, backend.base), viewModelScope)
     }
-    private val checkout = (storefront as? Storefront.Connected)?.let { backend ->
+    private val checkoutClient = (storefront as? Storefront.Connected)?.checkout()
+    private val checkout = checkoutClient?.let { client ->
         BasketCheckout(
-            client = backend.checkout(),
+            client = client,
             scope = viewModelScope,
             ownerId = { signedInOwner },
             activeCredential = { account?.activeCredential() },
@@ -73,6 +74,9 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
     private var verifiedLocation by mutableStateOf<VerifiedLocation?>(null)
 
     val isPreview: Boolean get() = storefront == Storefront.Preview
+    internal val ordersOwner: String? get() = signedInOwner
+    internal val canTrySampleTracking: Boolean
+        get() = signedInOwner != null && account?.stagingEmailSignInEnabled == true
     internal val access: StorefrontAccess get() = storefront.accessFor(account?.state)
     val needsLocationPermission: Boolean get() =
         storefront is Storefront.Connected && !hasLocationPermission(getApplication())
@@ -131,6 +135,24 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
 
     fun releaseCheckout() {
         checkout?.release()
+    }
+
+    internal suspend fun loadOrders(): List<CustomerOrder> =
+        withOrderCredential { client, token -> client.orders(token) }
+
+    internal suspend fun loadDeliveryPin(order: CustomerOrder): String? {
+        require(order.status == CustomerOrderStatus.OutForDelivery)
+        return withOrderCredential { client, token -> client.deliveryPin(order.id, token) }
+    }
+
+    private suspend fun <Result> withOrderCredential(
+        request: suspend (CheckoutClient, String) -> Result,
+    ): Result {
+        val client = checkNotNull(checkoutClient)
+        val credential = checkNotNull(account?.currentCredential())
+        val result = request(client, credential.accessToken)
+        check(signedInOwner == credential.ownerId)
+        return result
     }
 
     fun loadCatalog() {

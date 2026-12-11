@@ -41,6 +41,8 @@ enum StorefrontFixture {
             result = (204, "")
         case ("/rest/v1/rpc/storefront_catalog_v1", nil) where authenticated:
             result = (200, #"[{"id":"tomatoes","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"}]"#)
+        case ("/rest/v1/rpc/customer_orders_v2", nil) where authenticated:
+            result = (200, "[]")
         default:
             result = (400, #"{"error_code":"invalid_credentials"}"#)
         }

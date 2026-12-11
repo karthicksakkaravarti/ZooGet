@@ -32,6 +32,22 @@ internal data class CheckoutReservation(
     val items: List<ReservationLine>,
 )
 
+internal enum class CustomerOrderStatus(val backendValue: String, val messageId: Int) {
+    Confirmed("confirmed", R.string.order_confirmed),
+    Picking("picking", R.string.order_picking),
+    Packed("packed", R.string.order_packed),
+    OutForDelivery("out_for_delivery", R.string.order_out_for_delivery),
+    Delivered("delivered", R.string.order_delivered),
+}
+
+internal data class CustomerOrder(
+    val id: UUID,
+    val status: CustomerOrderStatus,
+    val subtotalPaise: Long,
+    val createdAt: Instant,
+    val items: List<ReservationLine>,
+)
+
 internal enum class CheckoutFailure(val backendCode: String, val messageId: Int) {
     Closed("checkout_closed", R.string.hold_closed),
     OutsideZone("outside_zone", R.string.hold_outside_zone),
@@ -75,17 +91,8 @@ internal class CheckoutClient(
         val itemRows = row.getJSONArray("items")
         require(itemRows.length() == quantities.size)
 
-        val lines = List(itemRows.length()) { index ->
-            val item = itemRows.getJSONObject(index)
-            val productId = item.requiredUUID("product_id").toString()
-            val quantity = item.requiredInteger("quantity")
-            val price = item.requiredInteger("unit_price_paise")
-            require(quantity in 1..99 && price in 1..Int.MAX_VALUE.toLong())
-            ReservationLine(productId, item.requiredText("name_en"), item.requiredText("name_ta"), quantity.toInt(), price.toInt())
-        }
-        val quotedQuantities = lines.associate { it.productId to it.quantity }
-        require(quotedQuantities.size == lines.size && quotedQuantities == quantities)
-        require(subtotal > 0 && subtotal == lines.sumOf(ReservationLine::totalPaise))
+        val lines = parseSnapshot(itemRows, subtotal)
+        require(lines.associate { it.productId to it.quantity } == quantities)
         return CheckoutReservation(id, expiry, subtotal, lines)
     }
 
@@ -96,6 +103,35 @@ internal class CheckoutClient(
             "false" -> false
             else -> error("Invalid hold release response")
         }
+    }
+
+    suspend fun orders(accessToken: String): List<CustomerOrder> {
+        val rows = JSONArray(call("customer_orders_v2", JSONObject(), accessToken))
+        require(rows.length() <= 25)
+        val orders = List(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            val status = CustomerOrderStatus.entries.firstOrNull { it.backendValue == row.opt("status") }
+                ?: error("Invalid order status")
+            val subtotal = row.requiredInteger("subtotal_paise")
+            row.requiredUUID("reservation_id")
+            CustomerOrder(
+                id = row.requiredUUID("order_id"),
+                status = status,
+                subtotalPaise = subtotal,
+                createdAt = OffsetDateTime.parse(row.requiredText("created_at")).toInstant(),
+                items = parseSnapshot(row.getJSONArray("items"), subtotal),
+            )
+        }
+        require(orders.distinctBy { it.id }.size == orders.size)
+        return orders
+    }
+
+    suspend fun deliveryPin(orderId: UUID, accessToken: String): String? {
+        val body = JSONObject().put("p_order_id", orderId.toString())
+        val response = call("get_order_delivery_pin_v1", body, accessToken).trim()
+        if (response == "null") return null
+        return quotedDeliveryPin.matchEntire(response)?.groupValues?.get(1)
+            ?: error("Invalid delivery PIN response")
     }
 
     private suspend fun call(name: String, body: JSONObject, accessToken: String): String {
@@ -117,6 +153,22 @@ internal class CheckoutClient(
 }
 
 private val uuidPattern = Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+private val quotedDeliveryPin = Regex("\"([0-9]{6})\"")
+
+private fun parseSnapshot(items: JSONArray, subtotal: Long): List<ReservationLine> {
+    require(items.length() in 1..50)
+    val lines = List(items.length()) { index ->
+        val item = items.getJSONObject(index)
+        val productId = item.requiredUUID("product_id").toString()
+        val quantity = item.requiredInteger("quantity")
+        val price = item.requiredInteger("unit_price_paise")
+        require(quantity in 1..99 && price in 1..Int.MAX_VALUE.toLong())
+        ReservationLine(productId, item.requiredText("name_en"), item.requiredText("name_ta"), quantity.toInt(), price.toInt())
+    }
+    require(lines.distinctBy { it.productId }.size == lines.size)
+    require(subtotal > 0 && subtotal == lines.sumOf(ReservationLine::totalPaise))
+    return lines
+}
 
 private fun JSONObject.requiredUUID(key: String): UUID {
     val value = requiredText(key)

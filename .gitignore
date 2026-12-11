@@ -16,6 +16,7 @@ next-env.d.ts
 !.env.example
 !.env.*.example
 *.pem
+*.p8
 *.p12
 *.jks
 *.keystore

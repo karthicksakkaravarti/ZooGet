@@ -8,6 +8,7 @@ struct StorefrontView: View {
     @State private var search = ""
     @State private var basketPresented = false
     @State private var accountPresented = false
+    @State private var ordersPresented = false
 
     private var labels: StorefrontCopy { language.copy }
 
@@ -61,14 +62,21 @@ struct StorefrontView: View {
                 PhoneAccountView(model: account, language: language)
             }
         }
+        .sheet(isPresented: $ordersPresented) {
+            if let ordersSource {
+                CustomerOrdersView(source: ordersSource, language: language)
+            }
+        }
     }
 
     private var header: some View {
         ViewThatFits(in: .horizontal) {
-            HStack {
+            HStack(spacing: 8) {
                 wordmark
-                Spacer(minLength: 12)
-                accountControls
+                Spacer(minLength: 4)
+                ordersButton
+                languageButton
+                accountButton
             }
             VStack(alignment: .leading, spacing: 10) {
                 wordmark
@@ -80,13 +88,36 @@ struct StorefrontView: View {
     private var accountControls: some View {
         ViewThatFits(in: .horizontal) {
             HStack {
+                ordersButton
                 languageButton
                 accountButton
             }
             VStack(alignment: .leading, spacing: 8) {
+                ordersButton
                 languageButton
                 accountButton
             }
+        }
+    }
+
+    private var ordersSource: CustomerOrdersModel.Source? {
+        switch model.configuration {
+        case .preview:
+            return .sample
+        case let .connected(client):
+            guard let account = model.account, account.activeSession != nil else { return nil }
+            return .connected(client, account)
+        case .unavailable:
+            return nil
+        }
+    }
+
+    @ViewBuilder
+    private var ordersButton: some View {
+        if ordersSource != nil {
+            Button(language.ordersTitle) { ordersPresented = true }
+                .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                .accessibilityIdentifier("open-orders")
         }
     }
 

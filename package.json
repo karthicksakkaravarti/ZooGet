@@ -10,7 +10,7 @@
     "dev:web": "pnpm --filter @zooget/web dev",
     "dev:mobile": "pnpm --filter @zooget/mobile start",
     "typecheck": "pnpm -r run typecheck",
-    "test": "pnpm --filter @zooget/core test && node --test supabase/functions/tests/*.test.ts",
+    "test": "pnpm --filter @zooget/core test && node --test supabase/functions/tests/*.test.ts scripts/*.test.mjs",
     "build": "pnpm --filter @zooget/web build",
     "check": "pnpm typecheck && pnpm test && pnpm build"
   }

@@ -1,0 +1,32 @@
+<resources>
+    <string name="orders">Orders</string>
+    <string name="back_to_shop">Back to shop</string>
+    <string name="refresh_orders">Refresh</string>
+    <string name="try_sample_tracking">Try sample tracking</string>
+    <string name="sample_tracking">Sample tracking</string>
+    <string name="sample_tracking_description">Explore delivery updates with sample orders.</string>
+    <string name="orders_loading">Loading your orders…</string>
+    <string name="orders_not_loaded">Couldn’t load orders</string>
+    <string name="orders_try_again">Refresh to check your orders again.</string>
+    <string name="orders_empty">No orders yet</string>
+    <string name="orders_empty_details">Your confirmed orders will appear here.</string>
+    <string name="order_reference">Order #%1$s</string>
+    <string name="order_progress">Delivery progress</string>
+    <string name="order_progress_current">%1$s, current step</string>
+    <string name="order_progress_completed">%1$s, completed</string>
+    <string name="order_confirmed">Order confirmed</string>
+    <string name="order_picking">Picking items</string>
+    <string name="order_packed">Packed</string>
+    <string name="order_out_for_delivery">Out for delivery</string>
+    <string name="order_delivered">Delivered</string>
+    <string name="delivery_pin">Delivery PIN</string>
+    <string name="show_delivery_pin">Show delivery PIN</string>
+    <string name="hide_delivery_pin">Hide PIN</string>
+    <string name="delivery_pin_note">Share this PIN with your rider when you receive your order.</string>
+    <string name="sample_pin_note">This PIN is for the sample order.</string>
+    <string name="delivery_pin_loading">Loading the delivery PIN…</string>
+    <string name="delivery_pin_unavailable">The PIN is unavailable. Refresh your order to check its status.</string>
+    <string name="delivery_pin_failed">Couldn’t load the PIN. Try again.</string>
+    <string name="order_items">Items</string>
+    <string name="order_subtotal">Subtotal</string>
+</resources>
