@@ -104,7 +104,7 @@ In [Hub Operations](https://zoo-get.vercel.app/operations), pick and pack a test
 
 Distribute every ZooGet iPhone beta through internal TestFlight. Use the iOS Simulator for local installation and development checks.
 
-The customer app uses `app.zooget.customer` and **ZooGet Delivery** uses `app.zooget.delivery`. Each needs its own App Store Connect record and internal tester group. Create the partner record using the display name **ZooGet Delivery** and SKU `ZOOGET-DELIVERY-IOS`. Create **ZooGet Delivery Internal** in that record’s TestFlight tab and add the same internal testers who test the customer app. [Create an app record](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app) · [Add internal testers](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/)
+The customer app uses `app.zooget.customer` and the **ZooGet Internal** group. **ZooGet Delivery** uses `app.zooget.delivery`, SKU `ZOOGET-DELIVERY-IOS`, and the **ZooGet Delivery Internal** group. The delivery group automatically distributes eligible Xcode uploads to its internal testers. [Customer builds](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6845697701/testflight/groups/b68207ee-9090-4933-9f4d-60ff77764e45/builds) · [Delivery partner builds](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6846137033/testflight/groups/2eaee6c4-6cb1-46d7-a03b-f3c43caa7240/builds)
 
 For each internal iOS beta, archive with the authorized Apple Developer team and upload a new build number to the matching App Store Connect record. Verify the processed build in the matching internal group.
 
