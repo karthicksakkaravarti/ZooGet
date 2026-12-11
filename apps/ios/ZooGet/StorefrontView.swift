@@ -8,6 +8,7 @@ struct StorefrontView: View {
     @State private var category: Category = .all
     @State private var search = ""
     @State private var basketPresented = false
+    @State private var openOrdersAfterBasket = false
     @State private var accountPresented = false
     @State private var ordersPresented = false
 
@@ -58,8 +59,13 @@ struct StorefrontView: View {
                 // The current hold changed or the storefront closed.
             } catch {}
         }
-        .sheet(isPresented: $basketPresented) {
-            BasketView(model: model, language: language)
+        .sheet(isPresented: $basketPresented, onDismiss: {
+            if openOrdersAfterBasket {
+                openOrdersAfterBasket = false
+                ordersPresented = true
+            }
+        }) {
+            BasketView(model: model, language: language, openOrders: { openOrdersAfterBasket = true })
         }
         .sheet(isPresented: $accountPresented) {
             if let account = model.account {
@@ -309,15 +315,16 @@ struct StorefrontView: View {
     }
 
     private var basketBar: some View {
-        ViewThatFits(in: .horizontal) {
+        let status = model.stagingTestCheckoutEnabled ? language.stagingTestCheckoutCopy.label : labels.orderingPaused
+        return ViewThatFits(in: .horizontal) {
             HStack {
-                Text(labels.orderingPaused)
+                Text(status)
                     .fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: 10)
                 basketButton
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text(labels.orderingPaused)
+                Text(status)
                 basketButton
             }
         }

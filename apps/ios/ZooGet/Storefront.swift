@@ -62,23 +62,27 @@ enum StorefrontConfiguration {
 
         url.path = ""
         guard let baseURL = url.url else { return .unavailable }
-        return .connected(StorefrontClient(baseURL: baseURL, key: key))
+        let allowsTestCheckout = bundle.object(forInfoDictionaryKey: "ZooGetStagingTestCheckout") as? String == "1"
+        return .connected(StorefrontClient(baseURL: baseURL, key: key, stagingTestCheckoutOptIn: allowsTestCheckout))
     }
 }
 
 struct StorefrontClient {
     let baseURL: URL
     let key: String
+    let allowsStagingTestCheckout: Bool
     static let session = URLSession(configuration: .ephemeral, delegate: StorefrontRedirectPolicy(), delegateQueue: nil)
     private let transport: (URLRequest) async throws -> (Data, URLResponse)
 
     init(
         baseURL: URL,
         key: String,
+        stagingTestCheckoutOptIn: Bool = false,
         transport: @escaping (URLRequest) async throws -> (Data, URLResponse) = { try await session.data(for: $0) }
     ) {
         self.baseURL = baseURL
         self.key = key
+        allowsStagingTestCheckout = stagingTestCheckoutOptIn && baseURL.absoluteString == "https://ylmsejecbgavymaqscjt.supabase.co"
         self.transport = transport
     }
 
@@ -120,6 +124,31 @@ struct StorefrontClient {
     func release(_ reservationID: UUID, accessToken: String) async throws -> Bool {
         guard !accessToken.isEmpty else { throw StorefrontError.requestFailed }
         return try await rpc("release_checkout_v1", ["p_reservation_id": reservationID], accessToken: accessToken)
+    }
+
+    func placeStagingTestOrder(_ attempt: StagingTestOrderAttempt, accessToken: String) async throws -> StagingTestOrder {
+        guard allowsStagingTestCheckout, !accessToken.isEmpty else { throw StorefrontError.requestFailed }
+        let endpoint = baseURL.appending(path: "functions/v1/staging-test-checkout")
+        var request = URLRequest(url: endpoint, timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(key, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONEncoder().encode(["reservationId": attempt.reservationID])
+        let (data, response) = try await transport(request)
+
+        guard let http = response as? HTTPURLResponse else { throw StorefrontError.requestFailed }
+        guard http.statusCode == 200 else {
+            if [400, 403, 409].contains(http.statusCode),
+               let failure = try? JSONDecoder().decode(TestOrderFailure.self, from: data),
+               let notice = StagingTestOrderNotice(rawValue: failure.code) {
+                throw notice
+            }
+            throw StorefrontError.requestFailed
+        }
+        let result = try JSONDecoder().decode(StagingTestOrder.self, from: data)
+        guard result.matches(attempt) else { throw StorefrontError.invalidResponse }
+        return result
     }
 
     func orders(accessToken: String) async throws -> [CustomerOrder] {
@@ -183,6 +212,9 @@ struct StorefrontClient {
     }
 
     private struct Serviceability: Decodable { let serviceable: Bool }
+    private struct TestOrderFailure: Decodable {
+        let code: String
+    }
     private enum StorefrontError: Error { case invalidResponse, requestFailed }
 }
 

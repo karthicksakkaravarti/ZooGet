@@ -144,6 +144,55 @@ final class StorefrontTests: XCTestCase {
     }
 
     @MainActor
+    func testStagingCheckoutRetriesTheSameHoldAndShowsTheOrder() {
+        let app = launch("--uitest-staging-checkout")
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+
+        let delivery = app.buttons["delivery-check"]
+        XCTAssertTrue(delivery.waitForExistence(timeout: 5))
+        delivery.tap()
+        let coverage = app.staticTexts["delivery-result"]
+        expectation(for: NSPredicate(format: "label == %@", "You are in the configured delivery area."), evaluatedWith: coverage)
+        waitForExpectations(timeout: 5)
+
+        let add = app.buttons["add-FCDE58FE-BB86-4E1C-A30C-C2C23FCA4873"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        app.scrollViews.firstMatch.swipeUp()
+        add.tap()
+        let basket = app.buttons["open-basket"]
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "(1)"), evaluatedWith: basket)
+        waitForExpectations(timeout: 5)
+        basket.tap()
+
+        let reserve = app.buttons["reserve-basket"]
+        XCTAssertTrue(reserve.waitForExistence(timeout: 5))
+        reserve.tap()
+        let place = app.buttons["place-test-order"]
+        XCTAssertTrue(place.waitForExistence(timeout: 5))
+        place.tap()
+        let retry = app.buttons["retry-test-order"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["release-basket"].exists)
+        retry.tap()
+        XCTAssertTrue(app.staticTexts["test-order-confirmed"].waitForExistence(timeout: 5))
+
+        app.buttons["open-placed-order"].tap()
+        let order = app.buttons["customer-order-A5416653-5459-4809-A15C-ADCD058C2330"]
+        XCTAssertTrue(order.waitForExistence(timeout: 5))
+        app.buttons["close-orders"].tap()
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "(0)"), evaluatedWith: basket)
+        waitForExpectations(timeout: 5)
+
+        add.tap()
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "(1)"), evaluatedWith: basket)
+        waitForExpectations(timeout: 5)
+        basket.tap()
+        XCTAssertTrue(reserve.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["test-order-confirmed"].exists)
+    }
+
+    @MainActor
     func testUnavailableConfigurationClosesTheShop() {
         let app = launch("--uitest-unavailable")
         defer { app.terminate() }

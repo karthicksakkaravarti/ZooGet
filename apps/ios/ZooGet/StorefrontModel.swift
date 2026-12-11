@@ -24,6 +24,8 @@ final class StorefrontModel {
     private var locationCheck: (sessionID: UUID, status: LocationStatus, coordinate: CLLocationCoordinate2D?)?
     private var previewLocationChecked = false
     private var savedBaskets: [String: [String: Int]] = [:]
+    private var placingTestOrderFor: UUID?
+    private var testOrderResult: (sessionID: UUID, state: StagingTestCheckoutState)?
     private let defaults: UserDefaults
     private let locationRequest = LocationRequest()
     private static let basketKey = "zooget.basket.v1"
@@ -107,11 +109,11 @@ final class StorefrontModel {
 
     var checkoutState: BasketReservation.State { checkout?.state(for: account?.activeSession?.ownerID) ?? .idle() }
     var reservation: CheckoutReservation? { checkoutState.reservation }
-    var checkoutLocked: Bool { checkoutState.locked || checkout?.inFlight == true }
+    var checkoutLocked: Bool { checkoutState.locked || checkout?.inFlight == true || pendingTestOrder != nil }
     var itemCount: Int { reservation?.items.reduce(0) { $0 + $1.quantity } ?? basket.reduce(0) { $0 + $1.quantity } }
     var subtotal: Int { basket.reduce(0) { $0 + $1.product.pricePaise * $1.quantity } }
     var canReserve: Bool {
-        guard account?.activeSession != nil, checkout?.inFlight == false else { return false }
+        guard account?.activeSession != nil, checkout?.inFlight == false, pendingTestOrder == nil else { return false }
         switch checkoutState {
         case .retry: return true
         case .idle: return currentLocationCheck?.coordinate != nil && !basket.isEmpty
@@ -121,6 +123,44 @@ final class StorefrontModel {
     var canCheckLocation: Bool {
         if case .unavailable = configuration { return false }
         return true
+    }
+
+    var stagingTestCheckoutEnabled: Bool {
+        guard case let .connected(client) = configuration,
+              let account, account.allowsStagingEmailSignIn, account.activeSession?.email != nil else { return false }
+        return client.allowsStagingTestCheckout
+    }
+
+    private var testOrderAttemptKey: String? {
+        guard stagingTestCheckoutEnabled, let basketKey else { return nil }
+        return "\(basketKey).test-order"
+    }
+
+    private var pendingTestOrder: StagingTestOrderAttempt? {
+        guard let testOrderAttemptKey, let data = defaults.data(forKey: testOrderAttemptKey) else { return nil }
+        return try? JSONDecoder().decode(StagingTestOrderAttempt.self, from: data)
+    }
+
+    var testCheckoutState: StagingTestCheckoutState {
+        guard stagingTestCheckoutEnabled, let sessionID = activeSessionID else { return .idle }
+        if placingTestOrderFor == sessionID { return .placing }
+        if let testOrderResult, testOrderResult.sessionID == sessionID { return testOrderResult.state }
+        return pendingTestOrder == nil ? .idle : .retry
+    }
+
+    var canReleaseBasket: Bool {
+        if case .held = checkoutState {
+            return pendingTestOrder == nil && placingTestOrderFor == nil && account?.isBusy == false
+        }
+        return false
+    }
+
+    var canPlaceTestOrder: Bool {
+        guard stagingTestCheckoutEnabled, placingTestOrderFor == nil,
+              checkout?.inFlight == false, account?.isBusy == false else { return false }
+        if pendingTestOrder != nil { return true }
+        if case let .held(reservation, _) = checkoutState { return reservation.expiresAt > .now }
+        return false
     }
 
     func loadCatalog() async {
@@ -155,6 +195,7 @@ final class StorefrontModel {
 
     func changeQuantity(for product: Product, by delta: Int) {
         guard let basketKey, !checkoutLocked else { return }
+        testOrderResult = nil
         var quantities = quantities
         let quantity = min(99, max(0, (quantities[product.id] ?? 0) + delta))
         quantities[product.id] = quantity > 0 ? quantity : nil
@@ -173,7 +214,7 @@ final class StorefrontModel {
             guard let sessionID = activeSessionID else { return }
             locationCheck = (sessionID, .checking, nil)
             do {
-                let coordinate = try await locationRequest.coordinate()
+                let coordinate = try await currentCoordinate()
                 guard isCurrentSession(sessionID) else { return }
                 guard let session = account?.activeSession else {
                     locationCheck = nil
@@ -192,8 +233,9 @@ final class StorefrontModel {
 
     func reserveBasket() async {
         guard canReserve, let sessionID = activeSessionID, let account, !account.isBusy else { return }
+        testOrderResult = nil
         await account.restoreSession()
-        guard sessionID == activeSessionID, let session = account.activeSession else { return }
+        guard canReserve, sessionID == activeSessionID, let session = account.activeSession else { return }
         let items = basket.map { CheckoutAttempt.Item(productID: $0.product.id, quantity: $0.quantity) }
         await checkout?.reserve(for: session.ownerID, accessToken: session.accessToken, location: currentLocationCheck?.coordinate, items: items)
         if sessionID == activeSessionID, case .idle(.outsideZone) = checkoutState {
@@ -202,13 +244,54 @@ final class StorefrontModel {
     }
 
     func releaseBasket() async {
-        guard reservation != nil, let sessionID = activeSessionID, let account, !account.isBusy else { return }
+        guard canReleaseBasket, let sessionID = activeSessionID, let account else { return }
         await account.restoreSession()
-        guard sessionID == activeSessionID, let session = account.activeSession else { return }
+        guard canReleaseBasket, sessionID == activeSessionID, let session = account.activeSession else { return }
         await checkout?.release(for: session.ownerID, accessToken: session.accessToken)
     }
 
+    func placeTestOrder() async {
+        guard canPlaceTestOrder, let sessionID = activeSessionID, let account,
+              let attemptKey = testOrderAttemptKey, let basketKey,
+              case let .connected(client) = configuration else { return }
+        guard let attempt = pendingTestOrder ?? reservation.map(StagingTestOrderAttempt.init(reservation:)),
+              let data = try? JSONEncoder().encode(attempt) else { return }
+
+        // Persist the hold identifier before sending so a relaunch can resolve the same order.
+        defaults.set(data, forKey: attemptKey)
+        testOrderResult = nil
+        placingTestOrderFor = sessionID
+        defer { placingTestOrderFor = nil }
+        await account.restoreSession()
+        guard sessionID == activeSessionID, let session = account.activeSession else { return }
+
+        do {
+            let order = try await client.placeStagingTestOrder(attempt, accessToken: session.accessToken)
+            guard sessionID == activeSessionID else { return }
+            let remaining = quantities.filter { !attempt.productIDs.contains($0.key.lowercased()) }
+            defaults.set(remaining, forKey: basketKey)
+            savedBaskets[basketKey] = remaining
+            defaults.removeObject(forKey: attemptKey)
+            checkout?.finishTestOrder(for: session.ownerID, reservationID: attempt.reservationID)
+            testOrderResult = (sessionID, .confirmed(order.orderId))
+        } catch let notice as StagingTestOrderNotice {
+            guard sessionID == activeSessionID else { return }
+            defaults.removeObject(forKey: attemptKey)
+            checkout?.expireIfNeeded()
+            testOrderResult = (sessionID, .rejected(notice))
+        } catch {
+            // An interrupted response may have followed confirmation. Leave the same attempt saved.
+        }
+    }
+
     func expireReservation() { checkout?.expireIfNeeded() }
+
+    private func currentCoordinate() async throws -> CLLocationCoordinate2D {
+#if DEBUG
+        if let coordinate = StorefrontFixture.checkoutCoordinate { return coordinate }
+#endif
+        return try await locationRequest.coordinate()
+    }
 }
 
 struct BasketLine: Identifiable {

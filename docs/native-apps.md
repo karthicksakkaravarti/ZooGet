@@ -15,7 +15,7 @@ ZooGet has four client targets. The native builds are being evaluated alongside 
 2. Install the native iOS beta from internal TestFlight and the Android debug APK. Compare the same tasks in all three mobile implementations on real devices.
 3. Configure the native apps with the existing Supabase staging project's URL and publishable key. Verify catalog permissions and delivery coverage for the approved city-center polygon.
 4. Verify native sign-in and checkout stock reservations on both platforms, including retry, release, and expiry.
-5. Add native order history and delivery tracking, then connect sandbox payments. Rehearse the delivery handoff with the existing staff dashboard. Use the device tests to choose which implementation to release.
+5. Add native order history and delivery tracking, rehearse a no-charge staging order on iPhone, then connect the Razorpay test gateway. Rehearse the delivery handoff with the existing staff dashboard. Use the device tests to choose which implementation to release.
 
 ## Build locally
 
@@ -74,6 +74,14 @@ For a ZooGet staging build, set `ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN=1` alongsid
 Checkout uses `reserve_checkout_v1` and `release_checkout_v1` from the checkout reservations migration. A new hold requires a signed-in customer, a nonempty basket, and verified city-center delivery coverage. The app displays the prices and expiry returned by Supabase. On an ambiguous failure, retry with the same request identifier and basket. Release or expiry makes the stock available again.
 
 For a hosted rehearsal, apply `20261210000100_checkout_reservations.sql` to the isolated staging project and prepare approved staging coverage and inventory. Enable checkout there only for the rehearsal. Test that a second account cannot release the first account's hold and cannot reserve its held stock. A hold left behind when the app process is terminated expires on the server after ten minutes.
+
+## Place a no-charge staging order on iPhone
+
+Install the internal iOS build with `ZOOGET_ENABLE_STAGING_TEST_CHECKOUT=1` and sign in as the approved staging customer. Check location from inside the published city-center delivery area, add a stocked product, and open **Basket**. Choose **Hold basket items**, then **Place test order**. The confirmation shows that the order is a test and no money was charged. Open **Orders** to see the confirmed order and its delivery progress.
+
+The rehearsal uses the Supabase stock hold and order workflow. The separate staging function checks the signed-in customer and a private allowlist, then settles the test reservation without contacting a payment provider. Test orders use a distinct sandbox identifier for reconciliation. Razorpay test card and webhook testing require the gateway setup in the [sandbox checkout runbook](../README.md#sandbox-checkout-and-orders).
+
+To enable the rehearsal, apply the staging test checkout migration, deploy `staging-test-checkout` to the ZooGet staging project, set the server flag `ZOOGET_ENABLE_STAGING_TEST_CHECKOUT=1`, and add the verified customer to the private tester allowlist. Then enable checkout for the existing city-center staging hub. To stop new test orders, turn off the function flag and the hub checkout switch.
 
 ## Verify native orders and delivery tracking
 

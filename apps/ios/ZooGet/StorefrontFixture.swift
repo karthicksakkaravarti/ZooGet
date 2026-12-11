@@ -1,19 +1,32 @@
 #if DEBUG
+import CoreLocation
 import Foundation
 
 enum StorefrontFixture {
     private static let process = ProcessInfo.processInfo
     private static let restockingCatalog = process.arguments.contains("--uitest-catalog-refresh")
-    private static let staging = restockingCatalog || process.arguments.contains("--uitest-staging-auth")
+    private static let testCheckout = process.arguments.contains("--uitest-staging-checkout")
+    private static let staging = testCheckout || restockingCatalog || process.arguments.contains("--uitest-staging-auth")
     private static let enabled = staging || process.arguments.contains("--uitest-auth")
     private static let isolatedOrigin = URL(string: "https://\(process.environment["ZOOGET_TEST_DEFAULTS"] ?? UUID().uuidString).fixture.invalid")!
     private static let origin = staging ? URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")! : isolatedOrigin
     private static let key = "sb_publishable_ui_test"
     @MainActor private static var didReadCatalog = false
+    @MainActor private static var didPlaceTestOrder = false
+    private static let checkoutProductID = "FCDE58FE-BB86-4E1C-A30C-C2C23FCA4873"
+    private static let checkoutReservationID = "ACDE6395-F5FC-4284-9887-CE888691271A"
+    private static let checkoutOrderID = "A5416653-5459-4809-A15C-ADCD058C2330"
+    private static let checkoutItems = """
+    [{"product_id":"\(checkoutProductID)","name_en":"Tomatoes","name_ta":"தக்காளி","quantity":1,"unit_price_paise":2800}]
+    """
+
+    static var checkoutCoordinate: CLLocationCoordinate2D? {
+        testCheckout ? .init(latitude: 9.37, longitude: 78.83) : nil
+    }
 
     static var client: StorefrontClient? {
         guard enabled else { return nil }
-        return StorefrontClient(baseURL: origin, key: key, transport: send)
+        return StorefrontClient(baseURL: origin, key: key, stagingTestCheckoutOptIn: testCheckout, transport: send)
     }
 
     @MainActor static var account: PhoneAccountModel? {
@@ -43,8 +56,21 @@ enum StorefrontFixture {
             result = (204, "")
         case ("/rest/v1/rpc/storefront_catalog_v1", nil) where authenticated:
             result = (200, await catalogResponse())
+        case ("/rest/v1/rpc/check_serviceability_v1", nil) where authenticated && testCheckout:
+            result = (200, #"[{"serviceable":true}]"#)
+        case ("/rest/v1/rpc/reserve_checkout_v1", nil) where authenticated && testCheckout:
+            guard let items = body?["p_items"] as? [[String: Any]], items.count == 1,
+                  items[0]["product_id"] as? String == checkoutProductID,
+                  items[0]["quantity"] as? Int == 1 else { throw URLError(.badServerResponse) }
+            let expiry = ISO8601DateFormatter().string(from: Date.now.addingTimeInterval(600))
+            result = (200, """
+            [{"reservation_id":"\(checkoutReservationID)","expires_at":"\(expiry)","subtotal_paise":2800,"items":\(checkoutItems)}]
+            """)
+        case ("/functions/v1/staging-test-checkout", nil)
+            where authenticated && testCheckout && body?["reservationId"] as? String == checkoutReservationID:
+            result = await placeTestOrder()
         case ("/rest/v1/rpc/customer_orders_v2", nil) where authenticated:
-            result = (200, "[]")
+            result = (200, await ordersResponse())
         default:
             result = (400, #"{"error_code":"invalid_credentials"}"#)
         }
@@ -55,11 +81,35 @@ enum StorefrontFixture {
     }
 
     @MainActor private static func catalogResponse() -> String {
+        if testCheckout {
+            return """
+            [{"id":"\(checkoutProductID)","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"}]
+            """
+        }
         if restockingCatalog, !didReadCatalog {
             didReadCatalog = true
             return "[]"
         }
         return #"[{"id":"tomatoes","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"}]"#
+    }
+
+    @MainActor private static func placeTestOrder() -> (Int, String) {
+        if !didPlaceTestOrder {
+            didPlaceTestOrder = true
+            // The first request placed the order, but its confirmation didn't reach the client.
+            return (503, #"{"code":"payment_pending"}"#)
+        }
+        return (200, """
+        {"reservationId":"\(checkoutReservationID)","orderId":"\(checkoutOrderID)","amountPaise":2800,"currency":"INR","test":true}
+        """)
+    }
+
+    @MainActor private static func ordersResponse() -> String {
+        guard testCheckout, didPlaceTestOrder else { return "[]" }
+        let createdAt = ISO8601DateFormatter().string(from: .now)
+        return """
+        [{"order_id":"\(checkoutOrderID)","reservation_id":"\(checkoutReservationID)","status":"confirmed","created_at":"\(createdAt)","subtotal_paise":2800,"items":\(checkoutItems)}]
+        """
     }
 }
 #endif

@@ -93,4 +93,9 @@ final class BasketReservation {
             currentState = .idle(.reservationExpired)
         }
     }
+
+    func finishTestOrder(for owner: String, reservationID: UUID) {
+        guard ownerID == owner, currentState.reservation?.id == reservationID else { return }
+        currentState = .idle()
+    }
 }

@@ -4,32 +4,25 @@ struct BasketView: View {
     @Environment(\.dismiss) private var dismiss
     let model: StorefrontModel
     let language: Language
+    let openOrders: () -> Void
 
     private var labels: StorefrontCopy { language.copy }
 
     var body: some View {
         NavigationStack {
             List {
-                if let reservation = model.reservation {
-                    ForEach(reservation.items) { item in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(language == .tamil ? item.nameTa : item.nameEn).font(.headline)
-                            Text("× \(item.quantity.formatted())").foregroundStyle(Brand.muted)
-                            Text(language.price(item.unitPricePaise * item.quantity)).font(.headline)
-                        }
-                    }
-                    subtotal(reservation.subtotalPaise)
-                } else {
-                    if model.basket.isEmpty {
-                        Text(labels.emptyBasket).foregroundStyle(Brand.muted)
-                    }
-                    ForEach(model.basket) { line in basketRow(line) }
-                    if !model.basket.isEmpty { subtotal(model.subtotal) }
+                switch model.testCheckoutState {
+                case .confirmed:
+                    testOrderActions
+                case .placing, .retry:
+                    basketContents
+                    testOrderActions
+                case .idle, .rejected:
+                    basketContents
+                    checkoutActions
+                    if model.stagingTestCheckoutEnabled { testOrderActions }
                 }
-                checkoutActions
-                Text(labels.orderingPaused)
-                    .font(.footnote)
-                    .foregroundStyle(Brand.muted)
+                checkoutMessage(model.stagingTestCheckoutEnabled ? language.stagingTestCheckoutCopy.label : labels.orderingPaused)
             }
             .scrollContentBackground(.hidden)
             .background(Brand.cream)
@@ -43,6 +36,63 @@ struct BasketView: View {
             }
         }
         .tint(Brand.navy)
+    }
+
+    @ViewBuilder
+    private var basketContents: some View {
+        if let reservation = model.reservation {
+            ForEach(reservation.items) { item in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(language == .tamil ? item.nameTa : item.nameEn).font(.headline)
+                    Text("× \(item.quantity.formatted())").foregroundStyle(Brand.muted)
+                    Text(language.price(item.unitPricePaise * item.quantity)).font(.headline)
+                }
+            }
+            subtotal(reservation.subtotalPaise)
+        } else {
+            if model.basket.isEmpty { Text(labels.emptyBasket).foregroundStyle(Brand.muted) }
+            ForEach(model.basket) { line in basketRow(line) }
+            if !model.basket.isEmpty { subtotal(model.subtotal) }
+        }
+    }
+
+    @ViewBuilder
+    private var testOrderActions: some View {
+        let copy = language.stagingTestCheckoutCopy
+        switch model.testCheckoutState {
+        case .placing:
+            ProgressView(copy.placing)
+        case .confirmed(let orderID):
+            Text(copy.confirmed).font(.headline)
+                .accessibilityIdentifier("test-order-confirmed")
+            Text("\(copy.order) #\(orderID.uuidString.prefix(8))")
+            viewOrdersButton
+        case .retry:
+            checkoutMessage(copy.retryNotice)
+            testOrderButton(copy.retry, identifier: "retry-test-order")
+            viewOrdersButton
+        case .idle:
+            if model.canPlaceTestOrder { testOrderButton(copy.place, identifier: "place-test-order") }
+        case .rejected(let notice):
+            checkoutMessage(language.stagingTestOrderNotice(notice))
+            if model.canPlaceTestOrder { testOrderButton(copy.place, identifier: "place-test-order") }
+        }
+    }
+
+    private func testOrderButton(_ title: String, identifier: String) -> some View {
+        Button(title) { Task { await model.placeTestOrder() } }
+            .buttonStyle(Brand.Action())
+            .disabled(!model.canPlaceTestOrder)
+            .accessibilityIdentifier(identifier)
+    }
+
+    private var viewOrdersButton: some View {
+        Button(language.stagingTestCheckoutCopy.openOrders) {
+            openOrders()
+            dismiss()
+        }
+        .buttonStyle(Brand.Action(fill: Brand.goldWash))
+        .accessibilityIdentifier("open-placed-order")
     }
 
     private func subtotal(_ amount: Int) -> some View {
@@ -59,7 +109,7 @@ struct BasketView: View {
             holdDetails(reservation)
             Button(copy.release) { Task { await model.releaseBasket() } }
                 .buttonStyle(Brand.Action(fill: Brand.goldWash))
-                .disabled(model.account?.isBusy == true)
+                .disabled(!model.canReleaseBasket)
                 .accessibilityIdentifier("release-basket")
             if releaseFailed { checkoutMessage(copy.releaseFailed) }
         case let .releasing(reservation):
