@@ -28,18 +28,32 @@ const workspaceCopy = {
     catalog: "Catalog", delivery: "Delivery area", orders: "Order queue", sections: "Staff sections",
     checking: "Checking staff access…", accessError: "Catalog access could not be checked.",
     retry: "Retry", staffSignIn: "Sign in with your staging staff account.",
-    email: { email: "Staff email", password: "Password", retry: "Sign-in failed. Check your staff email and password." }
+    partnerTitle: "Delivery partner",
+    partnerOrders: "My deliveries",
+    partnerStagingSignIn: "Sign in with your staging delivery partner account.",
+    partnerPhoneSignIn: "Sign in with your delivery partner mobile number.",
+    partnerEmail: "Delivery partner email",
+    partnerEmpty: "You have no assigned deliveries.",
+    deliveryConfirmed: "Delivery confirmed.",
+    email: { email: "Staff email", password: "Password", retry: "Sign-in failed. Check your email and password." }
   },
   ta: {
     catalog: "பொருட்கள்", delivery: "விநியோகப் பகுதி", orders: "ஆர்டர் பட்டியல்", sections: "ஊழியர் பகுதிகள்",
     checking: "ஊழியர் அணுகல் சரிபார்க்கப்படுகிறது…", accessError: "பொருள் பட்டியல் அணுகலைச் சரிபார்க்க முடியவில்லை.",
     retry: "மீண்டும் முயற்சிக்கவும்", staffSignIn: "ஊழியர் சோதனைக் கணக்கில் உள்நுழையுங்கள்.",
+    partnerTitle: "விநியோகப் பணியாளர்",
+    partnerOrders: "என் விநியோகங்கள்",
+    partnerStagingSignIn: "விநியோகப் பணியாளர் சோதனைக் கணக்கில் உள்நுழையுங்கள்.",
+    partnerPhoneSignIn: "விநியோகப் பணிக்கான கைபேசி எண்ணில் உள்நுழையுங்கள்.",
+    partnerEmail: "விநியோகப் பணியாளரின் மின்னஞ்சல்",
+    partnerEmpty: "உங்களுக்கு ஒதுக்கப்பட்ட விநியோகங்கள் இல்லை.",
+    deliveryConfirmed: "விநியோகம் உறுதி செய்யப்பட்டது.",
     email: { email: "ஊழியர் மின்னஞ்சல்", password: "கடவுச்சொல்", retry: "உள்நுழைய முடியவில்லை. மின்னஞ்சலையும் கடவுச்சொல்லையும் சரிபார்க்கவும்." }
   }
 };
 
 type Queue = { status: "loading" | "error" | "forbidden" } | { status: "ready"; data: HubFulfillment };
-type UpdateStatus = "saving" | "updated" | FulfillmentErrorCode;
+type UpdateStatus = "saving" | "updated" | "delivered" | FulfillmentErrorCode;
 
 function routeUrl(latitude: number | null, longitude: number | null) {
   if (latitude === null || longitude === null || !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
@@ -48,16 +62,18 @@ function routeUrl(latitude: number | null, longitude: number | null) {
   return `https://www.google.com/maps/dir/?${params}`;
 }
 
-function OrderCard({ order, riders, language, blocked, onAction }: {
+function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction }: {
   order: FulfillmentOrder;
   riders: HubFulfillment["riders"];
   language: Language;
   blocked: boolean;
+  deliveryPartner: boolean;
   onAction: (action: FulfillmentAction, details?: Pick<FulfillmentRequest, "riderId" | "deliveryPin">) => void;
 }) {
   const labels = copy[language];
   const staff = labels.fulfillment;
   const route = routeUrl(order.latitude, order.longitude);
+  const assignedPartner = order.riderName ?? riders.find(rider => rider.id === order.riderId)?.name;
   const date = new Intl.DateTimeFormat(language === "ta" ? "ta-IN" : "en-IN", {
     timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short"
   });
@@ -77,9 +93,13 @@ function OrderCard({ order, riders, language, blocked, onAction }: {
 
   return <li className="operation-card">
     <div className="operation-card-heading">
-      <h2>{labels.orderStatus[order.status]} <span className="order-id">{order.id}</span></h2>
-      <time dateTime={order.updatedAt}>{date.format(new Date(order.updatedAt))}</time>
+      <h2>{labels.orderStatus[order.status]} <span className="order-id">#{order.id.slice(0, 8).toUpperCase()}</span></h2>
+      <div className="operation-card-meta">
+        {order.isTestOrder && <span className="operation-test-label">{staff.testOrder}</span>}
+        <time dateTime={order.updatedAt}>{date.format(new Date(order.updatedAt))}</time>
+      </div>
     </div>
+    {!deliveryPartner && assignedPartner && <p className="operation-assignment">{staff.assignedPartner} · <strong>{assignedPartner}</strong></p>}
     <ul className="operation-lines">
       {order.items.map((item) => <li key={item.productId}>
         <span>{language === "ta" ? item.nameTa : item.nameEn} × {item.quantity}</span>
@@ -113,10 +133,11 @@ function OrderCard({ order, riders, language, blocked, onAction }: {
   </li>;
 }
 
-function FulfillmentQueue({ storefront, accessToken, language }: {
+function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
   storefront: ReturnType<typeof createStorefrontClient>;
   accessToken: string;
   language: Language;
+  partnerId?: string;
 }) {
   const [queue, setQueue] = useState<Queue>({ status: "loading" });
   const [update, setUpdate] = useState<UpdateStatus>();
@@ -126,6 +147,7 @@ function FulfillmentQueue({ storefront, accessToken, language }: {
   const mounted = useRef(false);
   const labels = copy[language];
   const staff = labels.fulfillment;
+  const workspace = workspaceCopy[language];
 
   const loadQueue = useCallback(async () => {
     const version = ++reads.current;
@@ -133,8 +155,13 @@ function FulfillmentQueue({ storefront, accessToken, language }: {
     try {
       const data = await storefront.getHubFulfillment(accessToken);
       if (version !== reads.current) return;
-      if (data.roles.length === 0) throw new FulfillmentError("forbidden");
-      setQueue({ status: "ready", data });
+      if (data.roles.length === 0 || (partnerId && !data.roles.includes("rider"))) {
+        throw new FulfillmentError("forbidden");
+      }
+      const orders = partnerId ? data.orders.filter(order => order.riderId === partnerId).map(order => ({
+        ...order, allowedActions: order.allowedActions.filter(action => action === "deliver")
+      })) : data.orders;
+      setQueue({ status: "ready", data: { ...data, orders } });
     } catch (error) {
       if (version !== reads.current) return;
       const forbidden = error instanceof FulfillmentError && error.code === "forbidden";
@@ -144,7 +171,7 @@ function FulfillmentQueue({ storefront, accessToken, language }: {
       }
       setQueue({ status: forbidden ? "forbidden" : "error" });
     }
-  }, [storefront, accessToken]);
+  }, [storefront, accessToken, partnerId]);
 
   useEffect(() => {
     mounted.current = true;
@@ -163,10 +190,10 @@ function FulfillmentQueue({ storefront, accessToken, language }: {
     pending.current = request;
     setUpdate("saving");
     try {
-      await storefront.advanceFulfillment(request, accessToken);
+      const result = await storefront.advanceFulfillment(request, accessToken);
       if (!mounted.current) return;
       pending.current = undefined;
-      setUpdate("updated");
+      setUpdate(result.status === "delivered" ? "delivered" : "updated");
       await loadQueue();
     } catch (error) {
       if (!mounted.current) return;
@@ -188,11 +215,14 @@ function FulfillmentQueue({ storefront, accessToken, language }: {
   const busy = update === "saving";
   const blocked = busy || update === "unknown";
 
-  return <section className="operation-queue" aria-label={staff.title} aria-busy={busy || queue.status === "loading"}>
+  return <section className="operation-queue" aria-label={partnerId ? workspace.partnerOrders : staff.title}
+    aria-busy={busy || queue.status === "loading"}>
     <button className="quiet" onClick={() => void loadQueue()} disabled={busy || queue.status === "loading"}>{staff.refresh}</button>
     {busy && <p role="status">{labels.working}</p>}
     {update === "updated" && <p role="status">{staff.updated}</p>}
-    {update && update !== "saving" && update !== "updated" && <p className="error" role="alert">{staff.errors[update]}</p>}
+    {update === "delivered" && <p role="status">{workspace.deliveryConfirmed}</p>}
+    {update && update !== "saving" && update !== "updated" && update !== "delivered" &&
+      <p className="error" role="alert">{staff.errors[update]}</p>}
     {update === "unknown" && queue.status === "ready" && <button className="primary" onClick={() => {
       if (pending.current) void send(pending.current);
     }}>{staff.retry}</button>}
@@ -201,8 +231,9 @@ function FulfillmentQueue({ storefront, accessToken, language }: {
     {queue.status === "forbidden" && <p className="error" role="alert">{staff.errors.forbidden}</p>}
     {queue.status === "ready" && (queue.data.orders.length ? <ol className="operation-list">
       {queue.data.orders.map((order) => <OrderCard key={order.id} order={order} riders={queue.data.riders}
-        language={language} blocked={blocked} onAction={(action, details) => start(order, action, details)} />)}
-    </ol> : <p role="status">{staff.empty}</p>)}
+        language={language} blocked={blocked} deliveryPartner={Boolean(partnerId)}
+        onAction={(action, details) => start(order, action, details)} />)}
+    </ol> : <p role="status">{partnerId ? workspace.partnerEmpty : staff.empty}</p>)}
   </section>;
 }
 
@@ -251,10 +282,18 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   </>;
 }
 
-export function Operations() {
+export function Operations({ deliveryPartner = false }: { deliveryPartner?: boolean }) {
   const [session, setSession] = useState<Session | null>(null);
   const [language, setLanguage] = useState<Language>("en");
   const labels = copy[language];
+  const workspace = workspaceCopy[language];
+  const email = allowStaffEmail ? {
+    ...workspace.email,
+    email: deliveryPartner ? workspace.partnerEmail : workspace.email.email
+  } : undefined;
+  const signIn = deliveryPartner ?
+    (allowStaffEmail ? workspace.partnerStagingSignIn : workspace.partnerPhoneSignIn) :
+    (allowStaffEmail ? workspace.staffSignIn : labels.fulfillment.signIn);
 
   useEffect(() => { document.documentElement.lang = language; }, [language]);
   useEffect(() => {
@@ -271,17 +310,20 @@ export function Operations() {
           <button className="quiet language" lang={language === "en" ? "ta" : "en"}
             onClick={() => setLanguage(language === "en" ? "ta" : "en")}>{language === "en" ? "தமிழ்" : "English"}</button>
           {authClient && <Account labels={labels} client={authClient} signedIn={Boolean(session)} allowSignup={false}
-            staffEmail={allowStaffEmail ? workspaceCopy[language].email : undefined} />}
+            staffEmail={email} />}
         </div>
       </div>
     </header>
     <main className="shell operations">
       <p className="area">{labels.market}</p>
-      <h1>{labels.fulfillment.title}</h1>
+      <h1>{deliveryPartner ? (session ? workspace.partnerOrders : workspace.partnerTitle) : labels.fulfillment.title}</h1>
       {!client && <p className="error" role="alert">{labels.configError}</p>}
-      {client && !session && <p>{allowStaffEmail ? workspaceCopy[language].staffSignIn : labels.fulfillment.signIn}</p>}
-      {client && authClient && session && <HubWorkspace key={session.user.id} storefront={client} authClient={authClient}
-        session={session} language={language} />}
+      {client && !session && <p>{signIn}</p>}
+      {client && authClient && session && (deliveryPartner ?
+        <FulfillmentQueue key={session.user.id} storefront={client} accessToken={session.access_token}
+          language={language} partnerId={session.user.id} /> :
+        <HubWorkspace key={session.user.id} storefront={client} authClient={authClient} session={session} language={language} />
+      )}
     </main>
   </>;
 }

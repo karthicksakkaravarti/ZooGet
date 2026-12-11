@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(41);
+select plan(44);
 
 select ok(
   (select bool_and(has_function_privilege('authenticated', f.signature, 'EXECUTE')
@@ -40,6 +40,9 @@ create temporary table fulfillment_results (label text primary key, result jsonb
 grant select on fulfillment_cases to authenticated;
 grant insert on fulfillment_results to authenticated;
 
+insert into zooget_private.staging_checkout_testers (user_id)
+values ('10000000-0000-4000-8000-000000000001');
+
 create function pg_temp.fulfillment_test_order(p_user uuid, p_label text)
 returns uuid
 language plpgsql
@@ -51,6 +54,10 @@ begin
   perform set_config('request.jwt.claim.sub', p_user::text, true);
   select r.reservation_id into strict v_reservation_id from public.reserve_checkout_v1(9.5, 78.5,
     '[{"product_id":"20000000-0000-4000-8000-000000000001","quantity":1}]', gen_random_uuid()) as r;
+  if p_label = 'main' then
+    select o.order_id into strict v_order_id from public.place_staging_test_order_v1(p_user, v_reservation_id) as o;
+    return v_order_id;
+  end if;
   perform * from public.prepare_checkout_payment_v1(p_user, v_reservation_id);
   perform * from public.bind_checkout_payment_v1(p_user, v_reservation_id, 'order_' || p_label, 4500, 'INR');
   select p.order_id into strict v_order_id from public.record_checkout_capture_v1(
@@ -102,6 +109,15 @@ select ok(
    from fulfillment_results where label = 'picker_view'),
   'Picker sees active orders at the assigned hub without coordinates or rider roster'
 );
+select ok(
+  (select count(*) = 2 and bool_and(
+    o.data->'is_test_order' = to_jsonb(c.label = 'main'))
+   from fulfillment_results as f
+   cross join lateral jsonb_array_elements(f.result->'orders') as o(data)
+   join fulfillment_cases as c on c.order_id::text = o.data->>'order_id'
+   where f.label = 'picker_view'),
+  'The hub queue marks orders created by the no-charge checkout only'
+);
 select throws_ok(
   $$select * from public.advance_order_fulfillment_v1((select order_id from fulfillment_cases where label = 'other_hub'), 'start_picking', gen_random_uuid())$$,
   'P0001', 'forbidden', 'A picker cannot change an order at another hub'
@@ -146,6 +162,10 @@ select ok(
    from fulfillment_results where label = 'dispatcher_view'),
   'Dispatcher sees order coordinates and the active riders at that hub only'
 );
+select is(
+  (select result->'orders'->0->'rider_name' from fulfillment_results where label = 'dispatcher_view'),
+  'null'::jsonb, 'Unassigned orders have no rider name'
+);
 select throws_ok(
   $$select * from public.advance_order_fulfillment_v1((select order_id from fulfillment_cases where label = 'main'), 'dispatch', gen_random_uuid())$$,
   'P0001', 'invalid_rider', 'Dispatch requires a currently assigned active rider'
@@ -183,6 +203,12 @@ select is(public.hub_fulfillment_v1('ramanathapuram-city-center')->'orders', '[]
 
 set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000005';
 update zooget_private.hub_staff_memberships set active = false where user_id = '10000000-0000-4000-8000-000000000006';
+select is(
+  (select o.data->>'rider_name'
+   from jsonb_array_elements(public.hub_fulfillment_v1('ramanathapuram-city-center')->'orders') as o(data)
+   where o.data->>'order_id' = (select order_id::text from fulfillment_cases where label = 'main')),
+  'Assigned rider', 'The dispatcher sees the assigned name even if the rider is inactive'
+);
 select throws_ok(
   $$select * from public.advance_order_fulfillment_v1((select order_id from fulfillment_cases where label = 'main'), 'dispatch', gen_random_uuid())$$,
   'P0001', 'invalid_rider', 'A rider who becomes inactive blocks dispatch'

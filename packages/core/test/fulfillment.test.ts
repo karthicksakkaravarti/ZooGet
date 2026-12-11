@@ -20,13 +20,22 @@ test("staff dashboard reads the city-center queue and uses only server-provided 
     roles: ["rider"], riders: [], orders: [{
       id, status: "out_for_delivery", createdAt: time, updatedAt: time, subtotalPaise: 16_200,
       items: [{ productId: items[0].product_id, nameEn: "Ponni rice", nameTa: "பொன்னி அரிசி", quantity: 2, unitPricePaise: 8_100 }],
-      riderId: rider, latitude: 9.37, longitude: 78.83, allowedActions: ["deliver"]
+      riderId: rider, isTestOrder: false, riderName: null, latitude: 9.37, longitude: 78.83, allowedActions: ["deliver"]
     }]
   });
   const [url, init] = fetchMock.mock.calls[0].arguments as unknown as [string, RequestInit];
   assert.equal(url, "https://example.invalid/rest/v1/rpc/hub_fulfillment_v1");
   assert.deepEqual(JSON.parse(String(init.body)), { p_hub_slug: cityCenterHubSlug });
   assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${accessToken}`);
+});
+
+test("staff dashboard retains test-order and assigned partner details when returned", async (context) => {
+  context.mock.method(globalThis, "fetch", async () => Response.json({
+    roles: ["dispatcher"], riders: [], orders: [{ ...row, is_test_order: true, rider_name: "City-center pilot" }]
+  }));
+  const [order] = (await store.getHubFulfillment(accessToken)).orders;
+  assert.equal(order.isTestOrder, true);
+  assert.equal(order.riderName, "City-center pilot");
 });
 
 test("fulfillment fails closed for missing sessions and maps server role denials", async (context) => {

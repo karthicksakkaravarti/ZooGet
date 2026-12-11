@@ -111,7 +111,11 @@ dialog::backdrop { background: rgb(11 34 69 / 55%); }
 .operation-card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-inline-start: 4px solid var(--marigold); border-radius: 14px; background: var(--paper); }
 .operation-card-heading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 7px; }
 .operation-card-heading h2 { display: grid; gap: 3px; font-size: 18px; letter-spacing: -.02em; }
+.operation-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .operation-card-heading time { color: var(--muted); font-size: 12px; }
+.operation-test-label { padding: 4px 8px; border-radius: 6px; background: var(--navy-wash); font-size: 12px; font-weight: 700; }
+.operation-assignment { color: var(--muted); font-size: 14px; }
+.operation-assignment strong { color: var(--navy); }
 .operation-lines { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .operation-lines li { display: flex; justify-content: space-between; gap: 7px; font-size: 14px; }
 .operation-lines li span:last-child { white-space: nowrap; }

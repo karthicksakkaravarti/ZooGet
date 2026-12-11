@@ -58,9 +58,9 @@ Set up UPI and automatic capture in Razorpay test mode, and route its signed `pa
 
 ### Hub fulfillment
 
-Staff sign in on `/operations` using an existing Supabase phone account. An authorized database operator assigns active city-center memberships in `zooget_private.hub_staff_memberships`. Assign `picker` for picking and packing, `dispatcher` for rider assignment and handoff, and `rider` for assigned deliveries. The staging migration starts with an empty staff roster.
+Staff sign in on `/operations` and delivery partners sign in on `/delivery`. For the staging pilot, use separate confirmed email accounts and enable staging staff email sign-in on the web deployment. An authorized database operator assigns active city-center memberships in `zooget_private.hub_staff_memberships`. Assign `picker` for picking and packing, `dispatcher` for rider assignment and handoff, and `rider` for assigned deliveries. Give the rider an active membership and a display name so dispatchers can select them.
 
-Run the full rehearsal on a confirmed test order. A picker starts and packs the order, a dispatcher assigns an active rider and marks it out for delivery, and the assigned rider completes the handoff using the six-digit code shown to the customer. Repeated incorrect codes temporarily lock confirmation. Customers refresh Orders on web or mobile to see progress and can reveal their code while the order is out for delivery.
+Apply the staging migrations through `20261210000600_fulfillment_queue_details.sql`. Find the confirmed test order in **Order queue** using the same short reference shown in iPhone **Orders**. Select **Start picking**, **Mark packed**, **Assign delivery partner**, then **Dispatch**. In a separate browser session, the selected partner can open **My deliveries** and use the customer’s six-digit PIN to confirm handoff. Repeated incorrect codes temporarily lock confirmation. On iPhone, refresh the order after each update and select **Show delivery PIN** when the order is out for delivery. After handoff, refresh to see **Delivered**.
 
 ### Catalog and delivery area
 
