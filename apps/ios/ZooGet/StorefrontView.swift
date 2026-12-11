@@ -45,8 +45,20 @@ struct StorefrontView: View {
         .background(Brand.cream.ignoresSafeArea())
         .foregroundStyle(Brand.navy)
         .task { await model.loadCatalog() }
+        .task(id: model.reservation?.id) {
+            guard let reservation = model.reservation else { return }
+            do {
+                try await Task.sleep(for: .seconds(max(0, reservation.expiresAt.timeIntervalSinceNow)))
+                model.expireReservation()
+            } catch is CancellationError {
+                // The current hold changed or the storefront closed.
+            } catch {}
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { Task { await model.account?.restoreSession() } }
+            if phase == .active {
+                model.expireReservation()
+                Task { await model.account?.restoreSession() }
+            }
         }
         .sheet(isPresented: $basketPresented) {
             BasketView(model: model, language: language)
@@ -124,7 +136,7 @@ struct StorefrontView: View {
             if model.canCheckLocation {
                 Button(labels.checkLocation) { Task { await model.checkLocation() } }
                     .buttonStyle(Brand.Action())
-                    .disabled(model.locationStatus == .checking)
+                    .disabled(model.locationStatus == .checking || model.checkoutLocked)
                     .accessibilityIdentifier("delivery-check")
                 if let status = model.locationStatus {
                     Text(language.locationStatus(status))
@@ -247,7 +259,7 @@ struct StorefrontView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(Brand.Action(fill: Brand.goldWash))
-            .disabled(quantity >= 99)
+            .disabled(quantity >= 99 || model.checkoutLocked)
             .accessibilityLabel("\(labels.add) \(name)")
             .accessibilityIdentifier("add-\(product.id)")
         }

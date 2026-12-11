@@ -5,8 +5,20 @@ struct PhoneSession: Codable {
     let accessToken: String
     let refreshToken: String
     let expiresAt: Date
+    var email: String? = nil
+    var userID: UUID? = nil
 
     var needsRefresh: Bool { expiresAt.timeIntervalSinceNow <= 60 }
+    var ownerID: String { (userID ?? tokenUserID)?.uuidString.lowercased() ?? phone }
+
+    private var tokenUserID: UUID? {
+        guard let payload = accessToken.split(separator: ".").dropFirst().first else { return nil }
+        var base64 = payload.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
+        struct Claims: Decodable { let sub: UUID }
+        guard let data = Data(base64Encoded: base64) else { return nil }
+        return (try? JSONDecoder().decode(Claims.self, from: data))?.sub
+    }
 }
 
 struct PhoneAuthClient {
@@ -18,13 +30,18 @@ struct PhoneAuthClient {
 
     let baseURL: URL
     private let key: String
+    let allowsStagingEmailSignIn: Bool
     private let transport: Transport
 
-    init(baseURL: URL, key: String, transport: @escaping Transport = { request in
-        try await StorefrontClient.session.data(for: request)
-    }) {
+    init(
+        baseURL: URL,
+        key: String,
+        stagingEmailOptIn: Bool = Bundle.main.object(forInfoDictionaryKey: "ZooGetStagingEmailSignIn") as? String == "1",
+        transport: @escaping Transport = { try await StorefrontClient.session.data(for: $0) }
+    ) {
         self.baseURL = baseURL
         self.key = key
+        allowsStagingEmailSignIn = stagingEmailOptIn && baseURL.absoluteString == "https://ylmsejecbgavymaqscjt.supabase.co"
         self.transport = transport
     }
 
@@ -53,13 +70,22 @@ struct PhoneAuthClient {
         return try decodeSession(data, phone: phone)
     }
 
+    func signInWithStagingEmail(_ email: String, password: String) async throws -> PhoneSession {
+        guard allowsStagingEmailSignIn else { throw Failure.unavailable }
+        let data = try await post(
+            "token", query: URLQueryItem(name: "grant_type", value: "password"),
+            body: ["email": email, "password": password]
+        )
+        return try decodeSession(data, phone: "", email: email)
+    }
+
     func refresh(_ session: PhoneSession) async throws -> PhoneSession {
         let data = try await post(
             "token",
             query: URLQueryItem(name: "grant_type", value: "refresh_token"),
             body: ["refresh_token": session.refreshToken]
         )
-        return try decodeSession(data, phone: session.phone)
+        return try decodeSession(data, phone: session.phone, email: session.email, userID: session.userID)
     }
 
     func signOut(_ session: PhoneSession) async throws {
@@ -125,23 +151,30 @@ struct PhoneAuthClient {
         private enum CodingKeys: String, CodingKey { case error_code, code, error }
     }
 
-    private func decodeSession(_ data: Data, phone: String) throws -> PhoneSession {
+    private func decodeSession(_ data: Data, phone: String, email: String? = nil, userID: UUID? = nil) throws -> PhoneSession {
         struct Response: Decodable {
+            struct User: Decodable { let id: UUID }
             let access_token: String
             let refresh_token: String
             let token_type: String?
             let expires_in: TimeInterval
+            let user: User?
         }
         let response = try JSONDecoder().decode(Response.self, from: data)
         guard (response.token_type?.lowercased() ?? "bearer") == "bearer", !response.access_token.isEmpty,
               !response.refresh_token.isEmpty, response.expires_in.isFinite, response.expires_in > 0 else {
             throw Failure.invalidResponse
         }
-        return PhoneSession(
+        let session = PhoneSession(
             phone: phone,
             accessToken: response.access_token,
             refreshToken: response.refresh_token,
-            expiresAt: Date().addingTimeInterval(response.expires_in)
+            expiresAt: Date().addingTimeInterval(response.expires_in),
+            email: email,
+            userID: response.user?.id ?? userID
         )
+        guard !session.ownerID.isEmpty else { throw Failure.invalidResponse }
+        guard userID == nil || session.userID == userID else { throw Failure.invalidSession }
+        return session
     }
 }

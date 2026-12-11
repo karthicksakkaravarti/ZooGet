@@ -103,6 +103,48 @@ final class PhoneAccountTests: XCTestCase {
         XCTAssertEqual(fixture.requestCount, 3)
     }
 
+    func testStagingEmailRequiresTheStagingOriginAndAnOptIn() async {
+        let staging = URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")!
+        let fixture = AuthFixture([])
+        for (url, optIn) in [(staging, false), (fixtureOrigin(), true)] {
+            let client = PhoneAuthClient(
+                baseURL: url, key: "sb_publishable_fixture", stagingEmailOptIn: optIn, transport: fixture.send
+            )
+            do {
+                _ = try await client.signInWithStagingEmail("test@example.invalid", password: "fixture-password")
+                XCTFail("The staging flow should be disabled")
+            } catch {
+                XCTAssertEqual(error as? PhoneAuthClient.Failure, .unavailable)
+            }
+        }
+        XCTAssertEqual(fixture.requestCount, 0)
+    }
+
+    func testStagingEmailUsesSupabasePasswordGrantAndPreservesTheOwnerOnRefresh() async throws {
+        let email = "test@example.invalid"
+        let owner = "e39a7ed0-ddc2-47e1-a85d-e968fa95820f"
+        let signedIn = """
+        {"access_token":"fixture-access","refresh_token":"fixture-refresh","expires_in":3600,"user":{"id":"\(owner)"}}
+        """
+        let fixture = AuthFixture([
+            .init("token", query: "grant_type=password", body: ["email": email, "password": "fixture-password"], response: signedIn),
+            .init("token", query: "grant_type=refresh_token", body: ["refresh_token": "fixture-refresh"], response: Self.sessionResponse),
+            .init("logout", query: "scope=local", bearer: "fixture-access", status: 204)
+        ])
+        let client = PhoneAuthClient(
+            baseURL: URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")!, key: "sb_publishable_fixture",
+            stagingEmailOptIn: true, transport: fixture.send
+        )
+        let session = try await client.signInWithStagingEmail(email, password: "fixture-password")
+        XCTAssertEqual(session.ownerID, owner)
+        XCTAssertEqual(session.email, email)
+        let refreshed = try await client.refresh(session)
+        XCTAssertEqual(refreshed.ownerID, owner)
+        XCTAssertEqual(refreshed.email, email)
+        try await client.signOut(refreshed)
+        XCTAssertEqual(fixture.requestCount, 3)
+    }
+
     private func fixtureOrigin() -> URL {
         URL(string: "https://\(UUID().uuidString.lowercased()).example.invalid")!
     }

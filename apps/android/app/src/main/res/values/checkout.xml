@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hold_only">Stock holds only</string>
+    <string name="hold_reserve">Hold these items</string>
+    <string name="hold_release">Release hold</string>
+    <string name="hold_until">Reserved until %1$s IST</string>
+    <string name="hold_line">%1$s × %2$d</string>
+    <string name="hold_pending">Please wait…</string>
+    <string name="hold_sign_in">Sign in to hold items.</string>
+    <string name="hold_location">Check your location before holding items.</string>
+    <string name="hold_retry">We couldn’t confirm the hold. Retry to check the same request.</string>
+    <string name="hold_release_error">We couldn’t confirm the release. Try again.</string>
+    <string name="hold_closed">Stock holds are currently closed.</string>
+    <string name="hold_outside_zone">This location is outside the delivery area. Check your location again.</string>
+    <string name="hold_invalid_basket">Some basket entries are invalid. Review your quantities and try again.</string>
+    <string name="hold_stock_unavailable">Some items are out of stock. Adjust the basket and try again.</string>
+    <string name="hold_request_conflict">This hold request changed. Check your basket and try again.</string>
+    <string name="hold_expired">The stock hold has expired. You can edit your basket or try another hold.</string>
+    <string name="hold_exists">You already have a stock hold. Wait for it to expire before trying again.</string>
+    <string name="hold_released">Your stock hold was released.</string>
+</resources>

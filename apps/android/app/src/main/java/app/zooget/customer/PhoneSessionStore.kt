@@ -25,6 +25,17 @@ internal interface PhoneSessionStore {
     suspend fun clear()
 }
 
+internal fun decodeStoredPhoneSession(json: JSONObject): PhoneSession {
+    val token = json.getString("access_token")
+    return PhoneSession(
+        identifier = (json.opt("identifier") as? String) ?: json.getString("phone"),
+        accessToken = token,
+        refreshToken = json.getString("refresh_token"),
+        expiresAtMillis = json.getLong("expires_at_ms"),
+        ownerId = canonicalAccountId(json.opt("owner_id") as? String) ?: accountIdFromAccessToken(token),
+    )
+}
+
 internal class KeystorePhoneSessionStore(context: Context, base: URI) : PhoneSessionStore {
     private val origin = "https://${base.host.lowercase(Locale.ROOT)}:${if (base.port == -1) 443 else base.port}"
     private val scope = MessageDigest.getInstance("SHA-256")
@@ -54,13 +65,7 @@ internal class KeystorePhoneSessionStore(context: Context, base: URI) : PhoneSes
             return@withContext null
         }
 
-        val json = JSONObject(decrypted.toString(Charsets.UTF_8))
-        PhoneSession(
-            json.getString("phone"),
-            json.getString("access_token"),
-            json.getString("refresh_token"),
-            json.getLong("expires_at_ms"),
-        )
+        decodeStoredPhoneSession(JSONObject(decrypted.toString(Charsets.UTF_8)))
     }
 
     override suspend fun save(session: PhoneSession) = withContext(Dispatchers.IO) {
@@ -70,7 +75,8 @@ internal class KeystorePhoneSessionStore(context: Context, base: URI) : PhoneSes
         cipher.updateAAD(origin.toByteArray(Charsets.UTF_8))
         check(cipher.iv.size == ivSize)
         val plaintext = JSONObject()
-            .put("phone", session.phone)
+            .put("identifier", session.identifier)
+            .put("owner_id", session.ownerId)
             .put("access_token", session.accessToken)
             .put("refresh_token", session.refreshToken)
             .put("expires_at_ms", session.expiresAtMillis)

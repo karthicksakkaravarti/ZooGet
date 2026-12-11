@@ -80,6 +80,7 @@ sealed interface Storefront {
 
     class Connected(val base: URI, private val publishableKey: String) : Storefront {
         internal fun phoneAuth() = PhoneAuthClient.connect(base, publishableKey)
+        internal fun checkout() = CheckoutClient(::postRpc)
 
         suspend fun catalog(): List<Product> {
             val rows = rpc("storefront_catalog_v1", JSONObject().put("p_hub_slug", PilotHub))
@@ -111,19 +112,28 @@ sealed interface Storefront {
                 ?: error("Invalid delivery coverage")
         }
 
-        private suspend fun rpc(name: String, params: JSONObject): JSONArray = withContext(Dispatchers.IO) {
+        private suspend fun rpc(name: String, params: JSONObject): JSONArray {
+            val reply = postRpc(name, params, null)
+            check(reply.status in 200..299) { "Storefront request failed" }
+            return JSONArray(reply.body)
+        }
+
+        private suspend fun postRpc(name: String, params: JSONObject, accessToken: String?): StorefrontReply = withContext(Dispatchers.IO) {
             val connection = base.resolve("/rest/v1/rpc/$name").toURL().openConnection() as HttpsURLConnection
             try {
                 connection.requestMethod = "POST"
                 connection.instanceFollowRedirects = false
+                connection.useCaches = false
                 connection.connectTimeout = 8_000
                 connection.readTimeout = 8_000
                 connection.setRequestProperty("apikey", publishableKey)
                 connection.setRequestProperty("Content-Type", "application/json")
+                if (accessToken != null) connection.setRequestProperty("Authorization", "Bearer $accessToken")
                 connection.doOutput = true
                 connection.outputStream.use { it.write(params.toString().toByteArray(Charsets.UTF_8)) }
-                check(connection.responseCode in 200..299) { "Storefront request failed" }
-                connection.inputStream.bufferedReader().use { JSONArray(it.readText()) }
+                val status = connection.responseCode
+                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                StorefrontReply(status, stream?.bufferedReader()?.use { it.readText() }.orEmpty())
             } finally {
                 connection.disconnect()
             }

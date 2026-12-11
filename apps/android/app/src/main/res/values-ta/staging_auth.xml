@@ -1,0 +1,9 @@
+<resources>
+    <string name="auth_staging_email_option">சோதனை மின்னஞ்சலைப் பயன்படுத்தவும்</string>
+    <string name="auth_staging_email">சோதனை மின்னஞ்சல்</string>
+    <string name="auth_staging_password">கடவுச்சொல்</string>
+    <string name="auth_staging_submit">சோதனைக் கணக்கில் உள்நுழையவும்</string>
+    <string name="auth_staging_use_phone">மொபைல் எண்ணைப் பயன்படுத்தவும்</string>
+    <string name="auth_staging_invalid_credentials">உங்கள் சோதனை மின்னஞ்சலையும் கடவுச்சொல்லையும் உள்ளிடவும்.</string>
+    <string name="auth_staging_signin_failed">உள்நுழைய முடியவில்லை. சோதனை மின்னஞ்சலையும் கடவுச்சொல்லையும் சரிபார்க்கவும்.</string>
+</resources>

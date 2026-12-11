@@ -68,6 +68,17 @@ struct StorefrontClient {
     let baseURL: URL
     let key: String
     static let session = URLSession(configuration: .ephemeral, delegate: StorefrontRedirectPolicy(), delegateQueue: nil)
+    private let transport: (URLRequest) async throws -> (Data, URLResponse)
+
+    init(
+        baseURL: URL,
+        key: String,
+        transport: @escaping (URLRequest) async throws -> (Data, URLResponse) = { try await session.data(for: $0) }
+    ) {
+        self.baseURL = baseURL
+        self.key = key
+        self.transport = transport
+    }
 
     func catalog() async throws -> [Product] {
         let products: [Product] = try await rpc("storefront_catalog_v1", [
@@ -93,22 +104,55 @@ struct StorefrontClient {
         return row.serviceable
     }
 
+    func reserve(_ attempt: CheckoutAttempt, accessToken: String) async throws -> CheckoutReservation {
+        guard !accessToken.isEmpty else { throw StorefrontError.requestFailed }
+        guard attempt.validLocation else { throw CheckoutNotice.outsideZone }
+        guard let quantities = attempt.quantities else { throw CheckoutNotice.invalidBasket }
+        let rows: [CheckoutReservation] = try await rpc("reserve_checkout_v1", attempt, accessToken: accessToken)
+        guard rows.count == 1, let reservation = rows.first, reservation.matches(quantities) else {
+            throw StorefrontError.invalidResponse
+        }
+        return reservation
+    }
+
+    func release(_ reservationID: UUID, accessToken: String) async throws -> Bool {
+        guard !accessToken.isEmpty else { throw StorefrontError.requestFailed }
+        return try await rpc("release_checkout_v1", ["p_reservation_id": reservationID], accessToken: accessToken)
+    }
+
     private func rpc<Response: Decodable, Parameters: Encodable>(
         _ function: String,
-        _ parameters: Parameters
+        _ parameters: Parameters,
+        accessToken: String? = nil
     ) async throws -> Response {
         let endpoint = baseURL.appending(path: "rest/v1/rpc").appending(path: function)
         var request = URLRequest(url: endpoint, timeoutInterval: 8)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(key, forHTTPHeaderField: "apikey")
+        if let accessToken {
+            request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        }
         request.httpBody = try JSONEncoder().encode(parameters)
 
-        let (data, response) = try await Self.session.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        let (data, response) = try await transport(request)
+        guard let http = response as? HTTPURLResponse else { throw StorefrontError.requestFailed }
+        if !(200..<300).contains(http.statusCode) {
+            if accessToken != nil, let issue = try? JSONDecoder().decode(RPCError.self, from: data) {
+                if issue.code == "P0001", let notice = CheckoutNotice(rawValue: issue.message), notice != .released {
+                    throw notice
+                }
+                // Before migrations reach a hosted environment, PostgREST reports a missing RPC.
+                if http.statusCode == 404, issue.code == "PGRST202" { throw CheckoutNotice.checkoutClosed }
+            }
             throw StorefrontError.requestFailed
         }
         return try JSONDecoder().decode(Response.self, from: data)
+    }
+
+    private struct RPCError: Decodable {
+        let code: String
+        let message: String
     }
 
     private struct Serviceability: Decodable { let serviceable: Bool }

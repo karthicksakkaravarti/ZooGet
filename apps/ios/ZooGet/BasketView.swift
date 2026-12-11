@@ -10,18 +10,23 @@ struct BasketView: View {
     var body: some View {
         NavigationStack {
             List {
-                if model.basket.isEmpty {
-                    Text(labels.emptyBasket)
-                        .foregroundStyle(Brand.muted)
+                if let reservation = model.reservation {
+                    ForEach(reservation.items) { item in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(language == .tamil ? item.nameTa : item.nameEn).font(.headline)
+                            Text("× \(item.quantity.formatted())").foregroundStyle(Brand.muted)
+                            Text(language.price(item.unitPricePaise * item.quantity)).font(.headline)
+                        }
+                    }
+                    subtotal(reservation.subtotalPaise)
+                } else {
+                    if model.basket.isEmpty {
+                        Text(labels.emptyBasket).foregroundStyle(Brand.muted)
+                    }
+                    ForEach(model.basket) { line in basketRow(line) }
+                    if !model.basket.isEmpty { subtotal(model.subtotal) }
                 }
-                ForEach(model.basket) { line in
-                    basketRow(line)
-                }
-                if !model.basket.isEmpty {
-                    LabeledContent(labels.subtotal, value: language.price(model.subtotal))
-                        .font(.body.weight(.semibold))
-                        .accessibilityIdentifier("basket-subtotal")
-                }
+                checkoutActions
                 Text(labels.orderingPaused)
                     .font(.footnote)
                     .foregroundStyle(Brand.muted)
@@ -40,6 +45,65 @@ struct BasketView: View {
         .tint(Brand.navy)
     }
 
+    private func subtotal(_ amount: Int) -> some View {
+        LabeledContent(labels.subtotal, value: language.price(amount))
+            .font(.body.weight(.semibold))
+            .accessibilityIdentifier("basket-subtotal")
+    }
+
+    @ViewBuilder
+    private var checkoutActions: some View {
+        let copy = language.checkoutCopy
+        switch model.checkoutState {
+        case let .held(reservation, releaseFailed):
+            holdDetails(reservation)
+            Button(copy.release) { Task { await model.releaseBasket() } }
+                .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                .disabled(model.account?.isBusy == true)
+                .accessibilityIdentifier("release-basket")
+            if releaseFailed { checkoutMessage(copy.releaseFailed) }
+        case let .releasing(reservation):
+            holdDetails(reservation)
+            ProgressView(copy.pending)
+        case .reserving:
+            ProgressView(copy.pending)
+        case .retry:
+            reserveButton(labels.retry)
+            checkoutMessage(copy.retry)
+        case let .idle(notice):
+            if model.canReserve {
+                reserveButton(copy.reserve)
+            } else if case .connected = model.configuration, !model.basket.isEmpty {
+                checkoutMessage(model.account?.session == nil ? copy.signIn : copy.location)
+            }
+            if let notice { checkoutMessage(language.checkoutNotice(notice)) }
+        }
+        if model.account?.issue == .restoreFailed, model.account?.session != nil {
+            checkoutMessage(copy.session)
+        }
+    }
+
+    private func reserveButton(_ title: String) -> some View {
+        Button(title) { Task { await model.reserveBasket() } }
+            .buttonStyle(Brand.Action())
+            .disabled(model.account?.isBusy == true)
+            .accessibilityIdentifier("reserve-basket")
+    }
+
+    private func holdDetails(_ reservation: CheckoutReservation) -> some View {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: language == .tamil ? "ta_IN" : "en_IN")
+        formatter.timeZone = TimeZone(identifier: "Asia/Kolkata")
+        formatter.timeStyle = .short
+        let time = formatter.string(from: reservation.expiresAt)
+        return checkoutMessage("\(language.checkoutCopy.until) \(time) IST")
+            .accessibilityIdentifier("basket-hold-expiry")
+    }
+
+    private func checkoutMessage(_ message: String) -> some View {
+        Text(message).font(.footnote).foregroundStyle(Brand.muted)
+    }
+
     private func basketRow(_ line: BasketLine) -> some View {
         let name = language.productName(line.product)
         return VStack(alignment: .leading, spacing: 6) {
@@ -49,25 +113,29 @@ struct BasketView: View {
                 Text(language.price(line.product.pricePaise * line.quantity))
                     .font(.headline)
                 Spacer()
-                Button {
-                    model.changeQuantity(for: line.product, by: -1)
-                } label: {
-                    Image(systemName: "minus")
+                if !model.checkoutLocked {
+                    Button {
+                        model.changeQuantity(for: line.product, by: -1)
+                    } label: {
+                        Image(systemName: "minus")
+                    }
+                    .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                    .accessibilityLabel("\(labels.remove) \(name)")
+                    .accessibilityIdentifier("remove-\(line.product.id)")
                 }
-                .buttonStyle(Brand.Action(fill: Brand.goldWash))
-                .accessibilityLabel("\(labels.remove) \(name)")
-                .accessibilityIdentifier("remove-\(line.product.id)")
                 Text(line.quantity, format: .number)
                     .monospacedDigit()
                     .accessibilityIdentifier("quantity-\(line.product.id)")
-                Button {
-                    model.changeQuantity(for: line.product, by: 1)
-                } label: {
-                    Image(systemName: "plus")
+                if !model.checkoutLocked {
+                    Button {
+                        model.changeQuantity(for: line.product, by: 1)
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                    .disabled(line.quantity >= 99)
+                    .accessibilityLabel("\(labels.add) \(name)")
                 }
-                .buttonStyle(Brand.Action(fill: Brand.goldWash))
-                .disabled(line.quantity >= 99)
-                .accessibilityLabel("\(labels.add) \(name)")
             }
         }
         .padding(.vertical, 4)

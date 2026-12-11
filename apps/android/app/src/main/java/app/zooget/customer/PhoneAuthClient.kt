@@ -1,12 +1,14 @@
 package app.zooget.customer
 
 import java.net.URI
+import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private val indianPhonePattern = Regex("(?:\\+?91)?([6-9][0-9]{9})")
+private val accountIdPattern = Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", RegexOption.IGNORE_CASE)
 internal val smsCodePattern = Regex("[0-9]{6}")
 
 internal fun normalizeIndianPhone(value: String): String? {
@@ -16,13 +18,33 @@ internal fun normalizeIndianPhone(value: String): String? {
 }
 
 internal class PhoneSession(
-    val phone: String,
+    val identifier: String,
     val accessToken: String,
     val refreshToken: String,
     val expiresAtMillis: Long,
+    val ownerId: String?,
 ) {
     fun needsRefresh(nowMillis: Long): Boolean = expiresAtMillis <= nowMillis + 30_000
 }
+
+internal class CheckoutCredential(val ownerId: String, val accessToken: String)
+
+internal fun canonicalAccountId(value: String?): String? =
+    value?.takeIf(accountIdPattern::matches)?.lowercase()
+
+internal fun accountIdFromAccessToken(token: String): String? {
+    val segments = token.split('.')
+    if (segments.size != 3) return null
+    return runCatching {
+        val payload = Base64.getUrlDecoder().decode(segments[1]).toString(Charsets.UTF_8)
+        canonicalAccountId(JSONObject(payload).opt("sub") as? String)
+    }.getOrNull()
+}
+
+internal fun stagingEmailAllowed(base: URI, enabled: Boolean): Boolean =
+    enabled && base.scheme == "https" && base.host.equals("ylmsejecbgavymaqscjt.supabase.co", ignoreCase = true) &&
+        (base.port == -1 || base.port == 443) && base.userInfo == null && base.query == null && base.fragment == null &&
+        (base.rawPath.isEmpty() || base.rawPath == "/")
 
 internal enum class AuthFailure { Unavailable, RateLimited, CodeExpired, SessionExpired, RequestFailed }
 
@@ -31,6 +53,7 @@ internal class PhoneAuthException(val failure: AuthFailure) : Exception()
 internal class AuthReply(val status: Int, val body: String)
 
 internal class PhoneAuthClient(
+    val stagingEmailSignInEnabled: Boolean = false,
     private val post: suspend (path: String, body: JSONObject?, accessToken: String?) -> AuthReply,
 ) {
     suspend fun sendCode(phone: String) {
@@ -42,9 +65,15 @@ internal class PhoneAuthClient(
         return request("verify", body).toSession(phone)
     }
 
+    suspend fun signInWithEmail(email: String, password: String): PhoneSession {
+        if (!stagingEmailSignInEnabled) throw PhoneAuthException(AuthFailure.Unavailable)
+        val body = JSONObject().put("email", email).put("password", password)
+        return request("token?grant_type=password", body).toSession(email)
+    }
+
     suspend fun refresh(session: PhoneSession): PhoneSession {
         val body = JSONObject().put("refresh_token", session.refreshToken)
-        return request("token?grant_type=refresh_token", body).toSession(session.phone)
+        return request("token?grant_type=refresh_token", body).toSession(session.identifier, session.ownerId)
     }
 
     suspend fun signOut(session: PhoneSession) {
@@ -72,14 +101,19 @@ internal class PhoneAuthClient(
         throw PhoneAuthException(failure)
     }
 
-    private fun String.toSession(phone: String): PhoneSession {
+    private fun String.toSession(identifier: String, expectedOwnerId: String? = null): PhoneSession {
         val json = JSONObject(this)
         val accessToken = json.opt("access_token") as? String ?: error("Missing access token")
         val refreshToken = json.opt("refresh_token") as? String ?: error("Missing refresh token")
+        val userOwner = canonicalAccountId(json.optJSONObject("user")?.opt("id") as? String)
+        val tokenOwner = accountIdFromAccessToken(accessToken)
+        require(userOwner == null || tokenOwner == null || userOwner == tokenOwner)
+        val ownerId = userOwner ?: tokenOwner ?: error("Missing account identifier")
+        require(expectedOwnerId == null || ownerId == expectedOwnerId)
         val lifetime = (json.opt("expires_in") as? Number)?.toLong() ?: error("Missing token expiry")
         val now = System.currentTimeMillis()
         require(accessToken.isNotBlank() && refreshToken.isNotBlank() && lifetime in 1..(Long.MAX_VALUE - now) / 1_000)
-        return PhoneSession(phone, accessToken, refreshToken, now + lifetime * 1_000)
+        return PhoneSession(identifier, accessToken, refreshToken, now + lifetime * 1_000, ownerId)
     }
 
     companion object {
@@ -88,28 +122,31 @@ internal class PhoneAuthClient(
         private val expiredSessionCodes =
             setOf("refresh_token_not_found", "refresh_token_already_used", "session_not_found", "session_expired")
 
-        fun connect(base: URI, publishableKey: String) = PhoneAuthClient { path, body, accessToken ->
-            withContext(Dispatchers.IO) {
-                val connection = base.resolve("/auth/v1/$path").toURL().openConnection() as HttpsURLConnection
-                try {
-                    connection.requestMethod = "POST"
-                    connection.instanceFollowRedirects = false
-                    connection.useCaches = false
-                    connection.connectTimeout = 8_000
-                    connection.readTimeout = 8_000
-                    connection.setRequestProperty("apikey", publishableKey)
-                    connection.setRequestProperty("X-Supabase-API-Version", "2024-01-01")
-                    accessToken?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
-                    body?.let {
-                        connection.setRequestProperty("Content-Type", "application/json")
-                        connection.doOutput = true
-                        connection.outputStream.use { stream -> stream.write(it.toString().toByteArray(Charsets.UTF_8)) }
+        fun connect(base: URI, publishableKey: String): PhoneAuthClient {
+            val stagingEmail = stagingEmailAllowed(base, BuildConfig.ENABLE_STAGING_EMAIL_SIGN_IN)
+            return PhoneAuthClient(stagingEmail) { path, body, accessToken ->
+                withContext(Dispatchers.IO) {
+                    val connection = base.resolve("/auth/v1/$path").toURL().openConnection() as HttpsURLConnection
+                    try {
+                        connection.requestMethod = "POST"
+                        connection.instanceFollowRedirects = false
+                        connection.useCaches = false
+                        connection.connectTimeout = 8_000
+                        connection.readTimeout = 8_000
+                        connection.setRequestProperty("apikey", publishableKey)
+                        connection.setRequestProperty("X-Supabase-API-Version", "2024-01-01")
+                        accessToken?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+                        body?.let {
+                            connection.setRequestProperty("Content-Type", "application/json")
+                            connection.doOutput = true
+                            connection.outputStream.use { stream -> stream.write(it.toString().toByteArray(Charsets.UTF_8)) }
+                        }
+                        val status = connection.responseCode
+                        val response = if (status in 200..299) connection.inputStream else connection.errorStream
+                        AuthReply(status, response?.bufferedReader()?.use { it.readText() }.orEmpty())
+                    } finally {
+                        connection.disconnect()
                     }
-                    val status = connection.responseCode
-                    val response = if (status in 200..299) connection.inputStream else connection.errorStream
-                    AuthReply(status, response?.bufferedReader()?.use { it.readText() }.orEmpty())
-                } finally {
-                    connection.disconnect()
                 }
             }
         }

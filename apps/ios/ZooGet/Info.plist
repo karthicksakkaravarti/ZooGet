@@ -23,7 +23,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Allow ZooGet to check whether your location is in the delivery area.</string>
+	<string>Allow ZooGet to check whether your location is in the delivery area and reserve basket items for it.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
@@ -44,6 +44,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>ZooGetStagingEmailSignIn</key>
+	<string>$(ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN)</string>
 	<key>ZooGetSupabasePublishableKey</key>
 	<string>$(ZOOGET_SUPABASE_PUBLISHABLE_KEY)</string>
 	<key>ZooGetSupabaseURL</key>

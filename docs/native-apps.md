@@ -14,7 +14,8 @@ ZooGet has four client targets. The native builds are being evaluated alongside 
 1. Verify the native storefronts with the sample catalog. Check English and Tamil, search and categories, basket quantities, and persistence after relaunch.
 2. Install the native iOS beta from internal TestFlight and the Android debug APK. Compare the same tasks in all three mobile implementations on real devices.
 3. Configure the native apps with the existing Supabase staging project's URL and publishable key. Verify catalog permissions and delivery coverage for the approved city-center polygon.
-4. Add native sign-in, checkout, and order tracking. Rehearse the delivery handoff with the existing staff dashboard. Use the device tests to choose which implementation to release.
+4. Verify native sign-in and checkout stock reservations on both platforms, including retry, release, and expiry.
+5. Add native sandbox payments and order tracking. Rehearse the delivery handoff with the existing staff dashboard. Use the device tests to choose which implementation to release.
 
 ## Build locally
 
@@ -59,6 +60,16 @@ In the ZooGet staging project, connect a ZooGet SMS provider in **Authentication
 On each signed staging build, request a code, reject an incorrect code, and confirm the correct code. Reopen the app to check session restoration, then sign out and reopen again. Test the expired-code and resend flows. Demo builds keep the sample catalog available for browsing. Checkout and order history have their own release checks.
 
 The native test commands above include auth tests with fixture responses for OTP, refresh, and sign-out. They run without phone credentials or an SMS provider.
+
+## Internal testing with email
+
+For a ZooGet staging build, set `ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN=1` alongside the existing Supabase client settings. Pass it as an Xcode build setting or export it before building Android. Both apps require the flag and the ZooGet staging server before they show **Staging email sign-in**. The form uses a verified staging customer's email and password and creates an ordinary Supabase session. Store the password separately from the app and repository.
+
+## Verify native stock reservations
+
+Checkout uses `reserve_checkout_v1` and `release_checkout_v1` from the checkout reservations migration. A new hold requires a signed-in customer, a nonempty basket, and verified city-center delivery coverage. The app displays the prices and expiry returned by Supabase. On an ambiguous failure, retry with the same request identifier and basket. Release or expiry makes the stock available again.
+
+For a hosted rehearsal, apply `20261210000100_checkout_reservations.sql` to the isolated staging project and prepare approved staging coverage and inventory. Enable checkout there only for the rehearsal. Test that a second account cannot release the first account's hold and cannot reserve its held stock. A hold left behind when the app process is terminated expires on the server after ten minutes.
 
 ## Distribution
 

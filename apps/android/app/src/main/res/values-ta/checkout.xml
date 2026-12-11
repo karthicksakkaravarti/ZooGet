@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hold_only">பொருட்களை ஒதுக்க மட்டும் முடியும்</string>
+    <string name="hold_reserve">பொருட்களைத் தற்காலிகமாக ஒதுக்கு</string>
+    <string name="hold_release">ஒதுக்கீட்டை ரத்து செய்</string>
+    <string name="hold_until">ஒதுக்கீடு முடியும் நேரம் %1$s IST</string>
+    <string name="hold_line">%1$s × %2$d</string>
+    <string name="hold_pending">காத்திருக்கவும்…</string>
+    <string name="hold_sign_in">பொருட்களை ஒதுக்க உள்நுழையுங்கள்.</string>
+    <string name="hold_location">பொருட்களை ஒதுக்கும் முன் உங்கள் இருப்பிடத்தைச் சரிபாருங்கள்.</string>
+    <string name="hold_retry">ஒதுக்கீட்டை உறுதிசெய்ய முடியவில்லை. அதே கோரிக்கையைச் சரிபார்க்க மீண்டும் முயலுங்கள்.</string>
+    <string name="hold_release_error">ஒதுக்கீடு ரத்தானதை உறுதிசெய்ய முடியவில்லை. மீண்டும் முயலுங்கள்.</string>
+    <string name="hold_closed">தற்போது பொருட்களை ஒதுக்க முடியாது.</string>
+    <string name="hold_outside_zone">இந்த இருப்பிடம் விநியோகப் பகுதிக்கு வெளியே உள்ளது. இருப்பிடத்தை மீண்டும் சரிபாருங்கள்.</string>
+    <string name="hold_invalid_basket">கூடையில் உள்ள சில பொருட்கள் செல்லுபடியாகவில்லை. எண்ணிக்கையைச் சரிபார்த்து மீண்டும் முயலுங்கள்.</string>
+    <string name="hold_stock_unavailable">சில பொருட்கள் இருப்பில் இல்லை. கூடையை மாற்றி மீண்டும் முயலுங்கள்.</string>
+    <string name="hold_request_conflict">ஒதுக்கீட்டுக் கோரிக்கை மாறியுள்ளது. கூடையைச் சரிபார்த்து மீண்டும் முயலுங்கள்.</string>
+    <string name="hold_expired">ஒதுக்கீடு காலாவதியானது. கூடையை மாற்றலாம் அல்லது மீண்டும் ஒதுக்க முயலலாம்.</string>
+    <string name="hold_exists">ஏற்கெனவே ஒதுக்கீடு உள்ளது. அது காலாவதியான பின் முயலுங்கள்.</string>
+    <string name="hold_released">உங்கள் ஒதுக்கீடு ரத்து செய்யப்பட்டது.</string>
+</resources>

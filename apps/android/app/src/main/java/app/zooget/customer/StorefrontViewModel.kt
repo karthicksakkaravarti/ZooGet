@@ -31,6 +31,18 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
     internal val account = (storefront as? Storefront.Connected)?.let { backend ->
         PhoneAccount(backend.phoneAuth(), KeystorePhoneSessionStore(application, backend.base), viewModelScope)
     }
+    private val checkout = (storefront as? Storefront.Connected)?.let { backend ->
+        BasketCheckout(
+            client = backend.checkout(),
+            scope = viewModelScope,
+            ownerId = { account?.state?.ownerId },
+            activeCredential = { account?.activeCredential() },
+            onOutsideZone = {
+                verifiedLocation = null
+                locationMessage = R.string.location_outside
+            },
+        )
+    }
     private val prefs = application.getSharedPreferences("zooget", Context.MODE_PRIVATE)
     private val basketKey = when (storefront) {
         Storefront.Preview, Storefront.Unavailable -> "basket.preview"
@@ -49,11 +61,19 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         private set
     var locationMessage by mutableStateOf<Int?>(null)
         private set
+    private var verifiedLocation by mutableStateOf<VerifiedLocation?>(null)
 
     val isPreview: Boolean get() = storefront == Storefront.Preview
     val needsLocationPermission: Boolean get() =
         storefront is Storefront.Connected && !hasLocationPermission(getApplication())
     val catalogReady: Boolean get() = catalogMessage == null
+    internal val checkoutState: CheckoutState get() = checkout?.state ?: CheckoutState.Idle()
+    val basketLocked: Boolean get() = checkout?.locked == true
+    val canReserve: Boolean get() = checkout?.canReserve(currentVerifiedLocation, checkoutBasket) == true
+
+    private val currentVerifiedLocation: VerifiedLocation?
+        get() = verifiedLocation?.takeIf { hasLocationPermission(getApplication()) }
+    private val checkoutBasket: Basket get() = if (catalogReady) basket else Basket()
 
     init {
         loadCatalog()
@@ -65,11 +85,29 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun changeQuantity(productId: String, delta: Int) {
-        if (!catalogReady || catalog.none { it.id == productId }) return
+        if (basketLocked || !catalogReady || catalog.none { it.id == productId }) return
         persistBasket(basket.change(productId, delta))
     }
 
+    fun onForeground() {
+        account?.restore()
+        checkout?.expireIfNeeded()
+        if (!hasLocationPermission(getApplication()) && verifiedLocation != null) {
+            verifiedLocation = null
+            locationMessage = R.string.location_permission
+        }
+    }
+
+    fun reserveCheckout() {
+        checkout?.reserve(currentVerifiedLocation, checkoutBasket)
+    }
+
+    fun releaseCheckout() {
+        checkout?.release()
+    }
+
     fun loadCatalog() {
+        if (basketLocked) return
         when (val config = storefront) {
             Storefront.Preview -> showCatalog(sampleCatalog)
             Storefront.Unavailable -> catalogMessage = R.string.connection_unavailable
@@ -90,7 +128,7 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun checkLocation() {
-        if (locationMessage == R.string.location_checking) return
+        if (basketLocked || locationMessage == R.string.location_checking) return
         val config = storefront as? Storefront.Connected
         if (config == null) {
             locationMessage = if (isPreview) R.string.location_preview else R.string.connection_unavailable
@@ -98,6 +136,7 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         }
 
         val context = getApplication<Application>()
+        verifiedLocation = null
         if (!hasLocationPermission(context)) {
             locationMessage = R.string.location_permission
             return
@@ -108,6 +147,7 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
             try {
                 val location = currentLocation(context) ?: error("Location unavailable")
                 locationMessage = if (config.serviceable(location.latitude, location.longitude)) {
+                    verifiedLocation = VerifiedLocation(location.latitude, location.longitude)
                     R.string.location_inside
                 } else {
                     R.string.location_outside
@@ -124,8 +164,10 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun showCatalog(products: List<Product>) {
         catalog = products
-        val validIds = products.mapTo(mutableSetOf()) { it.id }
-        persistBasket(Basket(basket.quantities.filterKeys { it in validIds }))
+        if (!basketLocked) {
+            val validIds = products.mapTo(mutableSetOf()) { it.id }
+            persistBasket(Basket(basket.quantities.filterKeys { it in validIds }))
+        }
         catalogMessage = null
     }
 

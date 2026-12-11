@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -69,6 +68,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 private val Navy = Color(0xFF0B2245)
 private val Marigold = Color(0xFFF5A000)
@@ -114,7 +116,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        storefront.account?.restore()
+        storefront.onForeground()
     }
 }
 
@@ -141,6 +143,13 @@ private fun ZooGetStorefront(store: StorefrontViewModel) {
     val requestLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         store.checkLocation()
     }
+    val checkLocation: () -> Unit = {
+        if (store.needsLocationPermission) {
+            requestLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        } else {
+            store.checkLocation()
+        }
+    }
 
     Scaffold(
         containerColor = Cream,
@@ -154,7 +163,7 @@ private fun ZooGetStorefront(store: StorefrontViewModel) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            strings.getString(R.string.ordering_closed),
+                            strings.getString(if (store.account == null) R.string.ordering_closed else R.string.hold_only),
                             Modifier.weight(1f),
                             color = Muted,
                             style = MaterialTheme.typography.bodySmall,
@@ -193,7 +202,7 @@ private fun ZooGetStorefront(store: StorefrontViewModel) {
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         store.account?.let { account ->
-                            val signedIn = account.state.phone != null || account.state.needsRestore
+                            val signedIn = account.state.identifier != null || account.state.needsRestore
                             TextButton(onClick = {
                                 account.restore()
                                 accountOpen = true
@@ -223,17 +232,8 @@ private fun ZooGetStorefront(store: StorefrontViewModel) {
                         )
                         Text(strings.getString(R.string.hero_copy))
                         Button(
-                            onClick = {
-                                if (store.needsLocationPermission) {
-                                    requestLocation.launch(arrayOf(
-                                        Manifest.permission.ACCESS_FINE_LOCATION,
-                                        Manifest.permission.ACCESS_COARSE_LOCATION,
-                                    ))
-                                } else {
-                                    store.checkLocation()
-                                }
-                            },
-                            enabled = store.locationMessage != R.string.location_checking,
+                            onClick = checkLocation,
+                            enabled = !store.basketLocked && store.locationMessage != R.string.location_checking,
                             colors = ButtonDefaults.buttonColors(containerColor = Marigold, contentColor = Navy),
                         ) { Text(strings.getString(R.string.check_location)) }
                         store.locationMessage?.let { message ->
@@ -290,7 +290,7 @@ private fun ZooGetStorefront(store: StorefrontViewModel) {
                     Text(strings.getString(empty), color = Muted)
                 }
                 else -> items(filtered, key = { it.id }) { product ->
-                    ProductCard(product, basket.quantity(product.id), language, strings) {
+                    ProductCard(product, basket.quantity(product.id), language, strings, store.basketLocked) {
                         store.changeQuantity(product.id, 1)
                     }
                 }
@@ -300,7 +300,11 @@ private fun ZooGetStorefront(store: StorefrontViewModel) {
 
     if (basketOpen) {
         ModalBottomSheet(onDismissRequest = { basketOpen = false }, containerColor = Cream) {
-            BasketContents(products, basket, language, strings, { basketOpen = false }, store::changeQuantity)
+            BasketContents(store, products, basket, strings, { basketOpen = false }, checkLocation) {
+                store.account?.restore()
+                basketOpen = false
+                accountOpen = true
+            }
         }
     }
     if (accountOpen) {
@@ -314,6 +318,7 @@ private fun ProductCard(
     quantity: Int,
     language: Language,
     strings: Resources,
+    locked: Boolean,
     add: () -> Unit,
 ) {
     val name = product.name(language)
@@ -329,7 +334,7 @@ private fun ProductCard(
             Text(formatPrice(product.pricePaise.toLong(), language), fontWeight = FontWeight.Bold)
             Button(
                 onClick = add,
-                enabled = quantity < 99,
+                enabled = !locked && quantity < 99,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = addLabel },
                 colors = ButtonDefaults.buttonColors(containerColor = GoldWash, contentColor = Navy),
             ) { Text(strings.getString(R.string.add)) }
@@ -340,58 +345,140 @@ private fun ProductCard(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BasketContents(
+    store: StorefrontViewModel,
     products: List<Product>,
     basket: Basket,
-    language: Language,
     strings: Resources,
     close: () -> Unit,
-    changeQuantity: (String, Int) -> Unit,
+    checkLocation: () -> Unit,
+    openAccount: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                strings.getString(R.string.basket),
-                Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-            TextButton(onClick = close) { Text(strings.getString(R.string.close)) }
+    val language = store.language
+    val held = (store.checkoutState as? CheckoutState.Held)?.reservation
+    val lines = products.filter { basket.quantity(it.id) > 0 }
+    LazyColumn(
+        Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    strings.getString(R.string.basket),
+                    Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                TextButton(onClick = close) { Text(strings.getString(R.string.close)) }
+            }
         }
-        if (basket.count == 0) {
-            Text(strings.getString(R.string.basket_empty), color = Muted)
+        if (held != null) {
+            items(held.items, key = { it.productId }) { line ->
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text(line.name(language), fontWeight = FontWeight.SemiBold)
+                        Text(strings.getString(R.string.hold_line, formatPrice(line.unitPricePaise.toLong(), language), line.quantity), color = Muted)
+                        Text(formatPrice(line.totalPaise, language), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        } else if (lines.isEmpty()) {
+            item { Text(strings.getString(R.string.basket_empty), color = Muted) }
         } else {
-            LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                items(products.filter { basket.quantity(it.id) > 0 }, key = { it.id }) { product ->
-                    val name = product.name(language)
-                    val remove = strings.getString(R.string.remove_item, name)
-                    val add = strings.getString(R.string.add_item, name)
-                    val count = basket.quantity(product.id)
-                    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                            Text(name, fontWeight = FontWeight.SemiBold)
-                            Text(formatPrice(product.pricePaise.toLong(), language), color = Muted)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(
-                                    onClick = { changeQuantity(product.id, -1) },
-                                    modifier = Modifier.semantics { contentDescription = remove },
-                                ) { Text("−") }
-                                Text(count.toString())
-                                TextButton(
-                                    onClick = { changeQuantity(product.id, 1) },
-                                    enabled = count < 99,
-                                    modifier = Modifier.semantics { contentDescription = add },
-                                ) { Text("+") }
+            items(lines, key = { it.id }) { product ->
+                val name = product.name(language)
+                val remove = strings.getString(R.string.remove_item, name)
+                val add = strings.getString(R.string.add_item, name)
+                val count = basket.quantity(product.id)
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text(name, fontWeight = FontWeight.SemiBold)
+                        Text(formatPrice(product.pricePaise.toLong(), language), color = Muted)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(
+                                onClick = { store.changeQuantity(product.id, -1) },
+                                enabled = !store.basketLocked,
+                                modifier = Modifier.semantics { contentDescription = remove },
+                            ) { Text("−") }
+                            Text(count.toString())
+                            TextButton(
+                                onClick = { store.changeQuantity(product.id, 1) },
+                                enabled = !store.basketLocked && count < 99,
+                                modifier = Modifier.semantics { contentDescription = add },
+                            ) { Text("+") }
+                        }
+                    }
+                }
+            }
+        }
+        if (held != null || lines.isNotEmpty()) {
+            item {
+                HorizontalDivider(color = Border)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(strings.getString(R.string.subtotal), fontWeight = FontWeight.Bold)
+                    Text(formatPrice(held?.subtotalPaise ?: basket.subtotal(products), language))
+                }
+            }
+        }
+        item { CheckoutActions(store, strings, lines.isNotEmpty(), checkLocation, openAccount) }
+    }
+}
+
+@Composable
+private fun CheckoutActions(
+    store: StorefrontViewModel,
+    strings: Resources,
+    hasItems: Boolean,
+    checkLocation: () -> Unit,
+    openAccount: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when (val state = store.checkoutState) {
+            is CheckoutState.Held -> {
+                val time = remember(state.reservation.expiresAt, store.language) {
+                    DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+                        .withLocale(store.language.locale)
+                        .withZone(ZoneId.of("Asia/Kolkata"))
+                        .format(state.reservation.expiresAt)
+                }
+                CheckoutNotice(strings, R.string.hold_until, time)
+                if (state.releaseFailed) CheckoutNotice(strings, R.string.hold_release_error)
+                Button(onClick = store::releaseCheckout, enabled = !state.releasing) {
+                    Text(strings.getString(if (state.releasing) R.string.hold_pending else R.string.hold_release))
+                }
+            }
+            CheckoutState.Reserving -> CheckoutNotice(strings, R.string.hold_pending)
+            is CheckoutState.Retry -> {
+                CheckoutNotice(strings, R.string.hold_retry)
+                Button(onClick = store::reserveCheckout, enabled = store.canReserve) {
+                    Text(strings.getString(R.string.try_again))
+                }
+            }
+            is CheckoutState.Idle -> {
+                state.message?.let { CheckoutNotice(strings, it) }
+                when {
+                    store.canReserve -> Button(onClick = store::reserveCheckout) {
+                        Text(strings.getString(R.string.hold_reserve))
+                    }
+                    hasItems && store.account != null && !store.basketLocked -> {
+                        if (store.account.state.ownerId == null) {
+                            CheckoutNotice(strings, R.string.hold_sign_in)
+                            TextButton(onClick = openAccount) { Text(strings.getString(R.string.auth_signin)) }
+                        } else {
+                            CheckoutNotice(strings, store.locationMessage ?: R.string.hold_location)
+                            TextButton(onClick = checkLocation, enabled = store.locationMessage != R.string.location_checking) {
+                                Text(strings.getString(R.string.check_location))
                             }
                         }
                     }
                 }
             }
-            HorizontalDivider(color = Border)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(strings.getString(R.string.subtotal), fontWeight = FontWeight.Bold)
-                Text(formatPrice(basket.subtotal(products), language))
-            }
         }
-        Text(strings.getString(R.string.ordering_closed), Modifier.padding(bottom = 20.dp), color = Muted)
+        Text(strings.getString(if (store.account == null) R.string.ordering_closed else R.string.hold_only), color = Muted)
     }
+}
+
+@Composable
+private fun CheckoutNotice(strings: Resources, message: Int, vararg formatArgs: Any) {
+    Text(strings.getString(message, *formatArgs), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = Muted)
 }

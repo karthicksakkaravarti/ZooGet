@@ -7,6 +7,7 @@ final class PhoneAccountModel {
     enum Issue: Equatable {
         case invalidPhone, invalidCode, rateLimited, unavailable, codeExpired
         case sendFailed, verifyFailed, restoreFailed, storageFailed, remoteSignOutFailed
+        case missingStagingCredentials, stagingSignInFailed
     }
 
     private let client: PhoneAuthClient
@@ -16,6 +17,7 @@ final class PhoneAccountModel {
     private(set) var pendingPhone: String?
     private(set) var issue: Issue?
     private(set) var isBusy = false
+    var allowsStagingEmailSignIn: Bool { client.allowsStagingEmailSignIn }
     var activeSession: PhoneSession? {
         guard let session, session.expiresAt > .now else { return nil }
         return session
@@ -78,16 +80,28 @@ final class PhoneAccountModel {
         defer { isBusy = false }
         do {
             let verified = try await client.verifyCode(code, for: pendingPhone)
-            if save(verified) {
-                session = verified
-                self.pendingPhone = nil
-            } else {
-                // The code was consumed even though the device could not save its session.
-                try? await client.signOut(verified)
-                self.pendingPhone = nil
-            }
+            await acceptSession(verified)
         } catch {
             issue = userIssue(for: error, fallback: .verifyFailed)
+        }
+    }
+
+    func signInWithStagingEmail(_ input: String, password: String) async {
+        guard allowsStagingEmailSignIn, !isBusy, loadSavedSession(), session == nil else { return }
+        let email = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !email.isEmpty, !password.isEmpty else {
+            issue = .missingStagingCredentials
+            return
+        }
+
+        isBusy = true
+        issue = nil
+        defer { isBusy = false }
+        do {
+            let verified = try await client.signInWithStagingEmail(email, password: password)
+            await acceptSession(verified)
+        } catch {
+            issue = userIssue(for: error, fallback: .stagingSignInFailed)
         }
     }
 
@@ -124,12 +138,22 @@ final class PhoneAccountModel {
     private func loadSavedSession() -> Bool {
         if loadedSession { return true }
         do {
-            session = try store.load()
+            let saved = try store.load()
+            if saved?.email == nil || allowsStagingEmailSignIn { session = saved }
             loadedSession = true
             return true
         } catch {
             issue = .storageFailed
             return false
+        }
+    }
+
+    private func acceptSession(_ verified: PhoneSession) async {
+        pendingPhone = nil
+        if save(verified) {
+            session = verified
+        } else {
+            try? await client.signOut(verified)
         }
     }
 

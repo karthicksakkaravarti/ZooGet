@@ -50,6 +50,65 @@ enum Language: String {
     }
 
     var copy: StorefrontCopy { self == .english ? .english : .tamil }
+
+    var checkoutCopy: CheckoutCopy { self == .english ? .english : .tamil }
+
+    func checkoutNotice(_ notice: CheckoutNotice) -> String {
+        switch (self, notice) {
+        case (.english, .checkoutClosed): "Stock holds are currently closed."
+        case (.english, .outsideZone): "This location is outside the delivery area. Check your location again."
+        case (.english, .invalidBasket): "Review your basket quantities and try again."
+        case (.english, .stockUnavailable): "Some items are out of stock. Adjust the basket and try again."
+        case (.english, .requestConflict): "This hold request changed. Check your basket and try again."
+        case (.english, .reservationExpired): "The stock hold has expired. You can edit your basket or try another hold."
+        case (.english, .holdExists): "You already have a stock hold. Release it or wait for it to expire before trying again."
+        case (.english, .released): "Your stock hold was released."
+        case (.tamil, .checkoutClosed): "தற்போது பொருட்களை ஒதுக்க முடியாது."
+        case (.tamil, .outsideZone): "இந்த இருப்பிடம் விநியோகப் பகுதிக்கு வெளியே உள்ளது. இருப்பிடத்தை மீண்டும் சரிபாருங்கள்."
+        case (.tamil, .invalidBasket): "கூடையில் உள்ள பொருட்களின் எண்ணிக்கையைச் சரிபார்த்து மீண்டும் முயலுங்கள்."
+        case (.tamil, .stockUnavailable): "சில பொருட்கள் இருப்பில் இல்லை. கூடையை மாற்றி மீண்டும் முயலுங்கள்."
+        case (.tamil, .requestConflict): "ஒதுக்கீட்டுக் கோரிக்கை மாறியுள்ளது. கூடையைச் சரிபார்த்து மீண்டும் முயலுங்கள்."
+        case (.tamil, .reservationExpired): "ஒதுக்கீடு காலாவதியானது. கூடையை மாற்றலாம் அல்லது மீண்டும் ஒதுக்க முயலலாம்."
+        case (.tamil, .holdExists): "ஏற்கெனவே ஒதுக்கீடு உள்ளது. அதை ரத்து செய்யுங்கள் அல்லது காலாவதியான பின் முயலுங்கள்."
+        case (.tamil, .released): "உங்கள் ஒதுக்கீடு ரத்து செய்யப்பட்டது."
+        }
+    }
+}
+
+struct CheckoutCopy {
+    let reserve: String
+    let release: String
+    let pending: String
+    let until: String
+    let signIn: String
+    let location: String
+    let retry: String
+    let releaseFailed: String
+    let session: String
+
+    static let english = Self(
+        reserve: "Hold basket items",
+        release: "Release hold",
+        pending: "Checking your stock hold…",
+        until: "Reserved until",
+        signIn: "Sign in to hold items.",
+        location: "Check your location before holding items.",
+        retry: "We couldn’t confirm the hold. Retry to check the same request.",
+        releaseFailed: "We couldn’t confirm the release. Try again.",
+        session: "Restore your sign-in in Account to manage the hold."
+    )
+
+    static let tamil = Self(
+        reserve: "கூடைப் பொருட்களை ஒதுக்கு",
+        release: "ஒதுக்கீட்டை ரத்து செய்",
+        pending: "பொருட்களின் ஒதுக்கீட்டைச் சரிபார்க்கிறோம்…",
+        until: "ஒதுக்கீடு முடியும் நேரம்",
+        signIn: "பொருட்களை ஒதுக்க உள்நுழையுங்கள்.",
+        location: "பொருட்களை ஒதுக்கும் முன் உங்கள் இருப்பிடத்தைச் சரிபாருங்கள்.",
+        retry: "ஒதுக்கீட்டை உறுதிசெய்ய முடியவில்லை. அதே கோரிக்கையைச் சரிபார்க்க மீண்டும் முயலுங்கள்.",
+        releaseFailed: "ஒதுக்கீடு ரத்தானதை உறுதிசெய்ய முடியவில்லை. மீண்டும் முயலுங்கள்.",
+        session: "ஒதுக்கீட்டை நிர்வகிக்க கணக்குப் பக்கத்தில் மீண்டும் உள்நுழையுங்கள்."
+    )
 }
 
 struct StorefrontCopy {

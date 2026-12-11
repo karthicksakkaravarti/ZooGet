@@ -26,9 +26,10 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
-        NSLocationWhenInUseUsageDescription: Allow ZooGet to check whether your location is in the delivery area.
+        NSLocationWhenInUseUsageDescription: Allow ZooGet to check whether your location is in the delivery area and reserve basket items for it.
         ZooGetSupabaseURL: $(ZOOGET_SUPABASE_URL)
         ZooGetSupabasePublishableKey: $(ZOOGET_SUPABASE_PUBLISHABLE_KEY)
+        ZooGetStagingEmailSignIn: $(ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN)
         UILaunchScreen:
           UIColorName: LaunchBackground
           UIImageName: StorePin

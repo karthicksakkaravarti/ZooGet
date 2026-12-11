@@ -6,6 +6,9 @@ struct PhoneAccountView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var phone = ""
     @State private var code = ""
+    @State private var usesStagingEmail = false
+    @State private var email = ""
+    @State private var password = ""
 
     private var copy: PhoneAccountCopy { language.phoneAccountCopy }
 
@@ -14,11 +17,23 @@ struct PhoneAccountView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let session = model.session {
-                        signedIn(session.phone)
+                        signedIn(session)
+                    } else if usesStagingEmail {
+                        enterStagingEmail
                     } else if let pendingPhone = model.pendingPhone {
                         verifyCode(for: pendingPhone)
                     } else {
                         enterPhone
+                    }
+                    if model.session == nil, model.allowsStagingEmailSignIn {
+                        Button(usesStagingEmail ? copy.usePhone : copy.stagingSignIn) {
+                            model.editNumber()
+                            password = ""
+                            usesStagingEmail.toggle()
+                        }
+                        .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                        .disabled(model.isBusy)
+                        .accessibilityIdentifier("switch-staging-auth")
                     }
                     if let issue = model.issue {
                         Text(language.phoneAccountIssue(issue))
@@ -47,6 +62,32 @@ struct PhoneAccountView: View {
         .tint(Brand.navy)
         .interactiveDismissDisabled(model.isBusy)
         .onChange(of: model.pendingPhone) { _, _ in code = "" }
+    }
+
+    private var enterStagingEmail: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(copy.stagingInstructions)
+            TextField(copy.email, text: $email)
+                .keyboardType(.emailAddress)
+                .textContentType(.username)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("staging-email")
+            SecureField(copy.password, text: $password)
+                .textContentType(.password)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("staging-password")
+            Button(copy.signIn) {
+                Task {
+                    await model.signInWithStagingEmail(email, password: password)
+                    password = ""
+                }
+            }
+            .buttonStyle(Brand.Action())
+            .accessibilityIdentifier("staging-sign-in")
+        }
+        .disabled(model.isBusy)
     }
 
     private var enterPhone: some View {
@@ -83,10 +124,10 @@ struct PhoneAccountView: View {
         .disabled(model.isBusy)
     }
 
-    private func signedIn(_ number: String) -> some View {
+    private func signedIn(_ session: PhoneSession) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if model.activeSession != nil {
-                Text(copy.signedIn(number))
+                Text(session.email ?? copy.signedIn(session.phone))
                     .accessibilityIdentifier("account-signed-in")
             } else if model.issue == nil, !model.isBusy {
                 Text(copy.refreshNeeded)
@@ -115,6 +156,11 @@ struct PhoneAccountCopy {
     let edit: String
     let signOut: String
     let refreshNeeded: String
+    let stagingSignIn: String
+    let stagingInstructions: String
+    let email: String
+    let password: String
+    let usePhone: String
     let sent: (String) -> String
     let signedIn: (String) -> String
 }
@@ -129,6 +175,8 @@ extension Language {
                 phone: "Indian mobile number", send: "Send code", code: "Six-digit SMS code",
                 verify: "Verify code", resend: "Send a new code", edit: "Use a different number",
                 signOut: "Sign out", refreshNeeded: "Your sign-in needs to be refreshed.",
+                stagingSignIn: "Staging email sign-in", stagingInstructions: "Use your ZooGet staging account.",
+                email: "Email", password: "Password", usePhone: "Use a mobile number",
                 sent: { "Enter the six-digit code sent to \($0)." },
                 signedIn: { "Mobile number: \($0)" }
             )
@@ -140,6 +188,9 @@ extension Language {
                 verify: "குறியீட்டைச் சரிபார்", resend: "புதிய குறியீட்டை அனுப்பு",
                 edit: "வேறு எண்ணைப் பயன்படுத்துங்கள்", signOut: "வெளியேறு",
                 refreshNeeded: "உங்கள் உள்நுழைவைப் புதுப்பிக்க வேண்டும்.",
+                stagingSignIn: "சோதனை மின்னஞ்சல் உள்நுழைவு",
+                stagingInstructions: "உங்கள் ZooGet சோதனைக் கணக்கைப் பயன்படுத்துங்கள்.",
+                email: "மின்னஞ்சல்", password: "கடவுச்சொல்", usePhone: "மொபைல் எண்ணைப் பயன்படுத்துங்கள்",
                 sent: { "\($0) எண்ணுக்கு அனுப்பிய ஆறு இலக்கக் குறியீட்டை உள்ளிடுங்கள்." },
                 signedIn: { "மொபைல் எண்: \($0)" }
             )
@@ -158,6 +209,8 @@ extension Language {
         case (.english, .restoreFailed): "We couldn’t restore your sign-in. Try again or sign in with a new code."
         case (.english, .storageFailed): "We couldn’t update your saved sign-in on this device."
         case (.english, .remoteSignOutFailed): "You signed out on this device. We couldn’t reach the server to end the session."
+        case (.english, .missingStagingCredentials): "Enter your staging email and password."
+        case (.english, .stagingSignInFailed): "Couldn’t sign in. Confirm your staging email and check your password."
         case (.tamil, .invalidPhone): "செல்லுபடியாகும் 10 இலக்க இந்திய மொபைல் எண்ணை உள்ளிடுங்கள்."
         case (.tamil, .invalidCode): "SMS மூலம் வந்த ஆறு இலக்கக் குறியீட்டை உள்ளிடுங்கள்."
         case (.tamil, .rateLimited): "ஒரு நிமிடம் காத்திருந்து மீண்டும் முயலுங்கள்."
@@ -168,6 +221,8 @@ extension Language {
         case (.tamil, .restoreFailed): "உள்நுழைவை மீட்டெடுக்க முடியவில்லை. மீண்டும் முயலுங்கள் அல்லது புதிய குறியீட்டுடன் உள்நுழையுங்கள்."
         case (.tamil, .storageFailed): "இந்தச் சாதனத்தில் சேமித்த உள்நுழைவைப் புதுப்பிக்க முடியவில்லை."
         case (.tamil, .remoteSignOutFailed): "இந்தச் சாதனத்திலிருந்து வெளியேறிவிட்டீர்கள். அமர்வை முடிக்க சேவையகத்தைத் தொடர்புகொள்ள முடியவில்லை."
+        case (.tamil, .missingStagingCredentials): "சோதனை மின்னஞ்சலையும் கடவுச்சொல்லையும் உள்ளிடுங்கள்."
+        case (.tamil, .stagingSignInFailed): "உள்நுழைய முடியவில்லை. சோதனை மின்னஞ்சலையும் கடவுச்சொல்லையும் சரிபார்க்கவும்."
         }
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -39,7 +40,8 @@ internal fun AccountSheet(account: PhoneAccount, strings: Resources, onClose: ()
     val challenge = state.challenge
     var phone by remember { mutableStateOf("") }
     var code by remember(challenge) { mutableStateOf("") }
-    val title = if (state.phone != null || state.needsRestore) R.string.auth_account else R.string.auth_signin
+    var useEmail by remember { mutableStateOf(false) }
+    val title = if (state.identifier != null || state.needsRestore) R.string.auth_account else R.string.auth_signin
 
     ModalBottomSheet(
         onDismissRequest = onClose,
@@ -65,8 +67,8 @@ internal fun AccountSheet(account: PhoneAccount, strings: Resources, onClose: ()
                 }
             }
             when {
-                state.phone != null -> {
-                    Text(strings.getString(R.string.auth_signed_in, state.phone))
+                state.identifier != null -> {
+                    Text(strings.getString(R.string.auth_signed_in, state.identifier))
                     AccountAction(strings, R.string.auth_signout, state.busy, account::signOut)
                 }
                 state.needsRestore -> {
@@ -94,6 +96,10 @@ internal fun AccountSheet(account: PhoneAccount, strings: Resources, onClose: ()
                         Text(strings.getString(R.string.auth_change_phone))
                     }
                 }
+                useEmail && account.stagingEmailSignInEnabled -> StagingEmailForm(account, strings) {
+                    useEmail = false
+                    account.changePhone()
+                }
                 else -> {
                     OutlinedTextField(
                         value = phone,
@@ -106,6 +112,14 @@ internal fun AccountSheet(account: PhoneAccount, strings: Resources, onClose: ()
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     )
                     AccountAction(strings, R.string.auth_send, state.busy) { account.sendCode(phone) }
+                    if (account.stagingEmailSignInEnabled) {
+                        TextButton(onClick = {
+                            account.changePhone()
+                            useEmail = true
+                        }, enabled = !state.busy) {
+                            Text(strings.getString(R.string.auth_staging_email_option))
+                        }
+                    }
                 }
             }
             state.message?.let {
@@ -116,6 +130,40 @@ internal fun AccountSheet(account: PhoneAccount, strings: Resources, onClose: ()
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun StagingEmailForm(account: PhoneAccount, strings: Resources, onUsePhone: () -> Unit) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    val busy = account.state.busy
+
+    OutlinedTextField(
+        value = email,
+        onValueChange = { email = it.take(254) },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(strings.getString(R.string.auth_staging_email)) },
+        enabled = !busy,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+    )
+    OutlinedTextField(
+        value = password,
+        onValueChange = { password = it },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(strings.getString(R.string.auth_staging_password)) },
+        enabled = !busy,
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+    )
+    AccountAction(strings, R.string.auth_staging_submit, busy) {
+        account.signInWithEmail(email, password)
+        password = ""
+    }
+    TextButton(onClick = onUsePhone, enabled = !busy) {
+        Text(strings.getString(R.string.auth_staging_use_phone))
     }
 }
 

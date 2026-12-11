@@ -11,7 +11,8 @@ import kotlinx.coroutines.launch
 internal data class PhoneCodeChallenge(val phone: String, val resendAfterMillis: Long)
 
 internal data class PhoneAccountState(
-    val phone: String? = null,
+    val identifier: String? = null,
+    val ownerId: String? = null,
     val challenge: PhoneCodeChallenge? = null,
     val busy: Boolean = false,
     val needsRestore: Boolean = false,
@@ -26,34 +27,63 @@ internal class PhoneAccount(
 ) {
     var state by mutableStateOf(PhoneAccountState())
         private set
+    val stagingEmailSignInEnabled: Boolean get() = auth.stagingEmailSignInEnabled
     private var session: PhoneSession? = null
     private var loaded = false
     private var lastChallenge: PhoneCodeChallenge? = null
 
     fun restore() {
-        if (loaded && session?.needsRefresh(System.currentTimeMillis()) != true) return
-        perform(R.string.auth_restore_failed, onFailure = {
-            state = state.copy(phone = null, needsRestore = true, message = it)
-        }) {
+        if (loaded && session?.let(::shouldRefresh) != true) return
+        perform(R.string.auth_restore_failed, onFailure = ::showRestoreError) {
             if (!loaded) {
-                session = sessions.load()
+                val saved = sessions.load()
+                if (!stagingEmailSignInEnabled && saved?.identifier?.contains('@') == true) {
+                    sessions.clear()
+                } else {
+                    session = saved
+                }
                 loaded = true
             }
             val saved = session
             if (saved == null) {
                 state = PhoneAccountState(busy = true)
-            } else if (!saved.needsRefresh(System.currentTimeMillis())) {
-                state = PhoneAccountState(phone = saved.phone, busy = true)
+            } else if (shouldRefresh(saved)) {
+                refreshSession(saved)
             } else {
-                try {
-                    keepSession(auth.refresh(saved))
-                } catch (failure: PhoneAuthException) {
-                    if (failure.failure != AuthFailure.SessionExpired) throw failure
-                    sessions.clear()
-                    session = null
-                    state = PhoneAccountState(busy = true, message = R.string.auth_session_expired)
-                }
+                state = signedInState(saved)
             }
+        }
+    }
+
+    suspend fun activeCredential(): CheckoutCredential? {
+        val saved = session ?: return null
+        if (state.busy) return null
+        val usable = if (shouldRefresh(saved)) {
+            state = state.copy(busy = true, message = null)
+            try {
+                refreshSession(saved)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                showRestoreError(R.string.auth_restore_failed)
+                throw failure
+            } finally {
+                state = state.copy(busy = false)
+            }
+        } else saved
+        val ownerId = usable?.ownerId ?: return null
+        return CheckoutCredential(ownerId, usable.accessToken)
+    }
+
+    fun signInWithEmail(rawEmail: String, password: String) {
+        if (!stagingEmailSignInEnabled || state.busy || !loaded || session != null) return
+        val email = rawEmail.trim()
+        if (email.length > 254 || !emailPattern.matches(email) || password.isEmpty()) {
+            state = state.copy(message = R.string.auth_staging_invalid_credentials)
+            return
+        }
+        perform(R.string.auth_staging_signin_failed) {
+            keepSession(auth.signInWithEmail(email, password))
         }
     }
 
@@ -130,8 +160,28 @@ internal class PhoneAccount(
     private suspend fun keepSession(updated: PhoneSession) {
         sessions.save(updated)
         session = updated
-        state = PhoneAccountState(phone = updated.phone, busy = true)
+        state = signedInState(updated)
     }
+
+    private fun shouldRefresh(saved: PhoneSession): Boolean =
+        saved.ownerId == null || saved.needsRefresh(System.currentTimeMillis())
+
+    private suspend fun refreshSession(saved: PhoneSession): PhoneSession? = try {
+        auth.refresh(saved).also { keepSession(it) }
+    } catch (failure: PhoneAuthException) {
+        if (failure.failure != AuthFailure.SessionExpired) throw failure
+        sessions.clear()
+        session = null
+        state = PhoneAccountState(busy = true, message = R.string.auth_session_expired)
+        null
+    }
+
+    private fun showRestoreError(message: Int) {
+        state = state.copy(identifier = null, needsRestore = true, message = message)
+    }
+
+    private fun signedInState(session: PhoneSession) =
+        PhoneAccountState(identifier = session.identifier, ownerId = session.ownerId, busy = true)
 
     private fun perform(
         fallbackMessage: Int,
@@ -160,5 +210,9 @@ internal class PhoneAccount(
                 state = state.copy(busy = false)
             }
         }
+    }
+
+    private companion object {
+        val emailPattern = Regex("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")
     }
 }
