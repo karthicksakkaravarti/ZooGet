@@ -12,12 +12,14 @@ import androidx.annotation.RequiresPermission
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -35,7 +37,7 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         BasketCheckout(
             client = backend.checkout(),
             scope = viewModelScope,
-            ownerId = { account?.state?.ownerId },
+            ownerId = { signedInOwner },
             activeCredential = { account?.activeCredential() },
             onOutsideZone = {
                 verifiedLocation = null
@@ -44,26 +46,34 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
     private val prefs = application.getSharedPreferences("zooget", Context.MODE_PRIVATE)
-    private val basketKey = when (storefront) {
-        Storefront.Preview, Storefront.Unavailable -> "basket.preview"
-        is Storefront.Connected -> "basket.${storefront.base.host}"
-    }
+    private val connectedBasketKey = (storefront as? Storefront.Connected)?.let { "basket.${it.base.host}" }
+    private var connectedOwner by mutableStateOf<String?>(null)
+    private val signedInOwner: String?
+        get() = account?.state?.takeIf { it.signedIn }?.ownerId
+    private val basketKey: String?
+        get() = if (isPreview) "basket.preview" else connectedOwner?.let { "$connectedBasketKey.$it" }
+    private val hasCurrentShop: Boolean
+        get() = isPreview || connectedOwner?.let { it == signedInOwner } == true
+
+    private var catalogJob: Job? = null
+    private var locationJob: Job? = null
 
     var language by mutableStateOf(
         Language.entries.firstOrNull { it.tag == prefs.getString("language", null) } ?: Language.English,
     )
         private set
-    var basket by mutableStateOf(readBasket())
-        private set
-    var catalog by mutableStateOf<List<Product>>(emptyList())
-        private set
-    var catalogMessage by mutableStateOf<Int?>(null)
-        private set
+    private var storedBasket by mutableStateOf(Basket())
+    private var products by mutableStateOf<List<Product>>(emptyList())
+    private var catalogStatus by mutableStateOf<Int?>(R.string.catalog_loading)
+    val basket: Basket get() = if (hasCurrentShop) storedBasket else Basket()
+    val catalog: List<Product> get() = if (hasCurrentShop) products else emptyList()
+    val catalogMessage: Int? get() = if (hasCurrentShop) catalogStatus else R.string.catalog_loading
     var locationMessage by mutableStateOf<Int?>(null)
         private set
     private var verifiedLocation by mutableStateOf<VerifiedLocation?>(null)
 
     val isPreview: Boolean get() = storefront == Storefront.Preview
+    internal val access: StorefrontAccess get() = storefront.accessFor(account?.state)
     val needsLocationPermission: Boolean get() =
         storefront is Storefront.Connected && !hasLocationPermission(getApplication())
     val catalogReady: Boolean get() = catalogMessage == null
@@ -72,11 +82,28 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
     val canReserve: Boolean get() = checkout?.canReserve(currentVerifiedLocation, checkoutBasket) == true
 
     private val currentVerifiedLocation: VerifiedLocation?
-        get() = verifiedLocation?.takeIf { hasLocationPermission(getApplication()) }
+        get() = verifiedLocation?.takeIf { hasCurrentShop && hasLocationPermission(getApplication()) }
     private val checkoutBasket: Basket get() = if (catalogReady) basket else Basket()
 
     init {
-        loadCatalog()
+        if (isPreview) {
+            storedBasket = readBasket()
+            showCatalog(sampleCatalog)
+        } else if (account != null) {
+            viewModelScope.launch {
+                snapshotFlow { signedInOwner }.collect { owner ->
+                    catalogJob?.cancel()
+                    locationJob?.cancel()
+                    products = emptyList()
+                    catalogStatus = R.string.catalog_loading
+                    verifiedLocation = null
+                    locationMessage = null
+                    connectedOwner = owner
+                    storedBasket = readBasket()
+                    if (owner != null) loadCatalog()
+                }
+            }
+        }
     }
 
     fun changeLanguage() {
@@ -107,22 +134,18 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun loadCatalog() {
-        if (basketLocked) return
-        when (val config = storefront) {
-            Storefront.Preview -> showCatalog(sampleCatalog)
-            Storefront.Unavailable -> catalogMessage = R.string.connection_unavailable
-            is Storefront.Connected -> {
-                if (catalogMessage == R.string.catalog_loading) return
-                catalogMessage = R.string.catalog_loading
-                viewModelScope.launch {
-                    try {
-                        showCatalog(config.catalog())
-                    } catch (exception: CancellationException) {
-                        throw exception
-                    } catch (_: Exception) {
-                        catalogMessage = R.string.catalog_error
-                    }
-                }
+        val config = storefront as? Storefront.Connected ?: return
+        val credential = account?.currentCredential() ?: return
+        if (connectedOwner != credential.ownerId || catalogJob?.isActive == true) return
+        catalogStatus = R.string.catalog_loading
+        catalogJob = viewModelScope.launch {
+            try {
+                val result = config.catalog(credential.accessToken)
+                if (credential.ownerId == signedInOwner) showCatalog(result)
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (_: Exception) {
+                if (credential.ownerId == signedInOwner) catalogStatus = R.string.catalog_error
             }
         }
     }
@@ -134,6 +157,8 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
             locationMessage = if (isPreview) R.string.location_preview else R.string.connection_unavailable
             return
         }
+        val credential = account?.currentCredential() ?: return
+        if (connectedOwner != credential.ownerId) return
 
         val context = getApplication<Application>()
         verifiedLocation = null
@@ -143,10 +168,12 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         }
 
         locationMessage = R.string.location_checking
-        viewModelScope.launch {
+        locationJob = viewModelScope.launch {
             try {
                 val location = currentLocation(context) ?: error("Location unavailable")
-                locationMessage = if (config.serviceable(location.latitude, location.longitude)) {
+                val serviceable = config.serviceable(location.latitude, location.longitude, credential.accessToken)
+                if (credential.ownerId != signedInOwner) return@launch
+                locationMessage = if (serviceable) {
                     verifiedLocation = VerifiedLocation(location.latitude, location.longitude)
                     R.string.location_inside
                 } else {
@@ -155,37 +182,41 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
             } catch (exception: CancellationException) {
                 throw exception
             } catch (_: SecurityException) {
-                locationMessage = R.string.location_permission
+                if (credential.ownerId == signedInOwner) locationMessage = R.string.location_permission
             } catch (_: Exception) {
-                locationMessage = R.string.location_error
+                if (credential.ownerId == signedInOwner) locationMessage = R.string.location_error
             }
         }
     }
 
     private fun showCatalog(products: List<Product>) {
-        catalog = products
+        this.products = products
         if (!basketLocked) {
             val validIds = products.mapTo(mutableSetOf()) { it.id }
             persistBasket(Basket(basket.quantities.filterKeys { it in validIds }))
         }
-        catalogMessage = null
+        catalogStatus = null
     }
 
     private fun persistBasket(updated: Basket) {
+        val key = basketKey ?: return
         if (updated == basket) return
-        basket = updated
-        prefs.edit().putString(basketKey, JSONObject(updated.quantities).toString()).apply()
+        storedBasket = updated
+        prefs.edit().putString(key, JSONObject(updated.quantities).toString()).apply()
     }
 
-    private fun readBasket(): Basket = runCatching {
-        val stored = JSONObject(prefs.getString(basketKey, "{}") ?: "{}")
-        Basket(
-            stored.keys().asSequence().mapNotNull { id ->
-                val quantity = stored.opt(id) as? Int ?: return@mapNotNull null
-                if (quantity in 1..99) id to quantity else null
-            }.toMap(),
-        )
-    }.getOrDefault(Basket())
+    private fun readBasket(): Basket {
+        val key = basketKey ?: return Basket()
+        return runCatching {
+            val stored = JSONObject(prefs.getString(key, "{}") ?: "{}")
+            Basket(
+                stored.keys().asSequence().mapNotNull { id ->
+                    val quantity = stored.opt(id) as? Int ?: return@mapNotNull null
+                    if (quantity in 1..99) id to quantity else null
+                }.toMap(),
+            )
+        }.getOrDefault(Basket())
+    }
 }
 
 private fun hasLocationPermission(context: Context): Boolean =

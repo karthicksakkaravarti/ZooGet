@@ -14,33 +14,45 @@ final class PhoneAccountModel {
     private let store: PhoneSessionStore
     private var loadedSession = false
     private(set) var session: PhoneSession?
+    private(set) var sessionID = UUID()
     private(set) var pendingPhone: String?
     private(set) var issue: Issue?
     private(set) var isBusy = false
+    private(set) var didRestoreSession = false
+    private(set) var isRestoringSession = false
     var allowsStagingEmailSignIn: Bool { client.allowsStagingEmailSignIn }
+    var needsSessionRecovery: Bool {
+        (!loadedSession && issue == .storageFailed) || (session != nil && activeSession == nil)
+    }
     var activeSession: PhoneSession? {
         guard let session, session.expiresAt > .now else { return nil }
         return session
     }
 
-    init(client: PhoneAuthClient) {
+    init(client: PhoneAuthClient, store: PhoneSessionStore? = nil) {
         self.client = client
-        store = PhoneSessionStore(baseURL: client.baseURL)
+        self.store = store ?? PhoneSessionStore(baseURL: client.baseURL)
     }
 
     func restoreSession() async {
-        guard !isBusy, loadSavedSession(), let session, session.needsRefresh else { return }
+        guard !isBusy else { return }
+        defer { didRestoreSession = true }
+        guard loadSavedSession(), let session, session.needsRefresh else { return }
+        isRestoringSession = true
         isBusy = true
         issue = nil
-        defer { isBusy = false }
+        defer {
+            isRestoringSession = false
+            isBusy = false
+        }
 
         do {
             let updated = try await client.refresh(session)
             if save(updated) { self.session = updated }
         } catch PhoneAuthClient.Failure.invalidSession {
+            self.session = nil
             do {
                 try store.clear()
-                self.session = nil
                 issue = .restoreFailed
             } catch {
                 issue = .storageFailed
@@ -135,6 +147,19 @@ final class PhoneAccountModel {
         }
     }
 
+    func discardSavedSession() {
+        guard !isBusy, needsSessionRecovery else { return }
+        do {
+            try store.clear()
+            session = nil
+            pendingPhone = nil
+            issue = nil
+            loadedSession = true
+        } catch {
+            issue = .storageFailed
+        }
+    }
+
     private func loadSavedSession() -> Bool {
         if loadedSession { return true }
         do {
@@ -151,6 +176,7 @@ final class PhoneAccountModel {
     private func acceptSession(_ verified: PhoneSession) async {
         pendingPhone = nil
         if save(verified) {
+            sessionID = UUID()
             session = verified
         } else {
             try? await client.signOut(verified)

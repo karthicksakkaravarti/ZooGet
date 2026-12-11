@@ -16,7 +16,7 @@ enum AppPreferences {
 struct ZooGetApp: App {
     var body: some Scene {
         WindowGroup {
-            StorefrontView()
+            StorefrontEntryView()
                 .defaultAppStorage(AppPreferences.defaults)
                 .preferredColorScheme(.light)
         }

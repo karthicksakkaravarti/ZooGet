@@ -4,52 +4,39 @@ struct PhoneAccountView: View {
     let model: PhoneAccountModel
     let language: Language
     @Environment(\.dismiss) private var dismiss
-    @State private var phone = ""
-    @State private var code = ""
-    @State private var usesStagingEmail = false
-    @State private var email = ""
-    @State private var password = ""
 
     private var copy: PhoneAccountCopy { language.phoneAccountCopy }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if let session = model.session {
-                        signedIn(session)
-                    } else if usesStagingEmail {
-                        enterStagingEmail
-                    } else if let pendingPhone = model.pendingPhone {
-                        verifyCode(for: pendingPhone)
-                    } else {
-                        enterPhone
-                    }
-                    if model.session == nil, model.allowsStagingEmailSignIn {
-                        Button(usesStagingEmail ? copy.usePhone : copy.stagingSignIn) {
-                            model.editNumber()
-                            password = ""
-                            usesStagingEmail.toggle()
+                if let session = model.activeSession {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(session.email ?? copy.signedIn(session.phone))
+                            .accessibilityIdentifier("account-signed-in")
+                        if let issue = model.issue {
+                            Text(language.phoneAccountIssue(issue))
+                                .font(.footnote)
+                                .accessibilityIdentifier("account-message")
                         }
-                        .buttonStyle(Brand.Action(fill: Brand.goldWash))
-                        .disabled(model.isBusy)
-                        .accessibilityIdentifier("switch-staging-auth")
+                        if model.issue == .restoreFailed {
+                            Button(language.copy.retry) { Task { await model.restoreSession() } }
+                                .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                        }
+                        Button(copy.signOut) { Task { await model.signOut() } }
+                            .buttonStyle(Brand.Action())
+                            .accessibilityIdentifier("sign-out-account")
+                        if model.isBusy { ProgressView() }
                     }
-                    if let issue = model.issue {
-                        Text(language.phoneAccountIssue(issue))
-                            .font(.footnote)
-                            .foregroundStyle(Brand.navy)
-                            .accessibilityIdentifier("account-message")
-                    }
-                    if model.isBusy { ProgressView() }
+                    .disabled(model.isBusy)
+                    .padding(20)
+                    .frame(maxWidth: 450, alignment: .leading)
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(20)
-                .frame(maxWidth: 450, alignment: .leading)
-                .frame(maxWidth: .infinity)
             }
             .background(Brand.cream.ignoresSafeArea())
             .foregroundStyle(Brand.navy)
-            .navigationTitle(model.session == nil ? copy.signIn : copy.account)
+            .navigationTitle(copy.account)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -61,106 +48,20 @@ struct PhoneAccountView: View {
         }
         .tint(Brand.navy)
         .interactiveDismissDisabled(model.isBusy)
-        .onChange(of: model.pendingPhone) { _, _ in code = "" }
-    }
-
-    private var enterStagingEmail: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(copy.stagingInstructions)
-            TextField(copy.email, text: $email)
-                .keyboardType(.emailAddress)
-                .textContentType(.username)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("staging-email")
-            SecureField(copy.password, text: $password)
-                .textContentType(.password)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("staging-password")
-            Button(copy.signIn) {
-                Task {
-                    await model.signInWithStagingEmail(email, password: password)
-                    password = ""
-                }
-            }
-            .buttonStyle(Brand.Action())
-            .accessibilityIdentifier("staging-sign-in")
-        }
-        .disabled(model.isBusy)
-    }
-
-    private var enterPhone: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(copy.start)
-            TextField(copy.phone, text: $phone)
-                .keyboardType(.phonePad)
-                .textContentType(.telephoneNumber)
-                .accessibilityIdentifier("account-phone")
-                .textFieldStyle(.roundedBorder)
-            Button(copy.send) { Task { await model.requestCode(for: phone) } }
-                .buttonStyle(Brand.Action())
-                .accessibilityIdentifier("send-account-code")
-        }
-        .disabled(model.isBusy)
-    }
-
-    private func verifyCode(for number: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(copy.sent(number))
-            TextField(copy.code, text: $code)
-                .keyboardType(.numberPad)
-                .textContentType(.oneTimeCode)
-                .accessibilityIdentifier("account-otp")
-                .textFieldStyle(.roundedBorder)
-            Button(copy.verify) { Task { await model.verify(code) } }
-                .buttonStyle(Brand.Action())
-                .accessibilityIdentifier("verify-account-code")
-            Button(copy.resend) { Task { await model.requestCode(for: number) } }
-                .buttonStyle(Brand.Action(fill: Brand.goldWash))
-            Button(copy.edit) { model.editNumber() }
-                .buttonStyle(Brand.Action(fill: Brand.goldWash))
-        }
-        .disabled(model.isBusy)
-    }
-
-    private func signedIn(_ session: PhoneSession) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if model.activeSession != nil {
-                Text(session.email ?? copy.signedIn(session.phone))
-                    .accessibilityIdentifier("account-signed-in")
-            } else if model.issue == nil, !model.isBusy {
-                Text(copy.refreshNeeded)
-            }
-            if model.activeSession == nil || model.issue == .restoreFailed {
-                Button(language.copy.retry) { Task { await model.restoreSession() } }
-                    .buttonStyle(Brand.Action(fill: Brand.goldWash))
-            }
-            Button(copy.signOut) { Task { await model.signOut() } }
-                .buttonStyle(Brand.Action())
-                .accessibilityIdentifier("sign-out-account")
-        }
-        .disabled(model.isBusy)
     }
 }
 
 struct PhoneAccountCopy {
     let signIn: String
     let account: String
-    let start: String
     let phone: String
     let send: String
     let code: String
     let verify: String
     let resend: String
-    let edit: String
     let signOut: String
-    let refreshNeeded: String
-    let stagingSignIn: String
     let stagingInstructions: String
-    let email: String
     let password: String
-    let usePhone: String
     let sent: (String) -> String
     let signedIn: (String) -> String
 }
@@ -171,26 +72,20 @@ extension Language {
         case .english:
             PhoneAccountCopy(
                 signIn: "Sign in", account: "Account",
-                start: "Enter your Indian mobile number to receive a sign-in code.",
                 phone: "Indian mobile number", send: "Send code", code: "Six-digit SMS code",
-                verify: "Verify code", resend: "Send a new code", edit: "Use a different number",
-                signOut: "Sign out", refreshNeeded: "Your sign-in needs to be refreshed.",
-                stagingSignIn: "Staging email sign-in", stagingInstructions: "Use your ZooGet staging account.",
-                email: "Email", password: "Password", usePhone: "Use a mobile number",
+                verify: "Verify code", resend: "Send a new code", signOut: "Sign out",
+                stagingInstructions: "Use your ZooGet staging account.", password: "Password",
                 sent: { "Enter the six-digit code sent to \($0)." },
                 signedIn: { "Mobile number: \($0)" }
             )
         case .tamil:
             PhoneAccountCopy(
                 signIn: "உள்நுழை", account: "கணக்கு",
-                start: "உள்நுழைவுக் குறியீட்டைப் பெற உங்கள் இந்திய மொபைல் எண்ணை உள்ளிடுங்கள்.",
                 phone: "இந்திய மொபைல் எண்", send: "குறியீட்டை அனுப்பு", code: "ஆறு இலக்க SMS குறியீடு",
                 verify: "குறியீட்டைச் சரிபார்", resend: "புதிய குறியீட்டை அனுப்பு",
-                edit: "வேறு எண்ணைப் பயன்படுத்துங்கள்", signOut: "வெளியேறு",
-                refreshNeeded: "உங்கள் உள்நுழைவைப் புதுப்பிக்க வேண்டும்.",
-                stagingSignIn: "சோதனை மின்னஞ்சல் உள்நுழைவு",
+                signOut: "வெளியேறு",
                 stagingInstructions: "உங்கள் ZooGet சோதனைக் கணக்கைப் பயன்படுத்துங்கள்.",
-                email: "மின்னஞ்சல்", password: "கடவுச்சொல்", usePhone: "மொபைல் எண்ணைப் பயன்படுத்துங்கள்",
+                password: "கடவுச்சொல்",
                 sent: { "\($0) எண்ணுக்கு அனுப்பிய ஆறு இலக்கக் குறியீட்டை உள்ளிடுங்கள்." },
                 signedIn: { "மொபைல் எண்: \($0)" }
             )

@@ -42,6 +42,8 @@ enum StorefrontConfiguration {
     static func read(bundle: Bundle = .main) -> Self {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--uitest") { return .preview }
+        if ProcessInfo.processInfo.arguments.contains("--uitest-unavailable") { return .unavailable }
+        if let fixture = StorefrontFixture.client { return .connected(fixture) }
         #endif
 
         let urlString = (bundle.object(forInfoDictionaryKey: "ZooGetSupabaseURL") as? String ?? "")
@@ -80,10 +82,10 @@ struct StorefrontClient {
         self.transport = transport
     }
 
-    func catalog() async throws -> [Product] {
+    func catalog(accessToken: String? = nil) async throws -> [Product] {
         let products: [Product] = try await rpc("storefront_catalog_v1", [
             "p_hub_slug": "ramanathapuram-city-center"
-        ])
+        ], accessToken: accessToken)
         guard products.allSatisfy({ product in
             !product.id.isEmpty && !product.nameEn.isEmpty && !product.nameTa.isEmpty &&
                 !product.packSize.isEmpty && product.pricePaise > 0 &&
@@ -94,12 +96,12 @@ struct StorefrontClient {
         return products
     }
 
-    func isServiceable(at coordinate: CLLocationCoordinate2D) async throws -> Bool {
+    func isServiceable(at coordinate: CLLocationCoordinate2D, accessToken: String? = nil) async throws -> Bool {
         guard CLLocationCoordinate2DIsValid(coordinate) else { return false }
         let rows: [Serviceability] = try await rpc("check_serviceability_v1", [
             "p_latitude": coordinate.latitude,
             "p_longitude": coordinate.longitude
-        ])
+        ], accessToken: accessToken)
         guard rows.count == 1, let row = rows.first else { throw StorefrontError.invalidResponse }
         return row.serviceable
     }
@@ -138,7 +140,8 @@ struct StorefrontClient {
         let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse else { throw StorefrontError.requestFailed }
         if !(200..<300).contains(http.statusCode) {
-            if accessToken != nil, let issue = try? JSONDecoder().decode(RPCError.self, from: data) {
+            if ["reserve_checkout_v1", "release_checkout_v1"].contains(function),
+               let issue = try? JSONDecoder().decode(RPCError.self, from: data) {
                 if issue.code == "P0001", let notice = CheckoutNotice(rawValue: issue.message), notice != .released {
                     throw notice
                 }

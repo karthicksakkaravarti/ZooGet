@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -68,16 +69,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
-private val Navy = Color(0xFF0B2245)
-private val Marigold = Color(0xFFF5A000)
-private val Cream = Color(0xFFFFF8EC)
-private val GoldWash = Color(0xFFFFF0CF)
-private val Border = Color(0xFFE9DEC9)
-private val Muted = Color(0xFF546278)
+internal val Navy = Color(0xFF0B2245)
+internal val Marigold = Color(0xFFF5A000)
+internal val Cream = Color(0xFFFFF8EC)
+internal val GoldWash = Color(0xFFFFF0CF)
+internal val Border = Color(0xFFE9DEC9)
+internal val Muted = Color(0xFF546278)
 
 private val ZooGetColors = lightColorScheme(
     primary = Navy,
@@ -99,6 +105,7 @@ private val ZooGetColors = lightColorScheme(
 
 class MainActivity : ComponentActivity() {
     private lateinit var storefront: StorefrontViewModel
+    private var pendingRefresh: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -117,6 +124,22 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         storefront.onForeground()
+        val account = storefront.account ?: return
+        pendingRefresh = lifecycleScope.launch {
+            snapshotFlow { account.state.expiresAtMillis.takeUnless { account.state.busy } }
+                .collectLatest { expiresAt ->
+                    if (expiresAt != null) {
+                        delay((expiresAt - System.currentTimeMillis()).coerceAtLeast(1L))
+                        account.restore()
+                    }
+                }
+        }
+    }
+
+    override fun onStop() {
+        pendingRefresh?.cancel()
+        pendingRefresh = null
+        super.onStop()
     }
 }
 
@@ -131,6 +154,17 @@ private fun ZooGetStorefront(store: StorefrontViewModel) {
         context.createConfigurationContext(localized).resources
     }
 
+    val access = store.access
+    if (access == StorefrontAccess.Shop) {
+        CatalogScreen(store, language, strings)
+    } else {
+        WelcomeScreen(store.account, access, language, strings, store::changeLanguage)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun CatalogScreen(store: StorefrontViewModel, language: Language, strings: Resources) {
     var query by rememberSaveable { mutableStateOf("") }
     var categoryName by rememberSaveable { mutableStateOf<String?>(null) }
     var basketOpen by rememberSaveable { mutableStateOf(false) }
@@ -201,13 +235,9 @@ private fun ZooGetStorefront(store: StorefrontViewModel) {
                         Image(painterResource(R.drawable.zooget_wordmark), null, Modifier.width(110.dp).height(28.dp))
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        store.account?.let { account ->
-                            val signedIn = account.state.identifier != null || account.state.needsRestore
-                            TextButton(onClick = {
-                                account.restore()
-                                accountOpen = true
-                            }) {
-                                Text(strings.getString(if (signedIn) R.string.auth_account else R.string.auth_signin))
+                        if (store.account != null) {
+                            TextButton(onClick = { accountOpen = true }) {
+                                Text(strings.getString(R.string.auth_account))
                             }
                         }
                         TextButton(onClick = store::changeLanguage) {
@@ -300,11 +330,7 @@ private fun ZooGetStorefront(store: StorefrontViewModel) {
 
     if (basketOpen) {
         ModalBottomSheet(onDismissRequest = { basketOpen = false }, containerColor = Cream) {
-            BasketContents(store, products, basket, strings, { basketOpen = false }, checkLocation) {
-                store.account?.restore()
-                basketOpen = false
-                accountOpen = true
-            }
+            BasketContents(store, products, basket, strings, { basketOpen = false }, checkLocation)
         }
     }
     if (accountOpen) {
@@ -351,7 +377,6 @@ private fun BasketContents(
     strings: Resources,
     close: () -> Unit,
     checkLocation: () -> Unit,
-    openAccount: () -> Unit,
 ) {
     val language = store.language
     val held = (store.checkoutState as? CheckoutState.Held)?.reservation
@@ -420,7 +445,7 @@ private fun BasketContents(
                 }
             }
         }
-        item { CheckoutActions(store, strings, lines.isNotEmpty(), checkLocation, openAccount) }
+        item { CheckoutActions(store, strings, lines.isNotEmpty(), checkLocation) }
     }
 }
 
@@ -430,7 +455,6 @@ private fun CheckoutActions(
     strings: Resources,
     hasItems: Boolean,
     checkLocation: () -> Unit,
-    openAccount: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when (val state = store.checkoutState) {
@@ -460,15 +484,10 @@ private fun CheckoutActions(
                     store.canReserve -> Button(onClick = store::reserveCheckout) {
                         Text(strings.getString(R.string.hold_reserve))
                     }
-                    hasItems && store.account != null && !store.basketLocked -> {
-                        if (store.account.state.ownerId == null) {
-                            CheckoutNotice(strings, R.string.hold_sign_in)
-                            TextButton(onClick = openAccount) { Text(strings.getString(R.string.auth_signin)) }
-                        } else {
-                            CheckoutNotice(strings, store.locationMessage ?: R.string.hold_location)
-                            TextButton(onClick = checkLocation, enabled = store.locationMessage != R.string.location_checking) {
-                                Text(strings.getString(R.string.check_location))
-                            }
+                    hasItems && !store.isPreview && !store.basketLocked -> {
+                        CheckoutNotice(strings, store.locationMessage ?: R.string.hold_location)
+                        TextButton(onClick = checkLocation, enabled = store.locationMessage != R.string.location_checking) {
+                            Text(strings.getString(R.string.check_location))
                         }
                     }
                 }

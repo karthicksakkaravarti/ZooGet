@@ -101,8 +101,11 @@ class PhoneAuthTest {
             }
         }
         val account = PhoneAccount(auth, storage, this)
+        val storefront = Storefront.Connected(URI("https://example.supabase.co"), "test-public-key")
+        assertEquals(StorefrontAccess.Restoring, storefront.accessFor(account.state))
         account.restore()
         yield()
+        assertEquals(StorefrontAccess.SignIn, storefront.accessFor(account.state))
         account.sendCode(phone)
         account.sendCode("+919876543210")
         yield()
@@ -119,16 +122,68 @@ class PhoneAuthTest {
         yield()
         assertEquals(phone, account.state.identifier)
         assertEquals("signed-in-refresh", storage.session?.refreshToken)
+        assertEquals(StorefrontAccess.Shop, storefront.accessFor(account.state))
+        assertEquals("signed-in-access", account.currentCredential()?.accessToken)
 
         val reopened = PhoneAccount(auth, storage, this)
         reopened.restore()
         yield()
         assertEquals(phone, reopened.state.identifier)
+        assertEquals(StorefrontAccess.Shop, storefront.accessFor(reopened.state))
         reopened.signOut()
         yield()
         assertNull(reopened.state.identifier)
         assertNull(reopened.state.ownerId)
         assertNull(storage.session)
+        assertEquals(StorefrontAccess.SignIn, storefront.accessFor(reopened.state))
+        assertNull(reopened.currentCredential())
+    }
+
+    @Test
+    fun expiredCredentialKeepsCatalogClosedUntilRefreshSucceedsAndClosesOnLocalSignOut(): Unit = runBlocking {
+        val storefront = Storefront.Connected(URI("https://example.supabase.co"), "test-public-key")
+        val storage = MemorySessionStore()
+        storage.session = PhoneSession(phone, "expired-access", "old-refresh", 1, ownerId)
+        val refresh = CompletableDeferred<AuthReply>()
+        val remoteLogout = CompletableDeferred<AuthReply>()
+        var refreshCount = 0
+        val auth = PhoneAuthClient { path, body, token ->
+            when (path) {
+                "token?grant_type=refresh_token" -> {
+                    assertEquals("old-refresh", body?.getString("refresh_token"))
+                    refreshCount++
+                    if (refreshCount == 1) AuthReply(503, "") else refresh.await()
+                }
+                "logout?scope=local" -> {
+                    assertEquals("fresh-access", token)
+                    remoteLogout.await()
+                }
+                else -> error("Unexpected auth path")
+            }
+        }
+        val account = PhoneAccount(auth, storage, this)
+
+        account.restore()
+        yield()
+        assertEquals(StorefrontAccess.Retry, storefront.accessFor(account.state))
+        assertNull(account.currentCredential())
+
+        account.restore()
+        yield()
+        assertEquals(StorefrontAccess.Restoring, storefront.accessFor(account.state))
+        assertNull(account.currentCredential())
+        refresh.complete(tokenReply("fresh"))
+        yield()
+        assertEquals(StorefrontAccess.Shop, storefront.accessFor(account.state))
+        assertEquals("fresh-access", account.currentCredential()?.accessToken)
+
+        account.signOut()
+        yield()
+        assertTrue(account.state.busy)
+        assertEquals(StorefrontAccess.SignIn, storefront.accessFor(account.state))
+        assertNull(account.currentCredential())
+        assertNull(storage.session)
+        remoteLogout.complete(AuthReply(204, ""))
     }
 
     @Test

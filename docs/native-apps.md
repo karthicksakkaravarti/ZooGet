@@ -51,19 +51,21 @@ The optional `ZOOGET_EXPECT_CLOSED_STAGING` flag checks the empty catalog and th
 
 For a side-by-side iOS simulator check, use `PRODUCT_BUNDLE_IDENTIFIER=app.zooget.customer.staging` with the same client settings. An empty catalog and an unavailable location are expected while the hub is closed. [The staging SQL verification](https://supabase.com/dashboard/project/ylmsejecbgavymaqscjt/sql/f9d81ae9-4d0f-4fd4-85ab-f98347c59328) exercises stock filtering and inside, boundary, and outside coverage with fixtures that roll back before the query finishes.
 
-## Verify native phone sign-in
+## Verify native sign-in and storefront access
 
-The native account screens accept Indian mobile numbers with an optional `+91` prefix and verify a six-digit SMS code. Configured builds use the Supabase publishable key for public auth requests and the signed-in user's token for session actions. Each app stores its session in the platform's protected storage, restores it after relaunch, and supports signing out from that device.
+Configured iOS and Android builds start on the ZooGet welcome screen. A valid Supabase session opens the storefront. When the app restores a valid session on relaunch, it can open the storefront directly. Signing out returns to welcome. The unconfigured sample build opens its local catalog for demos.
+
+Phone sign-in accepts Indian mobile numbers with an optional `+91` prefix and verifies a six-digit SMS code. Configured builds use the Supabase publishable key for sign-in requests and the signed-in user's token for catalog, coverage, and checkout requests. Each app stores its session in the platform's protected storage and keeps connected baskets scoped to the signed-in account. Connected baskets created by earlier builds used a shared device key, so the first basket under the new account key starts empty.
 
 In the ZooGet staging project, connect a ZooGet SMS provider in **Authentication → Sign In / Providers → Phone**, enable Phone, and keep phone confirmation enabled. Store provider credentials in Supabase. Use a staging-only test number with a short expiry or an authorized tester's number to rehearse SMS delivery. Supabase requires a configured SMS provider for its hosted fixed-code test numbers. [Supabase phone sign-in](https://supabase.com/docs/guides/auth/phone-login) · [Supabase test OTPs](https://supabase.com/docs/guides/auth/testing-auth-flows)
 
-On each signed staging build, request a code, reject an incorrect code, and confirm the correct code. Reopen the app to check session restoration, then sign out and reopen again. Test the expired-code and resend flows. Demo builds keep the sample catalog available for browsing. Checkout and order history have their own release checks.
+On each signed staging build, start without a session and verify that the storefront is gated. Try incorrect credentials, sign in successfully, and reopen the app to check session restoration. Sign out and reopen again to confirm the storefront stays locked. Verify that a second account opens its own basket. Check the welcome form in English and Tamil with the keyboard open and with larger system text. Once SMS is configured, also test incorrect and expired codes and resend.
 
 The native test commands above include auth tests with fixture responses for OTP, refresh, and sign-out. They run without phone credentials or an SMS provider.
 
 ## Internal testing with email
 
-For a ZooGet staging build, set `ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN=1` alongside the existing Supabase client settings. Pass it as an Xcode build setting or export it before building Android. Both apps require the flag and the ZooGet staging server before they show **Staging email sign-in**. The form uses a verified staging customer's email and password and creates an ordinary Supabase session. Store the password separately from the app and repository.
+For a ZooGet staging build, set `ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN=1` alongside the existing Supabase client settings. Pass it as an Xcode build setting or export it before building Android. When both the flag and the ZooGet staging server match, the welcome screen uses email so the team can test while SMS is off. Other connected builds use phone sign-in. The staging form uses a verified customer's email and password and creates an ordinary Supabase session. Store the password separately from the app and repository.
 
 ## Verify native stock reservations
 

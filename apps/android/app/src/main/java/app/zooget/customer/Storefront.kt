@@ -74,6 +74,21 @@ fun formatPrice(paise: Long, language: Language): String =
         maximumFractionDigits = 2
     }.format(paise.toBigDecimal().movePointLeft(2))
 
+internal enum class StorefrontAccess { Shop, SignIn, Restoring, Retry, Unavailable }
+
+internal fun Storefront.accessFor(account: PhoneAccountState?): StorefrontAccess = when (this) {
+    Storefront.Preview -> StorefrontAccess.Shop
+    Storefront.Unavailable -> StorefrontAccess.Unavailable
+    is Storefront.Connected -> when {
+        account == null -> StorefrontAccess.Unavailable
+        account.restoring -> StorefrontAccess.Restoring
+        account.needsRestore -> StorefrontAccess.Retry
+        account.signedIn -> StorefrontAccess.Shop
+        account.expiresAtMillis != null -> StorefrontAccess.Restoring
+        else -> StorefrontAccess.SignIn
+    }
+}
+
 sealed interface Storefront {
     data object Preview : Storefront
     data object Unavailable : Storefront
@@ -82,8 +97,8 @@ sealed interface Storefront {
         internal fun phoneAuth() = PhoneAuthClient.connect(base, publishableKey)
         internal fun checkout() = CheckoutClient(::postRpc)
 
-        suspend fun catalog(): List<Product> {
-            val rows = rpc("storefront_catalog_v1", JSONObject().put("p_hub_slug", PilotHub))
+        internal suspend fun catalog(accessToken: String?): List<Product> {
+            val rows = rpc("storefront_catalog_v1", JSONObject().put("p_hub_slug", PilotHub), accessToken)
             val products = List(rows.length()) { index ->
                 val row = rows.getJSONObject(index)
                 val category = Category.entries.singleOrNull { it.slug == row.opt("category") }
@@ -103,17 +118,17 @@ sealed interface Storefront {
             return products
         }
 
-        suspend fun serviceable(latitude: Double, longitude: Double): Boolean {
+        internal suspend fun serviceable(latitude: Double, longitude: Double, accessToken: String?): Boolean {
             if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return false
             val params = JSONObject().put("p_latitude", latitude).put("p_longitude", longitude)
-            val rows = rpc("check_serviceability_v1", params)
+            val rows = rpc("check_serviceability_v1", params, accessToken)
             require(rows.length() == 1)
             return rows.getJSONObject(0).opt("serviceable") as? Boolean
                 ?: error("Invalid delivery coverage")
         }
 
-        private suspend fun rpc(name: String, params: JSONObject): JSONArray {
-            val reply = postRpc(name, params, null)
+        private suspend fun rpc(name: String, params: JSONObject, accessToken: String?): JSONArray {
+            val reply = postRpc(name, params, accessToken)
             check(reply.status in 200..299) { "Storefront request failed" }
             return JSONArray(reply.body)
         }

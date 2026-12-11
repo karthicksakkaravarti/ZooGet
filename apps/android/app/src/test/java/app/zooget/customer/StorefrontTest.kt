@@ -28,4 +28,13 @@ class StorefrontTest {
         assertEquals(Storefront.Unavailable, Storefront.fromConfig("http://example.supabase.co", "test-public-key"))
         assertTrue(Storefront.fromConfig("https://example.supabase.co", "test-public-key") is Storefront.Connected)
     }
+
+    @Test
+    fun gateAllowsPreviewButFailsClosedForIncompleteConnection() {
+        assertEquals(StorefrontAccess.Shop, Storefront.fromConfig("", "").accessFor(null))
+        assertEquals(
+            StorefrontAccess.Unavailable,
+            Storefront.fromConfig("https://example.supabase.co", "").accessFor(null),
+        )
+    }
 }

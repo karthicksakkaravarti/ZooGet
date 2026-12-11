@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		0F57DE696AF534BF1B606114 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6D17BBF14058034BA675E2BE /* Assets.xcassets */; };
 		2BB2B0400209FEC0092C7C12 /* PhoneAccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61AB529338B5C03250357994 /* PhoneAccountView.swift */; };
+		34F3DD3A7FB1EFC537532543 /* StorefrontEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1B91600E1AE46BF63FAF7B /* StorefrontEntryView.swift */; };
 		39648E25768FE923A1F50368 /* StorefrontCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB259A9DE0EAE93B8305DC16 /* StorefrontCopy.swift */; };
 		5161AD4FC8C5A43EB16C7ACE /* BasketReservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA33FDEED951CB5231CE2F95 /* BasketReservation.swift */; };
 		5CA4D6C13B1DBB149CCD17C4 /* ZooGetApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24DBCA367B7535D4B7FB3449 /* ZooGetApp.swift */; };
@@ -18,11 +19,13 @@
 		97CDB1AB00C8BA2CD521E4A3 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = DA06AC2D8452271149F7867F /* PrivacyInfo.xcprivacy */; };
 		A479403E4B2464FD2468A8CB /* PhoneAccountModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11A065F9BB9F86ECC90C5792 /* PhoneAccountModel.swift */; };
 		ABED9B346A5FB7CC913D423A /* StorefrontModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81F9342D0E6D2F8465318D28 /* StorefrontModel.swift */; };
+		B723BD07D7B751C1B633F43E /* PhoneWelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31AF9601B6D7286471A3F997 /* PhoneWelcomeView.swift */; };
 		CB77C3C791F199FEB3C1BD75 /* PhoneAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65D37F444D76ADE78C52F94D /* PhoneAuth.swift */; };
 		CC84A9F2E198FC7FEF36C28C /* CheckoutReservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09F521CAA960793C81BD5A77 /* CheckoutReservation.swift */; };
 		D2CACA1F20CF9956043D60EE /* PhoneAccountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1AA4B0FEBC61FF79E982BDD /* PhoneAccountTests.swift */; };
 		D5363D28661D83F733229267 /* BasketReservationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCE6F305934F021782239824 /* BasketReservationTests.swift */; };
 		DB68363BA0F986F91DF0C2B0 /* Storefront.swift in Sources */ = {isa = PBXBuildFile; fileRef = 794AA99245D1E97B32F310FF /* Storefront.swift */; };
+		DD0F994730820B73BE6EE8F7 /* StorefrontFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E041589BDCDBF800D25E33C /* StorefrontFixture.swift */; };
 		EC0A36DAB30A5352E93EDF36 /* Brand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 312D7ACF00EA14227C87C6C4 /* Brand.swift */; };
 		F06C74495900127BE41FAAFE /* BasketView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F48786719501DE603FBC1708 /* BasketView.swift */; };
 /* End PBXBuildFile section */
@@ -51,7 +54,9 @@
 		19566AE9F844A26BD60C6D93 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		24DBCA367B7535D4B7FB3449 /* ZooGetApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZooGetApp.swift; sourceTree = "<group>"; };
 		312D7ACF00EA14227C87C6C4 /* Brand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Brand.swift; sourceTree = "<group>"; };
+		31AF9601B6D7286471A3F997 /* PhoneWelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWelcomeView.swift; sourceTree = "<group>"; };
 		47593A2D0001B79CE4EA4F6F /* StorefrontView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontView.swift; sourceTree = "<group>"; };
+		4E041589BDCDBF800D25E33C /* StorefrontFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontFixture.swift; sourceTree = "<group>"; };
 		61AB529338B5C03250357994 /* PhoneAccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAccountView.swift; sourceTree = "<group>"; };
 		65D37F444D76ADE78C52F94D /* PhoneAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAuth.swift; sourceTree = "<group>"; };
 		6D17BBF14058034BA675E2BE /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -60,6 +65,7 @@
 		81F9342D0E6D2F8465318D28 /* StorefrontModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontModel.swift; sourceTree = "<group>"; };
 		9CEB85019429E69A927B1E2B /* ZooGet.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ZooGet.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AB259A9DE0EAE93B8305DC16 /* StorefrontCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontCopy.swift; sourceTree = "<group>"; };
+		BA1B91600E1AE46BF63FAF7B /* StorefrontEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontEntryView.swift; sourceTree = "<group>"; };
 		C84B79B2A1DD34FEECF3EAFE /* ZooGetUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ZooGetUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D6B412E81BF288155884FE48 /* PhoneSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSessionStore.swift; sourceTree = "<group>"; };
 		DA06AC2D8452271149F7867F /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -93,9 +99,12 @@
 				61AB529338B5C03250357994 /* PhoneAccountView.swift */,
 				65D37F444D76ADE78C52F94D /* PhoneAuth.swift */,
 				D6B412E81BF288155884FE48 /* PhoneSessionStore.swift */,
+				31AF9601B6D7286471A3F997 /* PhoneWelcomeView.swift */,
 				DA06AC2D8452271149F7867F /* PrivacyInfo.xcprivacy */,
 				794AA99245D1E97B32F310FF /* Storefront.swift */,
 				AB259A9DE0EAE93B8305DC16 /* StorefrontCopy.swift */,
+				BA1B91600E1AE46BF63FAF7B /* StorefrontEntryView.swift */,
+				4E041589BDCDBF800D25E33C /* StorefrontFixture.swift */,
 				81F9342D0E6D2F8465318D28 /* StorefrontModel.swift */,
 				47593A2D0001B79CE4EA4F6F /* StorefrontView.swift */,
 				24DBCA367B7535D4B7FB3449 /* ZooGetApp.swift */,
@@ -291,8 +300,11 @@
 				2BB2B0400209FEC0092C7C12 /* PhoneAccountView.swift in Sources */,
 				CB77C3C791F199FEB3C1BD75 /* PhoneAuth.swift in Sources */,
 				80F9A7B4A05468EF2D4310EA /* PhoneSessionStore.swift in Sources */,
+				B723BD07D7B751C1B633F43E /* PhoneWelcomeView.swift in Sources */,
 				DB68363BA0F986F91DF0C2B0 /* Storefront.swift in Sources */,
 				39648E25768FE923A1F50368 /* StorefrontCopy.swift in Sources */,
+				34F3DD3A7FB1EFC537532543 /* StorefrontEntryView.swift in Sources */,
+				DD0F994730820B73BE6EE8F7 /* StorefrontFixture.swift in Sources */,
 				ABED9B346A5FB7CC913D423A /* StorefrontModel.swift in Sources */,
 				8EA84346D9576968B79D88EC /* StorefrontView.swift in Sources */,
 				5CA4D6C13B1DBB149CCD17C4 /* ZooGetApp.swift in Sources */,

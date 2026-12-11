@@ -15,9 +15,15 @@ internal data class PhoneAccountState(
     val ownerId: String? = null,
     val challenge: PhoneCodeChallenge? = null,
     val busy: Boolean = false,
+    val restoring: Boolean = true,
     val needsRestore: Boolean = false,
+    val expiresAtMillis: Long? = null,
     val message: Int? = null,
-)
+) {
+    val signedIn: Boolean
+        get() = !restoring && !needsRestore && identifier != null && ownerId != null &&
+            expiresAtMillis?.let { it > System.currentTimeMillis() } == true
+}
 
 @MainThread
 internal class PhoneAccount(
@@ -33,7 +39,8 @@ internal class PhoneAccount(
     private var lastChallenge: PhoneCodeChallenge? = null
 
     fun restore() {
-        if (loaded && session?.let(::shouldRefresh) != true) return
+        if (state.busy || (loaded && !state.needsRestore && session?.let(::shouldRefresh) != true)) return
+        state = state.copy(restoring = !state.signedIn)
         perform(R.string.auth_restore_failed, onFailure = ::showRestoreError) {
             if (!loaded) {
                 val saved = sessions.load()
@@ -55,10 +62,17 @@ internal class PhoneAccount(
         }
     }
 
+    fun currentCredential(): CheckoutCredential? {
+        if (!state.signedIn) return null
+        val saved = session ?: return null
+        val owner = saved.ownerId ?: return null
+        return CheckoutCredential(owner, saved.accessToken)
+    }
+
     suspend fun activeCredential(): CheckoutCredential? {
         val saved = session ?: return null
-        if (state.busy) return null
-        val usable = if (shouldRefresh(saved)) {
+        if (state.busy || state.needsRestore || state.restoring) return null
+        if (shouldRefresh(saved)) {
             state = state.copy(busy = true, message = null)
             try {
                 refreshSession(saved)
@@ -68,15 +82,14 @@ internal class PhoneAccount(
                 showRestoreError(R.string.auth_restore_failed)
                 throw failure
             } finally {
-                state = state.copy(busy = false)
+                state = state.copy(busy = false, restoring = false)
             }
-        } else saved
-        val ownerId = usable?.ownerId ?: return null
-        return CheckoutCredential(ownerId, usable.accessToken)
+        }
+        return currentCredential()
     }
 
     fun signInWithEmail(rawEmail: String, password: String) {
-        if (!stagingEmailSignInEnabled || state.busy || !loaded || session != null) return
+        if (!stagingEmailSignInEnabled || state.busy || state.restoring || state.needsRestore || !loaded || session != null) return
         val email = rawEmail.trim()
         if (email.length > 254 || !emailPattern.matches(email) || password.isEmpty()) {
             state = state.copy(message = R.string.auth_staging_invalid_credentials)
@@ -88,7 +101,7 @@ internal class PhoneAccount(
     }
 
     fun sendCode(rawPhone: String) {
-        if (state.busy || !loaded || session != null) return
+        if (state.busy || state.restoring || state.needsRestore || !loaded || session != null) return
         val normalized = normalizeIndianPhone(rawPhone)
         if (normalized == null) {
             state = state.copy(message = R.string.auth_invalid_phone)
@@ -124,7 +137,7 @@ internal class PhoneAccount(
             sessions.clear()
             session = null
             loaded = true
-            state = PhoneAccountState(busy = true)
+            state = PhoneAccountState(busy = true, restoring = false)
             if (saved != null) {
                 try {
                     val current = if (saved.needsRefresh(System.currentTimeMillis())) auth.refresh(saved) else saved
@@ -158,30 +171,40 @@ internal class PhoneAccount(
     }
 
     private suspend fun keepSession(updated: PhoneSession) {
+        require(updated.ownerId != null && updated.identifier.isNotBlank() &&
+            updated.accessToken.isNotBlank() && updated.expiresAtMillis > System.currentTimeMillis())
         sessions.save(updated)
         session = updated
         state = signedInState(updated)
     }
 
     private fun shouldRefresh(saved: PhoneSession): Boolean =
-        saved.ownerId == null || saved.needsRefresh(System.currentTimeMillis())
+        saved.ownerId == null || saved.identifier.isBlank() || saved.accessToken.isBlank() ||
+            saved.needsRefresh(System.currentTimeMillis())
 
-    private suspend fun refreshSession(saved: PhoneSession): PhoneSession? = try {
-        auth.refresh(saved).also { keepSession(it) }
-    } catch (failure: PhoneAuthException) {
-        if (failure.failure != AuthFailure.SessionExpired) throw failure
-        sessions.clear()
-        session = null
-        state = PhoneAccountState(busy = true, message = R.string.auth_session_expired)
-        null
+    private suspend fun refreshSession(saved: PhoneSession) {
+        try {
+            keepSession(auth.refresh(saved))
+        } catch (failure: PhoneAuthException) {
+            if (failure.failure != AuthFailure.SessionExpired) throw failure
+            sessions.clear()
+            session = null
+            state = PhoneAccountState(busy = true, restoring = state.restoring, message = R.string.auth_session_expired)
+        }
     }
 
     private fun showRestoreError(message: Int) {
-        state = state.copy(identifier = null, needsRestore = true, message = message)
+        state = PhoneAccountState(busy = true, restoring = false, needsRestore = true, message = message)
     }
 
     private fun signedInState(session: PhoneSession) =
-        PhoneAccountState(identifier = session.identifier, ownerId = session.ownerId, busy = true)
+        PhoneAccountState(
+            identifier = session.identifier,
+            ownerId = session.ownerId,
+            busy = true,
+            restoring = state.restoring,
+            expiresAtMillis = session.expiresAtMillis,
+        )
 
     private fun perform(
         fallbackMessage: Int,
@@ -207,7 +230,7 @@ internal class PhoneAccount(
             } catch (_: Exception) {
                 onFailure(fallbackMessage)
             } finally {
-                state = state.copy(busy = false)
+                state = state.copy(busy = false, restoring = false)
             }
         }
     }

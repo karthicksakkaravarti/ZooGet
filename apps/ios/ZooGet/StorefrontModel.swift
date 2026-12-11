@@ -17,9 +17,10 @@ final class StorefrontModel {
     let account: PhoneAccountModel?
     private let checkout: BasketReservation?
     private(set) var catalog: Catalog
-    private(set) var locationStatus: LocationStatus?
-    private var verifiedLocation: CLLocationCoordinate2D?
-    private(set) var quantities: [String: Int]
+    private var catalogSessionID: UUID?
+    private var locationCheck: (sessionID: UUID, status: LocationStatus, coordinate: CLLocationCoordinate2D?)?
+    private var previewLocationChecked = false
+    private var savedBaskets: [String: [String: Int]] = [:]
     private let defaults: UserDefaults
     private let locationRequest = LocationRequest()
     private static let basketKey = "zooget.basket.v1"
@@ -38,36 +39,79 @@ final class StorefrontModel {
             checkout = nil
         case let .connected(client):
             catalog = .loading
+#if DEBUG
+            if let testAccount = StorefrontFixture.account {
+                account = testAccount
+            } else {
+                account = PhoneAccountModel(client: PhoneAuthClient(baseURL: client.baseURL, key: client.key))
+            }
+#else
             account = PhoneAccountModel(client: PhoneAuthClient(baseURL: client.baseURL, key: client.key))
+#endif
             checkout = BasketReservation(client: client)
         }
-        self.quantities = defaults.dictionary(forKey: Self.basketKey)?
+    }
+
+    private var activeSessionID: UUID? {
+        guard let account, account.activeSession != nil else { return nil }
+        return account.sessionID
+    }
+
+    private func isCurrentSession(_ id: UUID) -> Bool {
+        account?.session != nil && account?.sessionID == id
+    }
+
+    private var basketKey: String? {
+        switch configuration {
+        case .preview: Self.basketKey
+        case .unavailable: nil
+        case let .connected(client): account?.activeSession.map { "\(Self.basketKey).\(client.baseURL.absoluteString).\($0.ownerID)" }
+        }
+    }
+
+    var quantities: [String: Int] {
+        guard let basketKey else { return [:] }
+        return savedBaskets[basketKey] ?? defaults.dictionary(forKey: basketKey)?
             .compactMapValues { $0 as? Int }
             .filter { (1...99).contains($0.value) } ?? [:]
     }
 
+    var locationStatus: LocationStatus? {
+        if case .preview = configuration { return previewLocationChecked ? .preview : nil }
+        return currentLocationCheck?.status
+    }
+
+    private var currentLocationCheck: (sessionID: UUID, status: LocationStatus, coordinate: CLLocationCoordinate2D?)? {
+        guard let locationCheck, locationCheck.sessionID == activeSessionID else { return nil }
+        return locationCheck
+    }
+
     var products: [Product] {
+        if case .connected = configuration {
+            guard let activeSessionID, activeSessionID == catalogSessionID else { return [] }
+        }
         if case let .ready(products) = catalog { return products }
         return []
     }
 
     var basket: [BasketLine] {
-        products.compactMap { product in
+        let quantities = quantities
+        return products.compactMap { product in
             guard let quantity = quantities[product.id] else { return nil }
             return BasketLine(product: product, quantity: quantity)
         }
     }
 
-    var checkoutState: BasketReservation.State { checkout?.state(for: account?.session?.ownerID) ?? .idle() }
+    var checkoutState: BasketReservation.State { checkout?.state(for: account?.activeSession?.ownerID) ?? .idle() }
     var reservation: CheckoutReservation? { checkoutState.reservation }
     var checkoutLocked: Bool { checkoutState.locked || checkout?.inFlight == true }
     var itemCount: Int { reservation?.items.reduce(0) { $0 + $1.quantity } ?? basket.reduce(0) { $0 + $1.quantity } }
     var subtotal: Int { basket.reduce(0) { $0 + $1.product.pricePaise * $1.quantity } }
     var canReserve: Bool {
-        guard account?.session != nil, checkout?.inFlight == false else { return false }
+        guard account?.activeSession != nil, checkout?.inFlight == false else { return false }
         switch checkoutState {
         case .retry: return true
-        case .idle: return verifiedLocation != nil && !basket.isEmpty
+        case .idle: return currentLocationCheck?.coordinate != nil && !basket.isEmpty
         default: return false
         }
     }
@@ -77,62 +121,71 @@ final class StorefrontModel {
     }
 
     func loadCatalog() async {
-        guard case let .connected(client) = configuration else { return }
+        guard case let .connected(client) = configuration, let account, let session = account.activeSession else { return }
+        let sessionID = account.sessionID
         catalog = .loading
         do {
-            let products = try await client.catalog()
-            if !Task.isCancelled { catalog = .ready(products) }
+            let products = try await client.catalog(accessToken: session.accessToken)
+            guard !Task.isCancelled, isCurrentSession(sessionID) else { return }
+            catalogSessionID = sessionID
+            catalog = .ready(products)
         } catch {
-            if !Task.isCancelled { catalog = .failed }
+            if !Task.isCancelled, isCurrentSession(sessionID) { catalog = .failed }
         }
     }
 
     func changeQuantity(for product: Product, by delta: Int) {
-        guard !checkoutLocked else { return }
+        guard let basketKey, !checkoutLocked else { return }
+        var quantities = quantities
         let quantity = min(99, max(0, (quantities[product.id] ?? 0) + delta))
         quantities[product.id] = quantity > 0 ? quantity : nil
-        defaults.set(quantities, forKey: Self.basketKey)
+        savedBaskets[basketKey] = quantities
+        defaults.set(quantities, forKey: basketKey)
     }
 
     func checkLocation() async {
         guard locationStatus != .checking, !checkoutLocked else { return }
-        verifiedLocation = nil
         switch configuration {
         case .preview:
-            locationStatus = .preview
+            previewLocationChecked = true
         case .unavailable:
             break
         case let .connected(client):
-            locationStatus = .checking
+            guard let sessionID = activeSessionID else { return }
+            locationCheck = (sessionID, .checking, nil)
             do {
                 let coordinate = try await locationRequest.coordinate()
-                let inside = try await client.isServiceable(at: coordinate)
-                if inside { verifiedLocation = coordinate }
-                locationStatus = inside ? .inside : .outside
+                guard isCurrentSession(sessionID) else { return }
+                guard let session = account?.activeSession else {
+                    locationCheck = nil
+                    return
+                }
+                let inside = try await client.isServiceable(at: coordinate, accessToken: session.accessToken)
+                guard isCurrentSession(sessionID) else { return }
+                locationCheck = (sessionID, inside ? .inside : .outside, inside ? coordinate : nil)
             } catch LocationRequest.Failure.permissionDenied {
-                locationStatus = .permissionDenied
+                if isCurrentSession(sessionID) { locationCheck = (sessionID, .permissionDenied, nil) }
             } catch {
-                locationStatus = .failed
+                if isCurrentSession(sessionID) { locationCheck = (sessionID, .failed, nil) }
             }
         }
     }
 
     func reserveBasket() async {
-        guard canReserve, let account, !account.isBusy else { return }
+        guard canReserve, let sessionID = activeSessionID, let account, !account.isBusy else { return }
         await account.restoreSession()
-        guard let session = account.activeSession else { return }
+        guard sessionID == activeSessionID, let session = account.activeSession else { return }
         let items = basket.map { CheckoutAttempt.Item(productID: $0.product.id, quantity: $0.quantity) }
-        await checkout?.reserve(for: session.ownerID, accessToken: session.accessToken, location: verifiedLocation, items: items)
-        if case .idle(.outsideZone) = checkoutState {
-            verifiedLocation = nil
-            locationStatus = .outside
+        await checkout?.reserve(for: session.ownerID, accessToken: session.accessToken, location: currentLocationCheck?.coordinate, items: items)
+        if sessionID == activeSessionID, case .idle(.outsideZone) = checkoutState {
+            locationCheck = (sessionID, .outside, nil)
         }
     }
 
     func releaseBasket() async {
-        guard reservation != nil, let account, !account.isBusy else { return }
+        guard reservation != nil, let sessionID = activeSessionID, let account, !account.isBusy else { return }
         await account.restoreSession()
-        guard let session = account.activeSession else { return }
+        guard sessionID == activeSessionID, let session = account.activeSession else { return }
         await checkout?.release(for: session.ownerID, accessToken: session.accessToken)
     }
 

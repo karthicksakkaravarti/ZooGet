@@ -83,6 +83,37 @@ final class PhoneAccountTests: XCTestCase {
     }
 
     @MainActor
+    func testDiscardingAnExpiredSessionPermitsAFreshSignIn() async throws {
+        let origin = fixtureOrigin()
+        let store = PhoneSessionStore(baseURL: origin)
+        defer { try? store.clear() }
+        try store.save(.init(
+            phone: "+919876543210", accessToken: "old-access",
+            refreshToken: "old-refresh", expiresAt: .distantPast
+        ))
+        let fixture = AuthFixture([
+            .init("token", query: "grant_type=refresh_token", body: ["refresh_token": "old-refresh"], status: 503),
+            .init("otp", body: ["phone": "+919876543210", "create_user": true])
+        ])
+        let account = PhoneAccountModel(client: PhoneAuthClient(
+            baseURL: origin, key: "sb_publishable_fixture", transport: fixture.send
+        ))
+
+        await account.restoreSession()
+        XCTAssertTrue(account.didRestoreSession)
+        XCTAssertTrue(account.needsSessionRecovery)
+        await account.requestCode(for: "9876543210")
+        XCTAssertEqual(fixture.requestCount, 1)
+
+        account.discardSavedSession()
+        XCTAssertFalse(account.needsSessionRecovery)
+        XCTAssertNil(try store.load())
+        await account.requestCode(for: "9876543210")
+        XCTAssertEqual(account.pendingPhone, "+919876543210")
+        XCTAssertEqual(fixture.requestCount, 2)
+    }
+
+    @MainActor
     func testDisabledProviderAndExpiredOtpHaveSafeMessages() async {
         let fixture = AuthFixture([
             .init("otp", status: 400, response: #"{"code":"phone_provider_disabled","message":"provider disabled"}"#),

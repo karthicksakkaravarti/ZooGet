@@ -3,8 +3,7 @@ import SwiftUI
 struct StorefrontView: View {
     @AppStorage("zooget.language") private var language: Language = .english
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var model = StorefrontModel(defaults: AppPreferences.defaults)
+    let model: StorefrontModel
     @State private var category: Category = .all
     @State private var search = ""
     @State private var basketPresented = false
@@ -54,12 +53,6 @@ struct StorefrontView: View {
                 // The current hold changed or the storefront closed.
             } catch {}
         }
-        .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active {
-                model.expireReservation()
-                Task { await model.account?.restoreSession() }
-            }
-        }
         .sheet(isPresented: $basketPresented) {
             BasketView(model: model, language: language)
         }
@@ -99,9 +92,9 @@ struct StorefrontView: View {
 
     @ViewBuilder
     private var accountButton: some View {
-        if let account = model.account {
+        if model.account?.activeSession != nil {
             let copy = language.phoneAccountCopy
-            Button(account.session == nil ? copy.signIn : copy.account) { accountPresented = true }
+            Button(copy.account) { accountPresented = true }
                 .buttonStyle(Brand.Action(fill: Brand.goldWash))
                 .accessibilityIdentifier("open-account")
         }
