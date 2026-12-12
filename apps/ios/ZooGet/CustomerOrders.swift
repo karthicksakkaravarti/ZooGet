@@ -1,9 +1,37 @@
 import Foundation
 import Observation
 
+struct CustomerOrderRefund: Equatable {
+    enum Status: String, Decodable {
+        case pending, processed, failed, notRequired = "not_required"
+    }
+
+    let status: Status
+    let amountPaise: Int
+
+    init?(status: Status, amountPaise: Int, subtotalPaise: Int) {
+        guard status == .notRequired ? amountPaise == 0 : amountPaise >= 100 && amountPaise == subtotalPaise
+        else { return nil }
+        self.status = status
+        self.amountPaise = amountPaise
+    }
+}
+
+enum CustomerCancellationAction: String, Encodable {
+    case cancel, status
+}
+
+enum CustomerCancellationError: String, Error {
+    case orderNotFound = "order_not_found"
+    case notCancellable = "not_cancellable"
+    case notCancelled = "not_cancelled"
+    case forbidden
+    case disabled = "cancellation_disabled"
+}
+
 struct CustomerOrder: Decodable, Identifiable {
     enum Status: String, Decodable, CaseIterable, Identifiable {
-        case confirmed, picking, packed, outForDelivery = "out_for_delivery", delivered
+        case confirmed, picking, packed, outForDelivery = "out_for_delivery", delivered, cancelled
 
         var id: String { rawValue }
     }
@@ -15,6 +43,8 @@ struct CustomerOrder: Decodable, Identifiable {
     let createdAt: Date
     let items: [CheckoutReservation.Item]
     let deliveryAddress: DeliveryAddressDetails?
+    let canCancel: Bool
+    let refund: CustomerOrderRefund?
 
     enum CodingKeys: String, CodingKey {
         case id = "order_id"
@@ -24,6 +54,9 @@ struct CustomerOrder: Decodable, Identifiable {
         case createdAt = "created_at"
         case items
         case deliveryAddress = "delivery_address"
+        case canCancel = "can_cancel"
+        case refundStatus = "refund_status"
+        case refundAmount = "refund_amount_paise"
     }
 
     init(from decoder: Decoder) throws {
@@ -50,6 +83,22 @@ struct CustomerOrder: Decodable, Identifiable {
         createdAt = date
         items = lines
         deliveryAddress = try fields.decodeIfPresent(DeliveryAddressDetails.self, forKey: .deliveryAddress)
+        canCancel = try fields.decodeIfPresent(Bool.self, forKey: .canCancel) ?? false
+        let refundStatus = try fields.decodeIfPresent(CustomerOrderRefund.Status.self, forKey: .refundStatus)
+        let refundAmount = try fields.decodeIfPresent(Int.self, forKey: .refundAmount)
+        if status == .cancelled {
+            guard !canCancel, let refundStatus, let refundAmount,
+                  let refund = CustomerOrderRefund(status: refundStatus, amountPaise: refundAmount, subtotalPaise: subtotal)
+            else {
+                throw DecodingError.dataCorruptedError(forKey: .refundStatus, in: fields, debugDescription: "Invalid test refund")
+            }
+            self.refund = refund
+        } else {
+            guard refundStatus == nil, refundAmount == nil, !canCancel || status == .confirmed else {
+                throw DecodingError.dataCorruptedError(forKey: .refundStatus, in: fields, debugDescription: "Unexpected cancellation data")
+            }
+            refund = nil
+        }
     }
 
     private init(id: UUID, reservationID: UUID, status: Status, items: [CheckoutReservation.Item], createdAt: Date) {
@@ -60,6 +109,20 @@ struct CustomerOrder: Decodable, Identifiable {
         self.items = items
         self.createdAt = createdAt
         deliveryAddress = nil
+        canCancel = false
+        refund = nil
+    }
+
+    init(cancelled order: CustomerOrder, refund: CustomerOrderRefund) {
+        id = order.id
+        reservationID = order.reservationID
+        status = .cancelled
+        subtotalPaise = order.subtotalPaise
+        items = order.items
+        createdAt = order.createdAt
+        deliveryAddress = order.deliveryAddress
+        canCancel = false
+        self.refund = refund
     }
 
     static var samples: [CustomerOrder] {
@@ -114,10 +177,16 @@ final class CustomerOrdersModel {
         case failed
     }
 
+    enum CancellationFeedback {
+        case cancelling, checking, noLongerAvailable, unavailable, uncertain
+    }
+
     private let source: Source
     private let sessionID: UUID?
     private(set) var state: State = .loading
     private(set) var isRefreshing = false
+    private(set) var isUpdatingCancellation = false
+    private var cancellation: (orderID: UUID, feedback: CancellationFeedback)?
     private var pinOrderID: UUID?
     private var pinRequestID: UUID?
     private var pin: DeliveryPIN?
@@ -159,7 +228,7 @@ final class CustomerOrdersModel {
 
     func refresh() async {
         guard case let .connected(client, account) = source, canAccess, !isRefreshing,
-              let session = account.activeSession else { return }
+              !isUpdatingCancellation, let session = account.activeSession else { return }
         hidePIN()
         isRefreshing = true
         defer { isRefreshing = false }
@@ -167,10 +236,61 @@ final class CustomerOrdersModel {
             let orders = try await client.orders(accessToken: session.accessToken)
             guard !Task.isCancelled, canAccess else { return }
             state = .loaded(orders)
+            cancellation = nil
         } catch CustomerOrdersError.unavailable {
             if !Task.isCancelled, canAccess { state = .unavailable }
         } catch {
             if !Task.isCancelled, canAccess { state = .failed }
+        }
+    }
+
+    func canCancel(_ order: CustomerOrder) -> Bool {
+        if case let .connected(client, _) = source {
+            return client.allowsStagingOrderCancellation && canAccess && order.status == .confirmed && order.canCancel
+        }
+        return false
+    }
+
+    func cancellationFeedback(for orderID: UUID) -> CancellationFeedback? {
+        guard cancellation?.orderID == orderID else { return nil }
+        return cancellation?.feedback
+    }
+
+    func updateCancellation(for orderID: UUID, action: CustomerCancellationAction) async {
+        guard case let .connected(client, account) = source, client.allowsStagingOrderCancellation,
+              !isUpdatingCancellation, !isRefreshing, let order = order(orderID),
+              action == .cancel ? canCancel(order) : order.refund?.status == .pending
+        else { return }
+
+        isUpdatingCancellation = true
+        cancellation = (orderID, action == .cancel ? .cancelling : .checking)
+        defer { isUpdatingCancellation = false }
+        await account.restoreSession()
+        guard !Task.isCancelled, canAccess, let session = account.activeSession else {
+            cancellation = nil
+            return
+        }
+
+        do {
+            let refund = try await client.updateCancellation(action, for: order, accessToken: session.accessToken)
+            guard !Task.isCancelled, canAccess, case let .loaded(orders) = state else { return }
+            state = .loaded(orders.map { $0.id == orderID ? CustomerOrder(cancelled: $0, refund: refund) : $0 })
+            cancellation = nil
+        } catch {
+            let feedback: CancellationFeedback
+            switch error as? CustomerCancellationError {
+            case .orderNotFound, .notCancellable, .notCancelled: feedback = .noLongerAvailable
+            case .disabled, .forbidden: feedback = .unavailable
+            case nil: feedback = .uncertain
+            }
+            // A response can be lost after the order was cancelled. Refresh the owner-scoped
+            // order before asking them to try again, without hiding the old details on network failure.
+            let latest = try? await client.orders(accessToken: session.accessToken)
+            guard !Task.isCancelled, canAccess else { return }
+            if let latest { state = .loaded(latest) }
+            cancellation = latest?.first(where: { $0.id == orderID })?.status == .cancelled && action == .cancel
+                ? nil
+                : (orderID, feedback)
         }
     }
 

@@ -19,6 +19,7 @@ ZooGet has five client targets. The native builds are being evaluated alongside 
 5. Verify order history, delivery tracking, and the delivery partner handoff with a no-charge iPhone order. Then complete a Razorpay Test Mode payment on the staging web storefront and verify that the same test order appears in the customer app and Hub Operations. [Sandbox checkout setup](../README.md#sandbox-checkout-and-orders)
 6. Complete a Razorpay Test Mode payment inside the customer iOS app. Verify the resulting order and repeat with an interrupted payment to check recovery. [iPhone test steps](#pay-for-a-staging-order-on-iphone)
 7. Set a delivery pin and landmark before payment. Check that the same address reaches the order, Hub Operations, and the assigned rider. [Delivery address test steps](#verify-delivery-address-and-handoff)
+8. Cancel a confirmed test order before picking and verify stock and the refund status. [Cancellation test steps](#verify-cancellation-and-a-test-refund)
 
 ## Build locally
 
@@ -116,6 +117,16 @@ Use customer iOS **0.1.0 (9)**, **ZooGet Delivery 0.1.0 (2)**, and the staging H
 4. Dispatch the order. Reveal the six-digit PIN in customer **Orders** and enter it in **ZooGet Delivery**. Refresh customer **Orders** to verify **Delivered** and check that the rider's active assignment is gone.
 
 Apply migration `20261210000800_delivery_addresses.sql` to staging before distributing the customer build. Archive the customer scheme with `ZOOGET_ENABLE_DELIVERY_ADDRESS=1` and the existing staging sign-in and payment settings. Checkout uses `reserve_checkout_v2` and validates the pin again while holding stock. The customer reads the snapshot with `customer_orders_v3`. The existing `hub_fulfillment_v1` includes address details for the dispatcher and the active rider assigned to that order. Older orders may only have a Maps pin.
+
+## Verify cancellation and a test refund
+
+Use **ZooGet customer 0.1.0 (10)** from **ZooGet Internal**. Place a new Razorpay Test Mode order and leave it **Confirmed** in Hub Operations.
+
+1. Open the order under **Orders** and tap **Cancel order**. Review the confirmation and choose **Cancel test order**.
+2. Check **Cancelled** and the displayed test refund amount. If Razorpay is still processing, tap **Check refund status** to check the same refund again. A processed test refund should show **Test refund processed**. This rehearses a refund of a simulated payment.
+3. In **Hub Operations → Cancellations**, match the order reference and refund amount. Check that the order is gone from **Order queue** and that its stock has returned. Try another test order after starting picking and verify the customer cancellation action is unavailable.
+
+Archive the customer app with `ZOOGET_ENABLE_STAGING_ORDER_CANCELLATION=1` after deploying the [staging cancellation backend](../README.md#staging-cancellation-and-refunds). The opt-in uses `customer_orders_v4` so the owner can see cancelled orders and refund status. The earlier customer apps use their existing order APIs.
 
 ## Verify native orders and delivery tracking
 

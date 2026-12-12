@@ -64,6 +64,27 @@ test("fulfillment fails closed for missing sessions and maps server role denials
   await assert.rejects(store.getHubFulfillment(accessToken), { name: "FulfillmentError", code: "forbidden" });
 });
 
+test("admin cancellation history returns test refund status without provider metadata", async (context) => {
+  const cancelled = { order_id: id, cancelled_at: time, refund_status: "processed", refund_amount_paise: 16_200,
+    provider_refund_id: "ignored" };
+  const request = context.mock.method(globalThis, "fetch", async () => Response.json([cancelled]));
+  assert.deepEqual(await store.getHubCancellationRefunds(accessToken), [
+    { orderId: id, cancelledAt: time, status: "processed", amountPaise: 16_200 }
+  ]);
+  const [url, init] = request.mock.calls[0].arguments as unknown as [string, RequestInit];
+  assert.equal(url, "https://example.invalid/rest/v1/rpc/hub_cancellation_refunds_v1");
+  assert.deepEqual(JSON.parse(String(init.body)), { p_hub_slug: cityCenterHubSlug });
+  assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${accessToken}`);
+});
+
+test("admin cancellation history rejects an inconsistent refund amount and respects role denial", async (context) => {
+  context.mock.method(globalThis, "fetch", async () => Response.json([
+    { order_id: id, cancelled_at: time, refund_status: "not_required", refund_amount_paise: 100 }
+  ]));
+  await assert.rejects(store.getHubCancellationRefunds(accessToken), { name: "FulfillmentError", code: "unknown" });
+  await assert.rejects(store.getHubCancellationRefunds(""), { name: "FulfillmentError", code: "forbidden" });
+});
+
 test("an unknown dashboard action or a partial coordinate pair cannot enable staff controls", async (context) => {
   const responses = [{ ...row, allowed_actions: ["refund"] }, { ...row, longitude: null }];
   context.mock.method(globalThis, "fetch", async () => Response.json({ roles: ["rider"], riders: [], orders: [responses.shift()] }));

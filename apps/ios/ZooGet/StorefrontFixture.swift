@@ -7,15 +7,18 @@ enum StorefrontFixture {
     private static let restockingCatalog = process.arguments.contains("--uitest-catalog-refresh")
     private static let testCheckout = process.arguments.contains("--uitest-staging-checkout")
     private static let deliveryAddress = process.arguments.contains("--uitest-delivery-address")
+    private static let orderCancellation = process.arguments.contains("--uitest-order-cancellation")
     private static let razorpay = deliveryAddress || process.arguments.contains("--uitest-razorpay-checkout")
     private static let checkoutFixture = testCheckout || razorpay
-    private static let staging = checkoutFixture || restockingCatalog || process.arguments.contains("--uitest-staging-auth")
+    private static let staging = orderCancellation || checkoutFixture || restockingCatalog ||
+        process.arguments.contains("--uitest-staging-auth")
     private static let enabled = staging || process.arguments.contains("--uitest-auth")
     private static let isolatedOrigin = URL(string: "https://\(process.environment["ZOOGET_TEST_DEFAULTS"] ?? UUID().uuidString).fixture.invalid")!
     private static let origin = staging ? URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")! : isolatedOrigin
     private static let key = "sb_publishable_ui_test"
     @MainActor private static var didReadCatalog = false
     @MainActor private static var didPlaceTestOrder = false
+    @MainActor private static var cancellationRefundStatus: CustomerOrderRefund.Status?
     private static let checkoutProductID = "FCDE58FE-BB86-4E1C-A30C-C2C23FCA4873"
     private static let checkoutReservationID = "ACDE6395-F5FC-4284-9887-CE888691271A"
     private static let checkoutOrderID = "A5416653-5459-4809-A15C-ADCD058C2330"
@@ -35,7 +38,8 @@ enum StorefrontFixture {
         guard enabled else { return nil }
         return StorefrontClient(
             baseURL: origin, key: key, stagingTestCheckoutOptIn: testCheckout,
-            stagingRazorpayCheckoutOptIn: razorpay, deliveryAddressOptIn: deliveryAddress, transport: send
+            stagingRazorpayCheckoutOptIn: razorpay, deliveryAddressOptIn: deliveryAddress,
+            stagingOrderCancellationOptIn: orderCancellation, transport: send
         )
     }
 
@@ -99,9 +103,13 @@ enum StorefrontFixture {
         case ("/functions/v1/checkout-payment", nil)
             where authenticated && razorpay && body?["reservationId"] as? String == checkoutReservationID.lowercased():
             result = await razorpayPayment(body ?? [:])
-        case ("/rest/v1/rpc/customer_orders_v2", nil) where authenticated && !deliveryAddress,
-             ("/rest/v1/rpc/customer_orders_v3", nil) where authenticated && deliveryAddress:
+        case ("/rest/v1/rpc/customer_orders_v2", nil) where authenticated && !deliveryAddress && !orderCancellation,
+             ("/rest/v1/rpc/customer_orders_v3", nil) where authenticated && deliveryAddress,
+             ("/rest/v1/rpc/customer_orders_v4", nil) where authenticated && orderCancellation:
             result = (200, await ordersResponse())
+        case ("/functions/v1/staging-order-cancellation", nil)
+            where authenticated && orderCancellation && body?["orderId"] as? String == checkoutOrderID:
+            result = await updateOrderCancellation(body?["action"] as? String)
         default:
             result = (400, #"{"error_code":"invalid_credentials"}"#)
         }
@@ -136,12 +144,35 @@ enum StorefrontFixture {
     }
 
     @MainActor private static func ordersResponse() -> String {
-        guard checkoutFixture, didPlaceTestOrder else { return "[]" }
+        guard orderCancellation || (checkoutFixture && didPlaceTestOrder) else { return "[]" }
         let createdAt = ISO8601DateFormatter().string(from: .now)
         let addressField = deliveryAddress ? ",\"delivery_address\":\(addressSnapshot)" : ""
+        let orderStatus = cancellationRefundStatus == nil ? "confirmed" : "cancelled"
+        let cancellationFields: String
+        if let refundStatus = cancellationRefundStatus {
+            cancellationFields = ",\"can_cancel\":false,\"refund_status\":\"\(refundStatus.rawValue)\",\"refund_amount_paise\":2800"
+        } else {
+            cancellationFields = orderCancellation ? ",\"can_cancel\":true" : ""
+        }
         return """
-        [{"order_id":"\(checkoutOrderID)","reservation_id":"\(checkoutReservationID)","status":"confirmed","created_at":"\(createdAt)","subtotal_paise":2800,"items":\(checkoutItems)\(addressField)}]
+        [{"order_id":"\(checkoutOrderID)","reservation_id":"\(checkoutReservationID)","status":"\(orderStatus)","created_at":"\(createdAt)","subtotal_paise":2800,"items":\(checkoutItems)\(addressField)\(cancellationFields)}]
         """
+    }
+
+    @MainActor private static func updateOrderCancellation(_ action: String?) -> (Int, String) {
+        switch action {
+        case "cancel" where cancellationRefundStatus == nil:
+            cancellationRefundStatus = .pending
+            // Exercise a lost response after cancellation was committed on the server.
+            return (503, #"{"code":"cancellation_pending"}"#)
+        case "status" where cancellationRefundStatus == .pending:
+            cancellationRefundStatus = .processed
+        default:
+            return (409, #"{"code":"not_cancellable"}"#)
+        }
+        return (200, """
+        {"orderId":"\(checkoutOrderID)","status":"cancelled","refundStatus":"processed","refundAmountPaise":2800}
+        """)
     }
 
     @MainActor private static func razorpayPayment(_ request: [String: Any]) -> (Int, String) {

@@ -1,4 +1,6 @@
-import { failure, fetchJson, json, parseJson, PaymentFault, readBody, record, uuid, zooGetStagingOrigin } from './payment-http.ts';
+import {
+  failure, fetchJson, json, parseJson, PaymentFault, readBody, record, signedInPaymentUser, uuid, zooGetStagingOrigin
+} from './payment-http.ts';
 import {
   parsePayment, providerOrderId, providerPaymentId, razorpay, testKeyId, verifyCheckoutSignature, verifySignature,
   type RazorpayConfig, type VerifiedPayment
@@ -84,18 +86,6 @@ function checkoutDatabase(config: PaymentConfig, fetcher: typeof fetch) {
   }
 
   return {
-    async signedInUser(request: Request) {
-      const authorization = request.headers.get('authorization');
-      if (!authorization || !/^Bearer [^\s]+$/i.test(authorization)) throw new PaymentFault(401, 'unauthorized');
-      const { response, data } = await fetchJson(fetcher, `${config.databaseUrl}/auth/v1/user`, {
-        headers: { apikey: config.anonKey, Authorization: authorization }
-      });
-      if (response.status >= 500) throw new PaymentFault(503, 'payment_pending');
-      if (!response.ok) throw new PaymentFault(401, 'unauthorized');
-      const { id } = record(data);
-      if (typeof id !== 'string' || !uuid.test(id)) throw new PaymentFault(401, 'unauthorized');
-      return id;
-    },
     attempt: (userId: string, reservationId: string, prepare = false) => rpc('staging_razorpay_checkout_attempt_v1', {
       p_user_id: userId, p_reservation_id: reservationId, p_prepare: prepare
     }),
@@ -142,7 +132,7 @@ export function checkoutPaymentHandler(config: PaymentConfig | null, fetcher: ty
 
       const database = checkoutDatabase(config, fetcher);
       const gateway = razorpay(config.razorpay, fetcher);
-      const userId = await database.signedInUser(request);
+      const userId = await signedInPaymentUser(fetcher, config.databaseUrl, config.anonKey, request);
       let attempt = await database.attempt(userId, reservationId, action === 'start');
       if (!attempt) throw new PaymentFault(404, 'reservation_expired');
       if (attempt.status !== 'pending') return json(view(attempt), 200, cors);

@@ -58,6 +58,24 @@ export async function fetchJson(fetcher: typeof fetch, url: string, init: Reques
   }
 }
 
+export async function signedInPaymentUser(
+  fetcher: typeof fetch, databaseUrl: string, anonKey: string, request: Request
+) {
+  const authorization = request.headers.get('authorization');
+  if (!authorization || !/^Bearer [^\s]+$/i.test(authorization)) {
+    throw new PaymentFault(401, 'unauthorized');
+  }
+  const { response, data } = await fetchJson(fetcher, `${databaseUrl}/auth/v1/user`, {
+    headers: { apikey: anonKey, Authorization: authorization }, redirect: 'error'
+  });
+  if (response.status >= 500) throw new PaymentFault(503, 'payment_pending');
+  if (!response.ok) throw new PaymentFault(401, 'unauthorized');
+  const id = data && typeof data === 'object' && !Array.isArray(data)
+    ? (data as Record<string, unknown>).id : undefined;
+  if (typeof id !== 'string' || !uuid.test(id)) throw new PaymentFault(401, 'unauthorized');
+  return id;
+}
+
 export function json(value: unknown, status = 200, headers: HeadersInit = {}) {
   const responseHeaders = new Headers(headers);
   responseHeaders.set('cache-control', 'no-store');

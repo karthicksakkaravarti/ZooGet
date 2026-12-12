@@ -65,9 +65,11 @@ enum StorefrontConfiguration {
         let allowsTestCheckout = bundle.object(forInfoDictionaryKey: "ZooGetStagingTestCheckout") as? String == "1"
         let allowsRazorpayCheckout = bundle.object(forInfoDictionaryKey: "ZooGetStagingRazorpayCheckout") as? String == "1"
         let deliveryAddressOptIn = bundle.object(forInfoDictionaryKey: "ZooGetDeliveryAddress") as? String == "1"
+        let stagingOrderCancellationOptIn = bundle.object(forInfoDictionaryKey: "ZooGetStagingOrderCancellation") as? String == "1"
         return .connected(StorefrontClient(
             baseURL: baseURL, key: key, stagingTestCheckoutOptIn: allowsTestCheckout,
-            stagingRazorpayCheckoutOptIn: allowsRazorpayCheckout, deliveryAddressOptIn: deliveryAddressOptIn
+            stagingRazorpayCheckoutOptIn: allowsRazorpayCheckout, deliveryAddressOptIn: deliveryAddressOptIn,
+            stagingOrderCancellationOptIn: stagingOrderCancellationOptIn
         ))
     }
 }
@@ -77,6 +79,7 @@ struct StorefrontClient {
     let key: String
     let allowsStagingTestCheckout: Bool
     let allowsDeliveryAddress: Bool
+    let allowsStagingOrderCancellation: Bool
     let razorpayTestPaymentClient: RazorpayTestPaymentClient
     private let transport: (URLRequest) async throws -> (Data, URLResponse)
 
@@ -86,6 +89,7 @@ struct StorefrontClient {
         stagingTestCheckoutOptIn: Bool = false,
         stagingRazorpayCheckoutOptIn: Bool = false,
         deliveryAddressOptIn: Bool = false,
+        stagingOrderCancellationOptIn: Bool = false,
         transport: @escaping (URLRequest) async throws -> (Data, URLResponse) = { try await ZooGetHTTPTransport.session.data(for: $0) }
     ) {
         self.baseURL = baseURL
@@ -93,6 +97,8 @@ struct StorefrontClient {
         let isZooGetStaging = baseURL.absoluteString == "https://ylmsejecbgavymaqscjt.supabase.co"
         allowsStagingTestCheckout = stagingTestCheckoutOptIn && isZooGetStaging
         allowsDeliveryAddress = deliveryAddressOptIn && isZooGetStaging
+        allowsStagingOrderCancellation = stagingOrderCancellationOptIn && isZooGetStaging &&
+            key.hasPrefix("sb_publishable_") && key.count > "sb_publishable_".count
         razorpayTestPaymentClient = RazorpayTestPaymentClient(
             baseURL: baseURL, key: key, optedIn: stagingRazorpayCheckoutOptIn, transport: transport
         )
@@ -169,12 +175,46 @@ struct StorefrontClient {
 
     func orders(accessToken: String) async throws -> [CustomerOrder] {
         guard !accessToken.isEmpty else { throw StorefrontError.requestFailed }
-        let function = allowsDeliveryAddress ? "customer_orders_v3" : "customer_orders_v2"
+        let function: String
+        if allowsStagingOrderCancellation {
+            function = "customer_orders_v4"
+        } else {
+            function = allowsDeliveryAddress ? "customer_orders_v3" : "customer_orders_v2"
+        }
         let orders: [CustomerOrder] = try await rpc(function, [String: String](), accessToken: accessToken)
         guard orders.count <= 25, Set(orders.map(\.id)).count == orders.count else {
             throw StorefrontError.invalidResponse
         }
         return orders
+    }
+
+    func updateCancellation(
+        _ action: CustomerCancellationAction, for order: CustomerOrder, accessToken: String
+    ) async throws -> CustomerOrderRefund {
+        guard allowsStagingOrderCancellation else { throw CustomerCancellationError.disabled }
+        guard !accessToken.isEmpty else { throw StorefrontError.requestFailed }
+        let endpoint = baseURL.appending(path: "functions/v1/staging-order-cancellation")
+        var request = URLRequest(url: endpoint, timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(key, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONEncoder().encode(CancellationRequest(action: action, orderId: order.id))
+        let (data, response) = try await transport(request)
+        guard let http = response as? HTTPURLResponse else { throw StorefrontError.requestFailed }
+        guard http.statusCode == 200 else {
+            if let issue = try? JSONDecoder().decode(TestOrderFailure.self, from: data),
+               let failure = CustomerCancellationError(rawValue: issue.code) {
+                throw failure
+            }
+            throw StorefrontError.requestFailed
+        }
+        let result = try JSONDecoder().decode(CancellationResponse.self, from: data)
+        guard result.orderId == order.id, result.status == .cancelled,
+              let refund = CustomerOrderRefund(
+                status: result.refundStatus, amountPaise: result.refundAmountPaise, subtotalPaise: order.subtotalPaise
+              ) else { throw StorefrontError.invalidResponse }
+        return refund
     }
 
     func deliveryPIN(for orderID: UUID, accessToken: String) async throws -> String? {
@@ -206,7 +246,7 @@ struct StorefrontClient {
         let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse else { throw StorefrontError.requestFailed }
         if !(200..<300).contains(http.statusCode) {
-            if ["customer_orders_v2", "customer_orders_v3"].contains(function), http.statusCode == 404,
+            if ["customer_orders_v2", "customer_orders_v3", "customer_orders_v4"].contains(function), http.statusCode == 404,
                let issue = try? JSONDecoder().decode(RPCError.self, from: data), issue.code == "PGRST202" {
                 throw CustomerOrdersError.unavailable
             }
@@ -231,6 +271,16 @@ struct StorefrontClient {
     private struct Serviceability: Decodable { let serviceable: Bool }
     private struct TestOrderFailure: Decodable {
         let code: String
+    }
+    private struct CancellationRequest: Encodable {
+        let action: CustomerCancellationAction
+        let orderId: UUID
+    }
+    private struct CancellationResponse: Decodable {
+        let orderId: UUID
+        let status: CustomerOrder.Status
+        let refundStatus: CustomerOrderRefund.Status
+        let refundAmountPaise: Int
     }
     private enum StorefrontError: Error { case invalidResponse, requestFailed }
 }

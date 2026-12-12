@@ -201,6 +201,44 @@ final class StorefrontTests: XCTestCase {
     }
 
     @MainActor
+    func testOrderCancellationRecoversAfterAnInterruptedResponseAndShowsRefundStatus() {
+        let app = launch("--uitest-order-cancellation")
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+        let orders = app.buttons["open-orders"]
+        XCTAssertTrue(orders.waitForExistence(timeout: 6))
+        orders.tap()
+        let order = app.buttons["customer-order-A5416653-5459-4809-A15C-ADCD058C2330"]
+        XCTAssertTrue(order.waitForExistence(timeout: 6))
+        order.tap()
+
+        let cancel = app.buttons["cancel-customer-order"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 6))
+        reveal(cancel, in: app)
+        cancel.tap()
+        let dialog = app.alerts["Cancel this test order?"]
+        XCTAssertTrue(dialog.waitForExistence(timeout: 6))
+        dialog.buttons["Keep order"].tap()
+        XCTAssertTrue(cancel.exists)
+
+        cancel.tap()
+        dialog.buttons["Cancel test order"].tap()
+        let status = app.staticTexts["order-refund-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 8))
+        XCTAssertEqual(status.label, "Test refund pending")
+        XCTAssertTrue(app.staticTexts["order-status-cancelled"].exists)
+        XCTAssertFalse(cancel.exists)
+        XCTAssertFalse(app.buttons["show-delivery-pin"].exists)
+
+        let check = app.buttons["check-order-refund"]
+        reveal(check, in: app)
+        check.tap()
+        expectation(for: NSPredicate(format: "label == %@", "Test refund complete"), evaluatedWith: status)
+        waitForExpectations(timeout: 6)
+        XCTAssertFalse(check.exists)
+    }
+
+    @MainActor
     func testDeliveryAddressAllowsAManualPinAndAppearsOnThePaidOrder() {
         let app = launch("--uitest-delivery-address")
         defer { app.terminate() }

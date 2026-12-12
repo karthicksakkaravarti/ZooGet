@@ -48,6 +48,8 @@
 	<string>$(ZOOGET_ENABLE_DELIVERY_ADDRESS)</string>
 	<key>ZooGetStagingEmailSignIn</key>
 	<string>$(ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN)</string>
+	<key>ZooGetStagingOrderCancellation</key>
+	<string>$(ZOOGET_ENABLE_STAGING_ORDER_CANCELLATION)</string>
 	<key>ZooGetStagingRazorpayCheckout</key>
 	<string>$(ZOOGET_ENABLE_STAGING_RAZORPAY_CHECKOUT)</string>
 	<key>ZooGetStagingTestCheckout</key>

@@ -5,6 +5,7 @@ struct CustomerOrdersView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: CustomerOrdersModel
     @State private var samplePresented = false
+    @State private var cancelConfirmationPresented = false
     let language: Language
 
     init(source: CustomerOrdersModel.Source, language: Language) {
@@ -13,6 +14,7 @@ struct CustomerOrdersView: View {
     }
 
     private var copy: CustomerOrdersCopy { language.ordersCopy }
+    private var cancellationCopy: CustomerCancellationCopy { language.cancellationCopy }
 
     var body: some View {
         NavigationStack {
@@ -152,10 +154,18 @@ struct CustomerOrdersView: View {
                     detailsCard {
                         orderHeading(order)
                         Divider()
-                        timeline(order.status)
+                        if order.status == .cancelled {
+                            Label(language.orderStatus(order.status), systemImage: "xmark.circle")
+                                .accessibilityIdentifier("order-status-cancelled")
+                        } else {
+                            timeline(order.status)
+                        }
                     }
                     if order.status == .outForDelivery {
                         detailsCard { deliveryPIN(order.id) }
+                    }
+                    if order.refund != nil || model.canCancel(order) || model.cancellationFeedback(for: order.id) != nil {
+                        detailsCard { cancellationDetails(order) }
                     }
                     if let address = order.deliveryAddress {
                         detailsCard {
@@ -184,11 +194,19 @@ struct CustomerOrdersView: View {
                 ToolbarItem(placement: .topBarTrailing) { refreshButton }
             }
         }
+        .alert(cancellationCopy.confirmTitle, isPresented: $cancelConfirmationPresented, presenting: model.order(id)) { order in
+            Button(cancellationCopy.keep, role: .cancel) {}
+            Button(cancellationCopy.confirm, role: .destructive) {
+                Task { await model.updateCancellation(for: order.id, action: .cancel) }
+            }
+        } message: { _ in
+            Text(cancellationCopy.confirmNote)
+        }
         .onDisappear { model.hidePIN() }
     }
 
     private func timeline(_ status: CustomerOrder.Status) -> some View {
-        let statuses = CustomerOrder.Status.allCases
+        let statuses = CustomerOrder.Status.allCases.filter { $0 != .cancelled }
         let current = statuses.firstIndex(of: status) ?? 0
         return VStack(alignment: .leading, spacing: 11) {
             ForEach(Array(statuses.enumerated()), id: \.element.id) { index, step in
@@ -242,6 +260,42 @@ struct CustomerOrdersView: View {
     }
 
     @ViewBuilder
+    private func cancellationDetails(_ order: CustomerOrder) -> some View {
+        if let refund = order.refund {
+            Text(language.refundStatus(refund.status)).font(.headline)
+                .accessibilityIdentifier("order-refund-status")
+            if refund.amountPaise > 0 {
+                LabeledContent(cancellationCopy.amount, value: language.price(refund.amountPaise))
+                    .accessibilityIdentifier("order-refund-amount")
+            }
+            if refund.status == .pending {
+                Button(cancellationCopy.checkStatus) {
+                    Task { await model.updateCancellation(for: order.id, action: .status) }
+                }
+                .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                .disabled(model.isUpdatingCancellation || model.isRefreshing)
+                .accessibilityIdentifier("check-order-refund")
+            }
+        } else if model.canCancel(order) {
+            Button(cancellationCopy.cancelOrder) { cancelConfirmationPresented = true }
+                .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                .disabled(model.isUpdatingCancellation || model.isRefreshing)
+                .accessibilityIdentifier("cancel-customer-order")
+        }
+        if let feedback = model.cancellationFeedback(for: order.id) {
+            switch feedback {
+            case .cancelling:
+                ProgressView(cancellationCopy.cancelling)
+            case .checking:
+                ProgressView(cancellationCopy.checking)
+            case .noLongerAvailable, .unavailable, .uncertain:
+                Text(language.cancellationFeedback(feedback)).font(.footnote).foregroundStyle(Brand.muted)
+                    .accessibilityIdentifier("order-cancellation-message")
+            }
+        }
+    }
+
+    @ViewBuilder
     private func orderItems(_ order: CustomerOrder) -> some View {
         Text(copy.items).font(.headline).accessibilityAddTraits(.isHeader)
         ForEach(order.items) { item in
@@ -277,7 +331,7 @@ struct CustomerOrdersView: View {
         Button { Task { await model.refresh() } } label: {
             Label(copy.refresh, systemImage: "arrow.clockwise")
         }
-        .disabled(model.isRefreshing)
+        .disabled(model.isRefreshing || model.isUpdatingCancellation)
         .accessibilityIdentifier("refresh-orders")
     }
 
@@ -317,6 +371,18 @@ private struct CustomerOrdersCopy {
     let pinUnavailable: String
     let pinFailed: String
     let handoff: String
+}
+
+private struct CustomerCancellationCopy {
+    let cancelOrder: String
+    let confirmTitle: String
+    let confirm: String
+    let confirmNote: String
+    let keep: String
+    let cancelling: String
+    let amount: String
+    let checkStatus: String
+    let checking: String
 }
 
 extension Language {
@@ -362,11 +428,60 @@ extension Language {
         case (.english, .packed): "Packed"
         case (.english, .outForDelivery): "Out for delivery"
         case (.english, .delivered): "Delivered"
+        case (.english, .cancelled): "Order cancelled"
         case (.tamil, .confirmed): "ஆர்டர் உறுதியானது"
         case (.tamil, .picking): "பொருட்கள் எடுக்கப்படுகின்றன"
         case (.tamil, .packed): "பொருட்கள் தயார்"
         case (.tamil, .outForDelivery): "விநியோகத்தில் உள்ளது"
         case (.tamil, .delivered): "வழங்கப்பட்டது"
+        case (.tamil, .cancelled): "ஆர்டர் ரத்து செய்யப்பட்டது"
+        }
+    }
+
+    fileprivate var cancellationCopy: CustomerCancellationCopy {
+        switch self {
+        case .english:
+            CustomerCancellationCopy(
+                cancelOrder: "Cancel order", confirmTitle: "Cancel this test order?", confirm: "Cancel test order",
+                confirmNote: "If picking has yet to start, ZooGet will cancel the order and request a full refund for its Test Mode payment.",
+                keep: "Keep order", cancelling: "Cancelling order…", amount: "Test refund amount",
+                checkStatus: "Check refund status", checking: "Checking refund…"
+            )
+        case .tamil:
+            CustomerCancellationCopy(
+                cancelOrder: "ஆர்டரை ரத்து செய்", confirmTitle: "இந்தச் சோதனை ஆர்டரை ரத்து செய்யவா?", confirm: "சோதனை ஆர்டரை ரத்து செய்",
+                confirmNote: "பொருட்களை எடுப்பதற்கு முன் ஆர்டரை ரத்து செய்யலாம். சோதனைக் கட்டணத்தின் முழுத் தொகையையும் திருப்பிக் கோருவோம்.",
+                keep: "ஆர்டரை வைத்திரு", cancelling: "ஆர்டர் ரத்து செய்யப்படுகிறது…", amount: "திருப்பி வழங்கும் சோதனைத் தொகை",
+                checkStatus: "திருப்பித் தரும் நிலையைப் பார்", checking: "திருப்பித் தரும் நிலை சரிபார்க்கப்படுகிறது…"
+            )
+        }
+    }
+
+    fileprivate func refundStatus(_ status: CustomerOrderRefund.Status) -> String {
+        switch (self, status) {
+        case (.english, .pending): "Test refund pending"
+        case (.english, .processed): "Test refund complete"
+        case (.english, .failed): "Test refund needs review"
+        case (.english, .notRequired): "Payment collected ₹0"
+        case (.tamil, .pending): "சோதனைத் தொகை திருப்பித் தர நிலுவையில் உள்ளது"
+        case (.tamil, .processed): "சோதனைத் தொகை திருப்பித் தரப்பட்டது"
+        case (.tamil, .failed): "சோதனைத் தொகையைத் திருப்பித் தர ஆய்வு தேவை"
+        case (.tamil, .notRequired): "பெறப்பட்ட கட்டணம் ₹0"
+        }
+    }
+
+    fileprivate func cancellationFeedback(_ feedback: CustomerOrdersModel.CancellationFeedback) -> String {
+        switch (self, feedback) {
+        case (.english, .cancelling): cancellationCopy.cancelling
+        case (.english, .checking): cancellationCopy.checking
+        case (.english, .noLongerAvailable): "The order status changed. Refresh for the latest details."
+        case (.english, .unavailable): "Test cancellation and refund checks are currently unavailable."
+        case (.english, .uncertain): "Refresh the order to check the result before trying again."
+        case (.tamil, .cancelling): cancellationCopy.cancelling
+        case (.tamil, .checking): cancellationCopy.checking
+        case (.tamil, .noLongerAvailable): "ஆர்டரின் நிலை மாறிவிட்டது. சமீபத்திய விவரங்களைப் பார்க்க புதுப்பிக்கவும்."
+        case (.tamil, .unavailable): "சோதனை ஆர்டர் ரத்தும், கட்டணத் திருப்பு நிலைச் சரிபார்ப்பும் தற்போது கிடைக்கவில்லை."
+        case (.tamil, .uncertain): "மீண்டும் முயலும் முன் முடிவைக் காண ஆர்டரைப் புதுப்பிக்கவும்."
         }
     }
 }

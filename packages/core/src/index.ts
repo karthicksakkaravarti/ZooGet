@@ -54,10 +54,19 @@ export type CheckoutPaymentConfirmation = {
 const orderStatuses = ["confirmed", "picking", "packed", "out_for_delivery", "delivered"] as const;
 const hubRoles = ["picker", "dispatcher", "rider"] as const;
 const fulfillmentActions = ["start_picking", "pack", "assign_rider", "dispatch", "deliver"] as const;
+const cancellationRefundStatuses = ["pending", "processed", "failed", "not_required"] as const;
 
 export type OrderStatus = (typeof orderStatuses)[number];
 export type HubRole = (typeof hubRoles)[number];
 export type FulfillmentAction = (typeof fulfillmentActions)[number];
+export type CancellationRefundStatus = (typeof cancellationRefundStatuses)[number];
+
+export type CancellationRefund = {
+  orderId: string;
+  cancelledAt: string;
+  status: CancellationRefundStatus;
+  amountPaise: number;
+};
 
 export type CustomerOrder = {
   id: string;
@@ -450,6 +459,25 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
         if (error instanceof FulfillmentError) throw error;
         throw new FulfillmentError("unknown");
       }
+    },
+
+    async getHubCancellationRefunds(accessToken: string): Promise<CancellationRefund[]> {
+      const rows = await fulfillmentRpc("hub_cancellation_refunds_v1", { p_hub_slug: cityCenterHubSlug }, accessToken);
+      if (!Array.isArray(rows) || rows.length > 25) throw new FulfillmentError("unknown");
+      const refunds = rows.map((row) => {
+        if (!isRecord(row)) throw new FulfillmentError("unknown");
+        const { order_id, cancelled_at, refund_status, refund_amount_paise } = row;
+        if (typeof order_id !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(order_id) ||
+            typeof cancelled_at !== "string" || !Number.isFinite(Date.parse(cancelled_at)) ||
+            !isMember(refund_status, cancellationRefundStatuses) || typeof refund_amount_paise !== "number" ||
+            !Number.isSafeInteger(refund_amount_paise) ||
+            (refund_status === "not_required" ? refund_amount_paise !== 0 : refund_amount_paise < 100)) {
+          throw new FulfillmentError("unknown");
+        }
+        return { orderId: order_id, cancelledAt: cancelled_at, status: refund_status, amountPaise: refund_amount_paise };
+      });
+      if (new Set(refunds.map(({ orderId }) => orderId)).size !== refunds.length) throw new FulfillmentError("unknown");
+      return refunds;
     },
 
     async advanceFulfillment(request: FulfillmentRequest, accessToken: string) {

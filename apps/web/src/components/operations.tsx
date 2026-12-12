@@ -11,6 +11,7 @@ import { Account } from "./account";
 import { HubAdmin } from "./admin-workspace";
 import { Brand } from "./brand";
 import { copy } from "./copy";
+import { CancellationLedger, cancellationCopy } from "./operation-cancellations";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
@@ -19,8 +20,9 @@ const authClient = url && publishableKey ? createClient(url, publishableKey, {
   auth: { storageKey: "zooget-staff-auth", persistSession: false, detectSessionInUrl: false }
 }) : null;
 const hubSlug = "ramanathapuram-city-center";
+const isStaging = url?.replace(/\/$/, "") === "https://ylmsejecbgavymaqscjt.supabase.co";
 const allowStaffEmail = process.env.NEXT_PUBLIC_ENABLE_STAGING_STAFF_EMAIL === "true" &&
-  (url?.replace(/\/$/, "") === "https://ylmsejecbgavymaqscjt.supabase.co" ||
+  (isStaging ||
     (process.env.NODE_ENV === "development" && /^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/?$/.test(url ?? "")));
 
 const workspaceCopy = {
@@ -245,7 +247,7 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   storefront: NonNullable<typeof client>; authClient: SupabaseClient; session: Session; language: Language;
 }) {
   const [access, setAccess] = useState<"loading" | "admin" | "staff" | "error">("loading");
-  const [section, setSection] = useState<"catalog" | "delivery" | "orders">("catalog");
+  const [section, setSection] = useState<"catalog" | "delivery" | "orders" | "cancellations">("catalog");
   const [attempt, setAttempt] = useState(0);
   const labels = workspaceCopy[language];
 
@@ -272,6 +274,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
       {(["catalog", "delivery", "orders"] as const).map(view =>
         <button key={view} type="button" className="quiet" aria-pressed={section === view}
           onClick={() => setSection(view)}>{labels[view]}</button>)}
+      {isStaging && <button type="button" className="quiet" aria-pressed={section === "cancellations"}
+        onClick={() => setSection("cancellations")}>{cancellationCopy[language].title}</button>}
     </nav>}
     {access === "error" && <div className="workspace-access" role="status">
       <p>{labels.accessError}</p>
@@ -280,9 +284,11 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         setAttempt(value => value + 1);
       }}>{labels.retry}</button>
     </div>}
-    {access === "admin" && section !== "orders" ?
+    {access === "admin" && (section === "catalog" || section === "delivery") ?
       <HubAdmin client={authClient} language={language} section={section} hubSlug={hubSlug} /> :
-      <FulfillmentQueue storefront={storefront} accessToken={session.access_token} language={language} />}
+      access === "admin" && isStaging && section === "cancellations" ?
+        <CancellationLedger storefront={storefront} accessToken={session.access_token} language={language} /> :
+        <FulfillmentQueue storefront={storefront} accessToken={session.access_token} language={language} />}
   </>;
 }
 

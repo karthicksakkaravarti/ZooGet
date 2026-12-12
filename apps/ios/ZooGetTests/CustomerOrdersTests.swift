@@ -78,6 +78,88 @@ final class CustomerOrdersTests: XCTestCase {
         } catch {}
     }
 
+    func testStagingCancellationUsesTheOwnerSessionAndValidatesTheRefund() async throws {
+        let staging = URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")!
+        let confirmed = orderJSON(status: "confirmed", extra: #","can_cancel":true"#)
+        let client = StorefrontClient(
+            baseURL: staging, key: "sb_publishable_fixture", stagingOrderCancellationOptIn: true
+        ) { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer customer-session")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "apikey"), "sb_publishable_fixture")
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(url.host, staging.host)
+            if url.path == "/rest/v1/rpc/customer_orders_v4" {
+                return (Data("[\(confirmed)]".utf8), self.response(url, status: 200))
+            }
+            XCTAssertEqual(url.path, "/functions/v1/staging-order-cancellation")
+            let body = try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String]
+            XCTAssertEqual(body?["orderId"]?.uppercased(), self.orderID.uuidString)
+            if body?["action"] == "cancel" {
+                return (Data("""
+                    {"orderId":"\(self.orderID)","status":"cancelled","refundStatus":"pending","refundAmountPaise":5600}
+                    """.utf8), self.response(url, status: 200))
+            }
+            XCTAssertEqual(body?["action"], "status")
+            return (Data("""
+                {"orderId":"\(self.orderID)","status":"cancelled","refundStatus":"processed","refundAmountPaise":5500}
+                """.utf8), self.response(url, status: 200))
+        }
+        let orders = try await client.orders(accessToken: "customer-session")
+        let order = try XCTUnwrap(orders.first)
+        XCTAssertTrue(order.canCancel)
+        let refund = try await client.updateCancellation(.cancel, for: order, accessToken: "customer-session")
+        XCTAssertEqual(refund.status, .pending)
+        XCTAssertEqual(refund.amountPaise, 5600)
+        do {
+            _ = try await client.updateCancellation(.status, for: order, accessToken: "customer-session")
+            XCTFail("A refund that disagrees with the held order amount was accepted")
+        } catch {}
+    }
+
+    func testCancelledOrderProjectionRejectsMissingOrInconsistentRefundFields() throws {
+        let decoder = JSONDecoder()
+        let cancelled = try decoder.decode(CustomerOrder.self, from: Data(
+            orderJSON(status: "cancelled", extra: #","can_cancel":false,"refund_status":"processed","refund_amount_paise":5600"#).utf8
+        ))
+        XCTAssertEqual(cancelled.status, .cancelled)
+        XCTAssertEqual(cancelled.refund?.status, .processed)
+        XCTAssertFalse(cancelled.canCancel)
+
+        for payload in [
+            orderJSON(status: "cancelled", extra: #","can_cancel":true"#),
+            orderJSON(status: "cancelled", extra: #","refund_status":"not_required","refund_amount_paise":5600"#),
+            orderJSON(status: "out_for_delivery", extra: #","can_cancel":true"#),
+        ] {
+            XCTAssertThrowsError(try decoder.decode(CustomerOrder.self, from: Data(payload.utf8)))
+        }
+        let simulated = try decoder.decode(CustomerOrder.self, from: Data(
+            orderJSON(status: "cancelled", extra: #","refund_status":"not_required","refund_amount_paise":0"#).utf8
+        ))
+        XCTAssertEqual(simulated.refund?.status, .notRequired)
+        XCTAssertEqual(simulated.refund?.amountPaise, 0)
+    }
+
+    func testCancellationFlagCannotInvokeTheEdgeFunctionOnAnotherOrigin() async throws {
+        let client = StorefrontClient(
+            baseURL: origin, key: "sb_publishable_fixture", stagingOrderCancellationOptIn: true
+        ) { _ in
+            XCTFail("An unapproved origin must never receive a cancellation request")
+            throw URLError(.userAuthenticationRequired)
+        }
+        let order = try JSONDecoder().decode(CustomerOrder.self, from: Data(
+            orderJSON(status: "confirmed", extra: #","can_cancel":true"#).utf8
+        ))
+        XCTAssertFalse(client.allowsStagingOrderCancellation)
+        do {
+            _ = try await client.updateCancellation(.cancel, for: order, accessToken: "customer-session")
+            XCTFail("Cancellation was accepted with the wrong origin")
+        } catch CustomerCancellationError.disabled {}
+    }
+
+    private func orderJSON(status: String, extra: String) -> String {
+        String(orderRow.dropLast()).replacingOccurrences(of: "out_for_delivery", with: status) + extra + "}"
+    }
+
     private func response(_ url: URL, status: Int) -> HTTPURLResponse {
         HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
     }

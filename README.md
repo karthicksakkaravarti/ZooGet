@@ -66,6 +66,12 @@ Apply the staging migrations through `20261210000600_fulfillment_queue_details.s
 
 With `20261210000800_delivery_addresses.sql`, the customer iOS beta can attach a verified map pin, address line, and landmark to a stock hold. The order keeps that snapshot. Dispatchers and assigned riders see the address and landmark in the staging portal, and the assigned rider can see the same details in ZooGet Delivery. [Test the address and handoff](docs/native-apps.md#verify-delivery-address-and-handoff)
 
+### Staging cancellation and refunds
+
+Apply `20261210000900_staging_order_cancellation.sql` to ZooGet staging and deploy `staging-order-cancellation`. Enable `ZOOGET_ENABLE_RAZORPAY_TEST_REFUNDS=1` alongside the existing Razorpay Test Mode checkout configuration. The server requires the staging origin, the test gateway configuration, and a signed-in owner. To start a cancellation, the customer must be on the staging checkout tester roster and the order must still be **Confirmed**.
+
+Cancelling restores the stock and removes the order from the fulfillment queue in one transaction. A Razorpay Test Mode capture receives a full test refund for the original amount. If the provider response is interrupted, **Check refund status** reuses the same refund receipt. Simulated no-charge orders show **No refund required**. Admins can review the order reference, amount, and refund state under **Cancellations** in Hub Operations. [iPhone test steps](docs/native-apps.md#verify-cancellation-and-a-test-refund)
+
 ### Catalog and delivery area
 
 Apply the migrations in order through `20261210000400_admin_catalog_delivery.sql`. In Supabase Authentication, create a dedicated staff user. An authorized project operator grants that confirmed user's UUID the `admin` role for `ramanathapuram-city-center` in `zooget_private.hub_staff_memberships`. That role can manage the catalog and delivery area. Assign picker, dispatcher, or rider access separately when the same staff member needs it.
