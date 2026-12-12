@@ -239,6 +239,35 @@ final class StorefrontTests: XCTestCase {
     }
 
     @MainActor
+    func testDeliveredOrderShowsItemRefundAndRefreshesItsStatus() {
+        let app = launch("--uitest-item-refunds")
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+        let orders = app.buttons["open-orders"]
+        XCTAssertTrue(orders.waitForExistence(timeout: 6))
+        orders.tap()
+        let order = app.buttons["customer-order-A5416653-5459-4809-A15C-ADCD058C2330"]
+        XCTAssertTrue(order.waitForExistence(timeout: 6))
+        order.tap()
+
+        let refundID = "14742CAB-96B5-4F27-81E8-692B26E7DBF1"
+        let item = app.descendants(matching: .any)["order-item-refund-\(refundID)"]
+        let status = app.staticTexts["order-item-refund-status-\(refundID)"]
+        XCTAssertTrue(app.staticTexts["order-item-refunds"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["order-status-delivered"].exists)
+        XCTAssertTrue(item.exists)
+        XCTAssertTrue(app.staticTexts["Tomatoes × 1"].exists)
+        XCTAssertTrue(item.label.contains("₹28"))
+        XCTAssertEqual(status.label, "Test refund pending")
+        XCTAssertFalse(app.buttons["show-delivery-pin"].exists)
+        XCTAssertFalse(app.buttons["cancel-customer-order"].exists)
+
+        app.buttons["refresh-orders"].tap()
+        expectation(for: NSPredicate(format: "label == %@", "Test refund complete"), evaluatedWith: status)
+        waitForExpectations(timeout: 6)
+    }
+
+    @MainActor
     func testDeliveryAddressAllowsAManualPinAndAppearsOnThePaidOrder() {
         let app = launch("--uitest-delivery-address")
         defer { app.terminate() }

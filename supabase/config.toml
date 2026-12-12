@@ -21,3 +21,6 @@ verify_jwt = true
 
 [functions.staging-order-cancellation]
 verify_jwt = true
+
+[functions.staging-item-refund]
+verify_jwt = true

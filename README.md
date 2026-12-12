@@ -72,6 +72,12 @@ Apply `20261210000900_staging_order_cancellation.sql` to ZooGet staging and depl
 
 Cancelling restores the stock and removes the order from the fulfillment queue in one transaction. A Razorpay Test Mode capture receives a full test refund for the original amount. If the provider response is interrupted, **Check refund status** reuses the same refund receipt. Simulated no-charge orders show **No refund required**. Admins can review the order reference, amount, and refund state under **Cancellations** in Hub Operations. [iPhone test steps](docs/native-apps.md#verify-cancellation-and-a-test-refund)
 
+### Staging item refunds
+
+Apply `20261210001000_staging_item_refunds.sql` and deploy `staging-item-refund` to ZooGet staging. Enable `ZOOGET_ENABLE_RAZORPAY_TEST_ITEM_REFUNDS=1` with the existing Test Mode payments and refunds configuration.
+
+In **Hub Operations → Item refunds**, an active hub admin can find a delivered Razorpay Test Mode order, choose an item and quantity, select **Missing item** or **Damaged item**, then review and submit the refund. The server uses the amount paid per unit and checks the remaining item quantity and refundable amount. Each request has an immutable receipt for retry. Pending refunds can be checked in the portal, and the customer can see them in iPhone Orders. The order stays **Delivered** and its stock counts stay as recorded at fulfillment. [Test an item refund](docs/native-apps.md#verify-an-item-refund)
+
 ### Catalog and delivery area
 
 Apply the migrations in order through `20261210000400_admin_catalog_delivery.sql`. In Supabase Authentication, create a dedicated staff user. An authorized project operator grants that confirmed user's UUID the `admin` role for `ramanathapuram-city-center` in `zooget_private.hub_staff_memberships`. That role can manage the catalog and delivery area. Assign picker, dispatcher, or rider access separately when the same staff member needs it.

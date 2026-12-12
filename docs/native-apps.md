@@ -20,6 +20,7 @@ ZooGet has five client targets. The native builds are being evaluated alongside 
 6. Complete a Razorpay Test Mode payment inside the customer iOS app. Verify the resulting order and repeat with an interrupted payment to check recovery. [iPhone test steps](#pay-for-a-staging-order-on-iphone)
 7. Set a delivery pin and landmark before payment. Check that the same address reaches the order, Hub Operations, and the assigned rider. [Delivery address test steps](#verify-delivery-address-and-handoff)
 8. Cancel a confirmed test order before picking and verify stock and the refund status. [Cancellation test steps](#verify-cancellation-and-a-test-refund)
+9. Refund one missing or damaged item from a delivered Test Mode order. Check the amount and status on the customer iPhone. [Item refund test steps](#verify-an-item-refund)
 
 ## Build locally
 
@@ -127,6 +128,16 @@ Use **ZooGet customer 0.1.0 (10)** from **ZooGet Internal**. Place a new Razorpa
 3. In **Hub Operations → Cancellations**, match the order reference and refund amount. Check that the order is gone from **Order queue** and that its stock has returned. Try another test order after starting picking and verify the customer cancellation action is unavailable.
 
 Archive the customer app with `ZOOGET_ENABLE_STAGING_ORDER_CANCELLATION=1` after deploying the [staging cancellation backend](../README.md#staging-cancellation-and-refunds). The opt-in uses `customer_orders_v4` so the owner can see cancelled orders and refund status. The earlier customer apps use their existing order APIs.
+
+## Verify an item refund
+
+Use **ZooGet customer 0.1.0 (11)** from **ZooGet Internal**. Place a Razorpay Test Mode order with at least two units or products, then pick, dispatch, and deliver it using the PIN.
+
+1. Open [Hub Operations](https://zoo-get.vercel.app/operations) as a staging hub admin and choose **Item refunds**. Search for the delivered order reference.
+2. Select one item, the quantity to refund, and the reason. Tap **Review test refund** and verify the amount matches the price paid for that quantity. Tap **Submit test refund**. For a pending refund, choose **Check refund status**.
+3. Open the order on the customer iPhone and refresh. Check the item, quantity, amount, and status in **Item refunds**. The order stays **Delivered**.
+
+Archive with `ZOOGET_ENABLE_STAGING_ITEM_REFUNDS=1` after applying the [staging item refund setup](../README.md#staging-item-refunds). The customer app reads the owner-only refund history from `customer_orders_v5`. Hub Operations uses the admin-only ledger and the separate staging Edge Function to submit a refund.
 
 ## Verify native orders and delivery tracking
 

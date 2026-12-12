@@ -55,11 +55,44 @@ const orderStatuses = ["confirmed", "picking", "packed", "out_for_delivery", "de
 const hubRoles = ["picker", "dispatcher", "rider"] as const;
 const fulfillmentActions = ["start_picking", "pack", "assign_rider", "dispatch", "deliver"] as const;
 const cancellationRefundStatuses = ["pending", "processed", "failed", "not_required"] as const;
+const itemRefundStatuses = ["pending", "processed", "failed"] as const;
+const itemRefundReasons = ["missing", "damaged"] as const;
+const itemRefundErrors = [
+  "forbidden", "unauthorized", "item_refund_disabled", "not_refundable", "refund_not_found",
+  "request_conflict", "refund_in_progress", "refund_quantity_exceeded", "refund_amount_exceeded", "refund_amount_too_small"
+] as const;
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 export type OrderStatus = (typeof orderStatuses)[number];
 export type HubRole = (typeof hubRoles)[number];
 export type FulfillmentAction = (typeof fulfillmentActions)[number];
 export type CancellationRefundStatus = (typeof cancellationRefundStatuses)[number];
+export type ItemRefundReason = (typeof itemRefundReasons)[number];
+export type ItemRefundErrorCode = (typeof itemRefundErrors)[number] | "unknown";
+
+export type ItemRefundRequest = { orderId: string; requestId: string; productId: string; quantity: number; reason: ItemRefundReason };
+export type ItemRefund = Omit<ItemRefundRequest, "orderId"> & {
+  refundId: string;
+  status: (typeof itemRefundStatuses)[number];
+  amountPaise: number;
+};
+export type ItemRefundOrder = {
+  orderId: string;
+  createdAt: string;
+  subtotalPaise: number;
+  items: CheckoutReservation["items"];
+  refunds: ItemRefund[];
+};
+
+export class ItemRefundError extends Error {
+  readonly code: ItemRefundErrorCode;
+
+  constructor(code: ItemRefundErrorCode) {
+    super(code);
+    this.name = "ItemRefundError";
+    this.code = code;
+  }
+}
 
 export type CancellationRefund = {
   orderId: string;
@@ -328,6 +361,45 @@ function parseHubFulfillment(data: unknown): HubFulfillment {
   return { roles, riders, orders };
 }
 
+function parseItemRefund(row: unknown): ItemRefund {
+  if (!isRecord(row)) throw new ItemRefundError("unknown");
+  const { refund_id, request_id, product_id, quantity, reason, status, amount_paise } = row;
+  if (typeof refund_id !== "string" || !uuid.test(refund_id) ||
+      typeof request_id !== "string" || !uuid.test(request_id) ||
+      typeof product_id !== "string" || !uuid.test(product_id) ||
+      typeof quantity !== "number" || !Number.isInteger(quantity) || quantity < 1 || quantity > 99 ||
+      !isMember(reason, itemRefundReasons) || !isMember(status, itemRefundStatuses) ||
+      typeof amount_paise !== "number" || !Number.isSafeInteger(amount_paise) || amount_paise < 100) {
+    throw new ItemRefundError("unknown");
+  }
+  return { refundId: refund_id, requestId: request_id, productId: product_id, quantity, reason, status, amountPaise: amount_paise };
+}
+
+function parseItemRefundOrder(row: unknown): ItemRefundOrder {
+  if (!isRecord(row)) throw new ItemRefundError("unknown");
+  const { order_id, created_at, subtotal_paise, item_refunds } = row;
+  if (typeof order_id !== "string" || !uuid.test(order_id) ||
+      typeof created_at !== "string" || !Number.isFinite(Date.parse(created_at)) ||
+      typeof subtotal_paise !== "number" || !Number.isSafeInteger(subtotal_paise) || subtotal_paise < 100 ||
+      !Array.isArray(item_refunds)) throw new ItemRefundError("unknown");
+  const items = parseCheckoutItems(row.items, subtotal_paise);
+  const refunds = item_refunds.map(parseItemRefund);
+  const counts = new Map<string, number>();
+  for (const refund of refunds) {
+    const item = items.find(({ productId }) => productId === refund.productId);
+    if (!item || item.quantity < refund.quantity || item.unitPricePaise * refund.quantity !== refund.amountPaise ||
+        refund.amountPaise >= subtotal_paise) throw new ItemRefundError("unknown");
+    if (refund.status === "failed") continue;
+    const count = (counts.get(item.productId) ?? 0) + refund.quantity;
+    if (count > item.quantity) throw new ItemRefundError("unknown");
+    counts.set(item.productId, count);
+  }
+  if (new Set(refunds.map(({ refundId }) => refundId)).size !== refunds.length ||
+      new Set(refunds.map(({ requestId }) => requestId)).size !== refunds.length ||
+      refunds.filter(({ status }) => status === "pending").length > 1) throw new ItemRefundError("unknown");
+  return { orderId: order_id, createdAt: created_at, subtotalPaise: subtotal_paise, items, refunds };
+}
+
 export function createStorefrontClient({ url, publishableKey }: { url: string; publishableKey: string }) {
   const base = url.replace(/\/+$/, "");
 
@@ -396,6 +468,29 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
     } catch (error) {
       if (error instanceof FulfillmentError) throw error;
       throw new FulfillmentError("unknown");
+    }
+  }
+
+  async function itemRefundRequest(
+    body: ({ action: "refund" } & ItemRefundRequest) | ({ action: "status" } & Pick<ItemRefundRequest, "orderId" | "requestId">),
+    accessToken: string
+  ) {
+    if (!accessToken) throw new ItemRefundError("forbidden");
+    if (base !== "https://ylmsejecbgavymaqscjt.supabase.co") throw new ItemRefundError("item_refund_disabled");
+    try {
+      const { ok, data } = await postJson("/functions/v1/staging-item-refund", body, accessToken, 30_000);
+      if (!ok) throw new ItemRefundError(isRecord(data) && isMember(data.code, itemRefundErrors) ? data.code : "unknown");
+      if (!isRecord(data) || data.orderId !== body.orderId || data.requestId !== body.requestId) throw new ItemRefundError("unknown");
+      const refund = parseItemRefund({
+        refund_id: data.refundId, request_id: data.requestId, product_id: data.productId,
+        quantity: data.quantity, reason: data.reason, status: data.status, amount_paise: data.amountPaise
+      });
+      if (body.action === "refund" && (refund.productId !== body.productId || refund.quantity !== body.quantity ||
+          refund.reason !== body.reason)) throw new ItemRefundError("unknown");
+      return refund;
+    } catch (error) {
+      if (error instanceof ItemRefundError) throw error;
+      throw new ItemRefundError("unknown");
     }
   }
 
@@ -478,6 +573,22 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
       });
       if (new Set(refunds.map(({ orderId }) => orderId)).size !== refunds.length) throw new FulfillmentError("unknown");
       return refunds;
+    },
+
+    async getHubItemRefundOrders(accessToken: string): Promise<ItemRefundOrder[]> {
+      const data = await fulfillmentRpc("hub_item_refund_orders_v1", { p_hub_slug: cityCenterHubSlug }, accessToken);
+      if (!Array.isArray(data) || data.length > 25) throw new ItemRefundError("unknown");
+      const orders = data.map(parseItemRefundOrder);
+      if (new Set(orders.map(({ orderId }) => orderId)).size !== orders.length) throw new ItemRefundError("unknown");
+      return orders;
+    },
+
+    refundOrderItem(request: ItemRefundRequest, accessToken: string) {
+      return itemRefundRequest({ action: "refund", ...request }, accessToken);
+    },
+
+    checkItemRefund(orderId: string, requestId: string, accessToken: string) {
+      return itemRefundRequest({ action: "status", orderId, requestId }, accessToken);
     },
 
     async advanceFulfillment(request: FulfillmentRequest, accessToken: string) {

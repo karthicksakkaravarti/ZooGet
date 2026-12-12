@@ -17,6 +17,25 @@ struct CustomerOrderRefund: Equatable {
     }
 }
 
+struct CustomerOrderItemRefund: Decodable, Identifiable {
+    enum Status: String, Decodable {
+        case pending, processed, failed
+    }
+
+    let id: UUID
+    let productID: UUID
+    let quantity: Int
+    let status: Status
+    let amountPaise: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id = "refund_id"
+        case productID = "product_id"
+        case quantity, status
+        case amountPaise = "amount_paise"
+    }
+}
+
 enum CustomerCancellationAction: String, Encodable {
     case cancel, status
 }
@@ -45,6 +64,7 @@ struct CustomerOrder: Decodable, Identifiable {
     let deliveryAddress: DeliveryAddressDetails?
     let canCancel: Bool
     let refund: CustomerOrderRefund?
+    let itemRefunds: [CustomerOrderItemRefund]
 
     enum CodingKeys: String, CodingKey {
         case id = "order_id"
@@ -57,6 +77,7 @@ struct CustomerOrder: Decodable, Identifiable {
         case canCancel = "can_cancel"
         case refundStatus = "refund_status"
         case refundAmount = "refund_amount_paise"
+        case itemRefunds = "item_refunds"
     }
 
     init(from decoder: Decoder) throws {
@@ -99,6 +120,35 @@ struct CustomerOrder: Decodable, Identifiable {
             }
             refund = nil
         }
+
+        let itemRefunds = fields.contains(.itemRefunds)
+            ? try fields.decode([CustomerOrderItemRefund].self, forKey: .itemRefunds)
+            : []
+        guard Self.validItemRefunds(itemRefunds, status: status, items: lines, subtotal: subtotal) else {
+            throw DecodingError.dataCorruptedError(forKey: .itemRefunds, in: fields, debugDescription: "Invalid item refunds")
+        }
+        self.itemRefunds = itemRefunds
+    }
+
+    private static func validItemRefunds(
+        _ refunds: [CustomerOrderItemRefund], status: Status, items: [CheckoutReservation.Item], subtotal: Int
+    ) -> Bool {
+        if refunds.isEmpty { return true }
+        guard status == .delivered, Set(refunds.map(\.id)).count == refunds.count,
+              refunds.lazy.filter({ $0.status == .pending }).prefix(2).count <= 1 else { return false }
+
+        let itemsByID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        var claimedUnits: [UUID: Int] = [:]
+        for refund in refunds {
+            guard let item = itemsByID[refund.productID], (1...item.quantity).contains(refund.quantity),
+                  refund.amountPaise == refund.quantity * item.unitPricePaise,
+                  refund.amountPaise >= 100, refund.amountPaise < subtotal else { return false }
+            if refund.status != .failed {
+                claimedUnits[item.id, default: 0] += refund.quantity
+                guard claimedUnits[item.id, default: 0] <= item.quantity else { return false }
+            }
+        }
+        return true
     }
 
     private init(id: UUID, reservationID: UUID, status: Status, items: [CheckoutReservation.Item], createdAt: Date) {
@@ -111,6 +161,7 @@ struct CustomerOrder: Decodable, Identifiable {
         deliveryAddress = nil
         canCancel = false
         refund = nil
+        itemRefunds = []
     }
 
     init(cancelled order: CustomerOrder, refund: CustomerOrderRefund) {
@@ -123,6 +174,7 @@ struct CustomerOrder: Decodable, Identifiable {
         deliveryAddress = order.deliveryAddress
         canCancel = false
         self.refund = refund
+        itemRefunds = []
     }
 
     static var samples: [CustomerOrder] {

@@ -32,7 +32,7 @@ function verifyRefund(value: unknown, attempt: RefundAttempt) {
 }
 
 export async function reconcileTestRefund(
-  config: RazorpayConfig, fetcher: typeof fetch, attempt: RefundAttempt
+  config: RazorpayConfig, fetcher: typeof fetch, attempt: RefundAttempt, kind: 'full' | 'partial' = 'full'
 ) {
   if (!testKeyId.test(config.keyId) || !providerPaymentId.test(attempt.paymentId) ||
       (attempt.refundId !== null && !providerRefundId.test(attempt.refundId)) ||
@@ -44,18 +44,67 @@ export async function reconcileTestRefund(
   const paymentUrl = `https://api.razorpay.com/v1/payments/${attempt.paymentId}`;
   const Authorization = `Basic ${btoa(`${config.keyId}:${config.keySecret}`)}`;
 
-  async function findExisting() {
-    const { response, data } = await fetchJson(fetcher, `${paymentUrl}/refunds?count=100`, {
+  async function refundPage(skip = 0) {
+    const query = new URLSearchParams({ count: '100' });
+    if (skip > 0) query.set('skip', String(skip));
+    const { response, data } = await fetchJson(fetcher, `${paymentUrl}/refunds?${query}`, {
       headers: { Authorization }, redirect: 'error'
     });
     if (!response.ok) throw pending();
     const { items } = record(data);
-    if (!Array.isArray(items)) throw pending();
+    if (!Array.isArray(items) || items.length > 100) throw pending();
+    return items;
+  }
+
+  async function fullRefundHistory() {
+    const items = await refundPage();
     const matches = items.filter((item) => record(item).receipt === attempt.receipt);
-    if (matches.length === 1) return verifyRefund(matches[0], attempt);
+    if (matches.length === 1) return { existing: verifyRefund(matches[0], attempt), previousAmount: 0 };
     // An unrelated refund can already have consumed this payment's refundable amount.
     if (items.length > 0) throw pending();
-    return null;
+    return { existing: null, previousAmount: 0 };
+  }
+
+  async function partialRefundHistory() {
+    const seen = new Set<string>();
+    let existing: ReturnType<typeof verifyRefund> | null = null;
+    let previousAmount = 0;
+    for (let skip = 0; ; skip += 100) {
+      const items = await refundPage(skip);
+      for (const item of items) {
+        const { id, entity, payment_id, amount, currency, status, receipt } = record(item);
+        if (typeof id !== 'string' || !providerRefundId.test(id) || seen.has(id) ||
+            entity !== 'refund' || payment_id !== attempt.paymentId || currency !== 'INR' ||
+            typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 100 ||
+            !isProviderRefundStatus(status)) {
+          throw pending();
+        }
+        seen.add(id);
+        if (receipt === attempt.receipt) {
+          if (existing) throw pending();
+          existing = verifyRefund(item, attempt);
+        } else if (status !== 'failed') {
+          previousAmount += amount;
+          if (!Number.isSafeInteger(previousAmount)) throw pending();
+        }
+      }
+      if (items.length < 100) return { existing, previousAmount };
+    }
+  }
+
+  async function assertPartialBalance(previousAmount: number) {
+    const { response, data } = await fetchJson(fetcher, paymentUrl, {
+      headers: { Authorization }, redirect: 'error'
+    });
+    if (!response.ok) throw pending();
+    const { id, entity, amount, amount_refunded, status, currency, captured } = record(data);
+    if (id !== attempt.paymentId || entity !== 'payment' || status !== 'captured' ||
+        currency !== 'INR' || captured !== true ||
+        typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount <= attempt.amountPaise ||
+        typeof amount_refunded !== 'number' || !Number.isSafeInteger(amount_refunded) || amount_refunded < 0 ||
+        Math.max(amount_refunded, previousAmount) > amount - attempt.amountPaise) {
+      throw pending();
+    }
   }
 
   if (attempt.refundId !== null) {
@@ -66,8 +115,10 @@ export async function reconcileTestRefund(
     return verifyRefund(data, attempt);
   }
 
-  const existing = await findExisting();
-  if (existing) return existing;
+  const findExisting = kind === 'partial' ? partialRefundHistory : fullRefundHistory;
+  const history = await findExisting();
+  if (history.existing) return history.existing;
+  if (kind === 'partial') await assertPartialBalance(history.previousAmount);
 
   let created: unknown;
   try {
@@ -82,7 +133,7 @@ export async function reconcileTestRefund(
   } catch {
     // The provider can create the refund even if the response is lost or a retry conflicts.
     const recovered = await findExisting();
-    if (recovered) return recovered;
+    if (recovered.existing) return recovered.existing;
     throw pending();
   }
   return verifyRefund(created, attempt);

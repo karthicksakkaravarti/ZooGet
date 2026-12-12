@@ -156,6 +156,80 @@ final class CustomerOrdersTests: XCTestCase {
         } catch CustomerCancellationError.disabled {}
     }
 
+    func testStagingItemRefundHistoryUsesTheOwnerSessionWithoutCountingFailedRetries() async throws {
+        let staging = URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")!
+        let payload = orderWithItemRefunds([
+            itemRefund("10000000-0000-4000-8000-000000000001", status: "failed"),
+            itemRefund("10000000-0000-4000-8000-000000000002", status: "processed"),
+            itemRefund("10000000-0000-4000-8000-000000000003", status: "pending")
+        ])
+        let client = StorefrontClient(
+            baseURL: staging, key: "sb_publishable_fixture", stagingOrderCancellationOptIn: true,
+            stagingItemRefundsOptIn: true
+        ) { request in
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(url.path, "/rest/v1/rpc/customer_orders_v5")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer customer-session")
+            return (Data("[\(payload)]".utf8), self.response(url, status: 200))
+        }
+
+        let orders = try await client.orders(accessToken: "customer-session")
+        let order = try XCTUnwrap(orders.first)
+        XCTAssertEqual(order.status, .delivered)
+        XCTAssertEqual(order.itemRefunds.map(\.status), [.failed, .processed, .pending])
+        XCTAssertEqual(order.itemRefunds.map(\.amountPaise), [2800, 2800, 2800])
+        XCTAssertNil(order.refund)
+        XCTAssertFalse(order.canCancel)
+    }
+
+    func testItemRefundProjectionRejectsMalformedAndUnmatchedClaims() throws {
+        let one = "10000000-0000-4000-8000-000000000001"
+        let two = "10000000-0000-4000-8000-000000000002"
+        let three = "10000000-0000-4000-8000-000000000003"
+        let processed = itemRefund(one, status: "processed")
+        let invalidOrders = [
+            orderWithItemRefunds([processed], status: "out_for_delivery"),
+            orderWithItemRefunds([processed, processed]),
+            orderWithItemRefunds([itemRefund(one, status: "not_required")]),
+            orderWithItemRefunds([itemRefund(one, status: "processed", amount: 2799)]),
+            orderWithItemRefunds([itemRefund(one, status: "processed", quantity: 2, amount: 5600)]),
+            orderWithItemRefunds([itemRefund(one, status: "processed", product: two)]),
+            orderWithItemRefunds([itemRefund(one, status: "pending"), itemRefund(two, status: "pending")]),
+            orderWithItemRefunds([processed, itemRefund(two, status: "processed"), itemRefund(three, status: "pending")]),
+            orderJSON(status: "delivered", extra: #","item_refunds":null"#)
+        ]
+        for payload in invalidOrders {
+            XCTAssertThrowsError(try JSONDecoder().decode(CustomerOrder.self, from: Data(payload.utf8)))
+        }
+        XCTAssertTrue(try JSONDecoder().decode(CustomerOrder.self, from: Data(orderRow.utf8)).itemRefunds.isEmpty)
+    }
+
+    func testItemRefundFlagPreservesLegacyOrderHistoryOnAnUnapprovedOrigin() async throws {
+        let client = StorefrontClient(
+            baseURL: origin, key: "sb_publishable_fixture", stagingItemRefundsOptIn: true
+        ) { request in
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(url.path, "/rest/v1/rpc/customer_orders_v2")
+            return (Data("[\(self.orderRow)]".utf8), self.response(url, status: 200))
+        }
+        XCTAssertFalse(client.allowsStagingItemRefunds)
+        let orders = try await client.orders(accessToken: "customer-session")
+        XCTAssertTrue(orders.first?.itemRefunds.isEmpty == true)
+    }
+
+    private func orderWithItemRefunds(_ refunds: [String], status: String = "delivered") -> String {
+        orderJSON(status: status, extra: ",\"item_refunds\":[\(refunds.joined(separator: ","))]")
+    }
+
+    private func itemRefund(
+        _ id: String, status: String, quantity: Int = 1, amount: Int = 2800,
+        product: String = "4edfe3f1-846c-42a3-9028-a47cedf373f0"
+    ) -> String {
+        """
+        {"refund_id":"\(id)","product_id":"\(product)","quantity":\(quantity),"status":"\(status)","amount_paise":\(amount)}
+        """
+    }
+
     private func orderJSON(status: String, extra: String) -> String {
         String(orderRow.dropLast()).replacingOccurrences(of: "out_for_delivery", with: status) + extra + "}"
     }

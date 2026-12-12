@@ -12,6 +12,7 @@ import { HubAdmin } from "./admin-workspace";
 import { Brand } from "./brand";
 import { copy } from "./copy";
 import { CancellationLedger, cancellationCopy } from "./operation-cancellations";
+import { ItemRefundWorkspace, itemRefundCopy } from "./operation-item-refunds";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
@@ -247,7 +248,7 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   storefront: NonNullable<typeof client>; authClient: SupabaseClient; session: Session; language: Language;
 }) {
   const [access, setAccess] = useState<"loading" | "admin" | "staff" | "error">("loading");
-  const [section, setSection] = useState<"catalog" | "delivery" | "orders" | "cancellations">("catalog");
+  const [section, setSection] = useState<"catalog" | "delivery" | "orders" | "cancellations" | "itemRefunds">("catalog");
   const [attempt, setAttempt] = useState(0);
   const labels = workspaceCopy[language];
 
@@ -269,6 +270,16 @@ function HubWorkspace({ storefront, authClient, session, language }: {
 
   if (access === "loading") return <p role="status">{labels.checking}</p>;
 
+  let content = <FulfillmentQueue storefront={storefront} accessToken={session.access_token} language={language} />;
+  if (access === "admin" && (section === "catalog" || section === "delivery")) {
+    content = <HubAdmin client={authClient} language={language} section={section} hubSlug={hubSlug} />;
+  } else if (access === "admin" && isStaging && section === "cancellations") {
+    content = <CancellationLedger storefront={storefront} accessToken={session.access_token} language={language} />;
+  } else if (access === "admin" && isStaging && section === "itemRefunds") {
+    content = <ItemRefundWorkspace storefront={storefront} accessToken={session.access_token}
+      actorId={session.user.id} language={language} />;
+  }
+
   return <>
     {access === "admin" && <nav className="workspace-sections" aria-label={labels.sections}>
       {(["catalog", "delivery", "orders"] as const).map(view =>
@@ -276,6 +287,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
           onClick={() => setSection(view)}>{labels[view]}</button>)}
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "cancellations"}
         onClick={() => setSection("cancellations")}>{cancellationCopy[language].title}</button>}
+      {isStaging && <button type="button" className="quiet" aria-pressed={section === "itemRefunds"}
+        onClick={() => setSection("itemRefunds")}>{itemRefundCopy[language].title}</button>}
     </nav>}
     {access === "error" && <div className="workspace-access" role="status">
       <p>{labels.accessError}</p>
@@ -284,11 +297,7 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         setAttempt(value => value + 1);
       }}>{labels.retry}</button>
     </div>}
-    {access === "admin" && (section === "catalog" || section === "delivery") ?
-      <HubAdmin client={authClient} language={language} section={section} hubSlug={hubSlug} /> :
-      access === "admin" && isStaging && section === "cancellations" ?
-        <CancellationLedger storefront={storefront} accessToken={session.access_token} language={language} /> :
-        <FulfillmentQueue storefront={storefront} accessToken={session.access_token} language={language} />}
+    {content}
   </>;
 }
 

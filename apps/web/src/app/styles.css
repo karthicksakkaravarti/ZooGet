@@ -129,6 +129,9 @@ dialog::backdrop { background: rgb(11 34 69 / 55%); }
 .operation-form label { display: grid; gap: 5px; font-size: 13px; font-weight: 700; }
 .operation-form input, .operation-form select { max-width: 100%; width: 190px; }
 .operation-form select { min-height: 44px; padding: 7px 8px; border: 1px solid var(--field-border); border-radius: 9px; background: var(--paper); color: var(--navy); font: inherit; }
+.operation-refund-review, .operation-refund-history { display: grid; gap: 8px; }
+.operation-refund-history { list-style: none; margin: 0; padding: 0; }
+.operation-refund-history li { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
 
 @media (max-width: 1000px) {
   .shell { width: calc(100% - 48px); }

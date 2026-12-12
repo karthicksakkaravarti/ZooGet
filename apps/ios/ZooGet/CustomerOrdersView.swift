@@ -167,6 +167,9 @@ struct CustomerOrdersView: View {
                     if order.refund != nil || model.canCancel(order) || model.cancellationFeedback(for: order.id) != nil {
                         detailsCard { cancellationDetails(order) }
                     }
+                    if !order.itemRefunds.isEmpty {
+                        detailsCard { itemRefundDetails(order) }
+                    }
                     if let address = order.deliveryAddress {
                         detailsCard {
                             Text(language.deliveryAddressCopy.title).font(.headline).accessibilityAddTraits(.isHeader)
@@ -291,6 +294,30 @@ struct CustomerOrdersView: View {
             case .noLongerAvailable, .unavailable, .uncertain:
                 Text(language.cancellationFeedback(feedback)).font(.footnote).foregroundStyle(Brand.muted)
                     .accessibilityIdentifier("order-cancellation-message")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func itemRefundDetails(_ order: CustomerOrder) -> some View {
+        Text(language == .tamil ? "பொருட்களுக்கான சோதனைத் திருப்புத் தொகைகள்" : "Test item refunds")
+            .font(.headline)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("order-item-refunds")
+        ForEach(order.itemRefunds) { refund in
+            if let item = order.items.first(where: { $0.id == refund.productID }) {
+                VStack(alignment: .leading, spacing: 4) {
+                    LabeledContent {
+                        Text(language.price(refund.amountPaise))
+                    } label: {
+                        Text("\(language == .tamil ? item.nameTa : item.nameEn) × \(refund.quantity.formatted())")
+                    }
+                    .accessibilityIdentifier("order-item-refund-\(refund.id.uuidString)")
+                    Text(language.itemRefundStatus(refund.status))
+                        .font(.footnote)
+                        .foregroundStyle(Brand.muted)
+                        .accessibilityIdentifier("order-item-refund-status-\(refund.id.uuidString)")
+                }
             }
         }
     }
@@ -467,6 +494,14 @@ extension Language {
         case (.tamil, .processed): "சோதனைத் தொகை திருப்பித் தரப்பட்டது"
         case (.tamil, .failed): "சோதனைத் தொகையைத் திருப்பித் தர ஆய்வு தேவை"
         case (.tamil, .notRequired): "பெறப்பட்ட கட்டணம் ₹0"
+        }
+    }
+
+    fileprivate func itemRefundStatus(_ status: CustomerOrderItemRefund.Status) -> String {
+        switch status {
+        case .pending: refundStatus(.pending)
+        case .processed: refundStatus(.processed)
+        case .failed: refundStatus(.failed)
         }
     }
 

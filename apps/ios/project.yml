@@ -40,6 +40,7 @@ targets:
         ZooGetStagingTestCheckout: $(ZOOGET_ENABLE_STAGING_TEST_CHECKOUT)
         ZooGetStagingRazorpayCheckout: $(ZOOGET_ENABLE_STAGING_RAZORPAY_CHECKOUT)
         ZooGetStagingOrderCancellation: $(ZOOGET_ENABLE_STAGING_ORDER_CANCELLATION)
+        ZooGetStagingItemRefunds: $(ZOOGET_ENABLE_STAGING_ITEM_REFUNDS)
         ZooGetDeliveryAddress: $(ZOOGET_ENABLE_DELIVERY_ADDRESS)
         UILaunchScreen:
           UIColorName: LaunchBackground
