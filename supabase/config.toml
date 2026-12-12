@@ -24,3 +24,6 @@ verify_jwt = true
 
 [functions.staging-item-refund]
 verify_jwt = true
+
+[functions.staging-capture-refund]
+verify_jwt = true

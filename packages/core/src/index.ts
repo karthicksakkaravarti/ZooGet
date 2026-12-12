@@ -56,6 +56,8 @@ const hubRoles = ["picker", "dispatcher", "rider"] as const;
 const fulfillmentActions = ["start_picking", "pack", "assign_rider", "dispatch", "deliver"] as const;
 const cancellationRefundStatuses = ["pending", "processed", "failed", "not_required"] as const;
 const itemRefundStatuses = ["pending", "processed", "failed"] as const;
+const captureReviewStatuses = ["needs_review", ...itemRefundStatuses] as const;
+const captureRefundErrors = ["capture_refund_disabled", "refund_not_found", "refund_not_started", "forbidden", "unauthorized"] as const;
 const itemRefundReasons = ["missing", "damaged"] as const;
 const itemRefundErrors = [
   "forbidden", "unauthorized", "item_refund_disabled", "not_refundable", "refund_not_found",
@@ -69,6 +71,25 @@ export type FulfillmentAction = (typeof fulfillmentActions)[number];
 export type CancellationRefundStatus = (typeof cancellationRefundStatuses)[number];
 export type ItemRefundReason = (typeof itemRefundReasons)[number];
 export type ItemRefundErrorCode = (typeof itemRefundErrors)[number] | "unknown";
+export type CaptureRefundErrorCode = (typeof captureRefundErrors)[number] | "unknown";
+
+export type CaptureReview = {
+  caseId: string;
+  receivedAt: string;
+  amountPaise: number;
+  status: (typeof captureReviewStatuses)[number];
+  orderId: string | null;
+};
+
+export class CaptureRefundError extends Error {
+  readonly code: CaptureRefundErrorCode;
+
+  constructor(code: CaptureRefundErrorCode) {
+    super(code);
+    this.name = "CaptureRefundError";
+    this.code = code;
+  }
+}
 
 export type ItemRefundRequest = { orderId: string; requestId: string; productId: string; quantity: number; reason: ItemRefundReason };
 export type ItemRefund = Omit<ItemRefundRequest, "orderId"> & {
@@ -494,6 +515,24 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
     }
   }
 
+  async function captureRefundRequest(
+    action: "refund" | "status", capture: Pick<CaptureReview, "caseId" | "amountPaise">, accessToken: string
+  ) {
+    if (!accessToken) throw new CaptureRefundError("forbidden");
+    if (base !== "https://ylmsejecbgavymaqscjt.supabase.co") throw new CaptureRefundError("capture_refund_disabled");
+    try {
+      const { caseId, amountPaise } = capture;
+      const { ok, data } = await postJson("/functions/v1/staging-capture-refund", { action, caseId }, accessToken, 30_000);
+      if (!ok) throw new CaptureRefundError(isRecord(data) && isMember(data.code, captureRefundErrors) ? data.code : "unknown");
+      if (!isRecord(data) || data.caseId !== caseId || data.amountPaise !== amountPaise ||
+          !isMember(data.status, itemRefundStatuses)) throw new CaptureRefundError("unknown");
+      return { caseId, amountPaise, status: data.status };
+    } catch (error) {
+      if (error instanceof CaptureRefundError) throw error;
+      throw new CaptureRefundError("unknown");
+    }
+  }
+
   return {
     async getCatalog() {
       const rows = await rpc("storefront_catalog_v1", { p_hub_slug: cityCenterHubSlug });
@@ -589,6 +628,33 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
 
     checkItemRefund(orderId: string, requestId: string, accessToken: string) {
       return itemRefundRequest({ action: "status", orderId, requestId }, accessToken);
+    },
+
+    async getHubCaptureRefunds(accessToken: string): Promise<CaptureReview[]> {
+      const data = await fulfillmentRpc("hub_capture_refunds_v1", { p_hub_slug: cityCenterHubSlug }, accessToken);
+      if (!Array.isArray(data) || data.length > 25) throw new CaptureRefundError("unknown");
+      const reviews = data.map(row => {
+        if (!isRecord(row)) throw new CaptureRefundError("unknown");
+        const { case_id, received_at, amount_paise, status, order_id } = row;
+        if (typeof case_id !== "string" || !uuid.test(case_id) ||
+            typeof received_at !== "string" || !Number.isFinite(Date.parse(received_at)) ||
+            typeof amount_paise !== "number" || !Number.isSafeInteger(amount_paise) || amount_paise < 100 ||
+            !isMember(status, captureReviewStatuses) ||
+            (order_id !== null && (typeof order_id !== "string" || !uuid.test(order_id)))) {
+          throw new CaptureRefundError("unknown");
+        }
+        return { caseId: case_id, receivedAt: received_at, amountPaise: amount_paise, status, orderId: order_id };
+      });
+      if (new Set(reviews.map(({ caseId }) => caseId)).size !== reviews.length) throw new CaptureRefundError("unknown");
+      return reviews;
+    },
+
+    refundCapturedPayment(capture: Pick<CaptureReview, "caseId" | "amountPaise">, accessToken: string) {
+      return captureRefundRequest("refund", capture, accessToken);
+    },
+
+    checkCaptureRefund(capture: Pick<CaptureReview, "caseId" | "amountPaise">, accessToken: string) {
+      return captureRefundRequest("status", capture, accessToken);
     },
 
     async advanceFulfillment(request: FulfillmentRequest, accessToken: string) {

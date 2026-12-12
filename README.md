@@ -78,6 +78,14 @@ Apply `20261210001000_staging_item_refunds.sql` and deploy `staging-item-refund`
 
 In **Hub Operations → Item refunds**, an active hub admin can find a delivered Razorpay Test Mode order, choose an item and quantity, select **Missing item** or **Damaged item**, then review and submit the refund. The server uses the amount paid per unit and checks the remaining item quantity and refundable amount. Each request has an immutable receipt for retry. Pending refunds can be checked in the portal, and the customer can see them in iPhone Orders. The order stays **Delivered** and its stock counts stay as recorded at fulfillment. [Test an item refund](docs/native-apps.md#verify-an-item-refund)
 
+### Staging payment review
+
+Apply `20261210001100_staging_capture_refunds.sql` and deploy `staging-capture-refund` to ZooGet staging. Enable `ZOOGET_ENABLE_RAZORPAY_TEST_CAPTURE_REFUNDS=1` with the existing Test Mode payments and refunds configuration.
+
+To test an expired hold, start Razorpay Test Mode checkout with an approved staging buyer and a test SKU, let the hold expire, then complete the test payment. The customer should see the refund-review message. Verify the late capture creates zero orders and leaves the test SKU's stock available.
+
+Sign in to [Hub Operations](https://zoo-get.vercel.app/operations) as a hub admin and open **Payment review**. Find the case by its amount and capture time, choose **Review test refund**, then choose **Submit full test refund**. If it remains pending, use **Check refund status**. Each case has a durable receipt for safe retries. An extra capture against a reservation that already has a valid order shows the related order reference so staff can identify it during review. The refund applies to the selected capture and leaves the existing order intact.
+
 ### Catalog and delivery area
 
 Apply the migrations in order through `20261210000400_admin_catalog_delivery.sql`. In Supabase Authentication, create a dedicated staff user. An authorized project operator grants that confirmed user's UUID the `admin` role for `ramanathapuram-city-center` in `zooget_private.hub_staff_memberships`. That role can manage the catalog and delivery area. Assign picker, dispatcher, or rider access separately when the same staff member needs it.
