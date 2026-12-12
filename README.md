@@ -96,6 +96,15 @@ Apply `20261210001200_staging_stock_discrepancies.sql` to ZooGet staging. Use a 
 
 If there is no replacement stock, the order stays on hold. Resolve after replenishment and physical verification.
 
+### Staging product recall rehearsal
+
+Apply `20261210001300_staging_product_recalls.sql` to ZooGet staging. Use a dedicated sandbox SKU in Ramanathapuram city center. Keep each received batch physically separate and labeled.
+
+1. In [Hub Operations](https://zoo-get.vercel.app/operations), add a disabled SKU with zero stock. Open **Product recalls** and receive a lot with its supplier, package lot code, and unit count. When a lot is exhausted, disable the SKU and finish its existing orders and holds before receiving the next lot.
+2. Place a sandbox order. Start picking as a staging picker and enter the lot code from the actual package. A trace-enabled order can be packed after all its lot codes have been verified.
+3. As a hub admin, open a recall for the selected lot and record the reason. ZooGet stops new sales of the SKU, pauses affected fulfillment, and keeps the remaining units out of checkout. Review the affected order references and their lot verification status. Untagged historical orders require a separate review.
+4. Verify another lot’s delivered order is absent from the affected list and that a fresh checkout cannot buy the recalled SKU. Inspect held orders before deciding on customer contact, refunds, or stock disposal.
+
 ### Catalog and delivery area
 
 Apply the migrations in order through `20261210000400_admin_catalog_delivery.sql`. In Supabase Authentication, create a dedicated staff user. An authorized project operator grants that confirmed user's UUID the `admin` role for `ramanathapuram-city-center` in `zooget_private.hub_staff_memberships`. That role can manage the catalog and delivery area. Assign picker, dispatcher, or rider access separately when the same staff member needs it.

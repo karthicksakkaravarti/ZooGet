@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import {
-  createStorefrontClient, formatPrice, FulfillmentError, StockDiscrepancyError,
+  createStorefrontClient, formatPrice, FulfillmentError, ProductRecallError, StockDiscrepancyError,
   type FulfillmentAction, type FulfillmentErrorCode, type FulfillmentOrder, type FulfillmentRequest,
-  type HubFulfillment, type Language, type StockDiscrepancyRequest
+  type HubFulfillment, type Language, type PickedLotConfirmation, type StockDiscrepancyRequest
 } from "@zooget/core";
 import { Account } from "./account";
 import { HubAdmin } from "./admin-workspace";
@@ -14,6 +14,7 @@ import { copy } from "./copy";
 import { CancellationLedger, cancellationCopy } from "./operation-cancellations";
 import { ItemRefundWorkspace, itemRefundCopy } from "./operation-item-refunds";
 import { PaymentReview, paymentReviewCopy } from "./operation-payment-review";
+import { ConfirmPickedLot, ProductRecalls, productRecallCopy } from "./operation-product-recalls";
 import { StockDiscrepancies, StockDiscrepancyReport, stockDiscrepancyCopy } from "./operation-stock-discrepancies";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
@@ -58,11 +59,12 @@ const workspaceCopy = {
 };
 
 type Queue = { status: "loading" | "error" | "forbidden" } | { status: "ready"; data: HubFulfillment };
-type QueueRequest = FulfillmentRequest | StockDiscrepancyRequest;
+type QueueRequest = FulfillmentRequest | StockDiscrepancyRequest | PickedLotConfirmation;
 type UpdateStatus =
-  | { state: "saving" | "updated" | "delivered" | "reported" }
+  | { state: "saving" | "updated" | "delivered" | "reported" | "lot-confirmed" }
   | { state: "fulfillment-error"; code: FulfillmentErrorCode }
-  | { state: "report-error"; code: StockDiscrepancyError["code"] };
+  | { state: "report-error"; code: StockDiscrepancyError["code"] }
+  | { state: "lot-error"; code: ProductRecallError["code"] };
 
 function routeUrl(latitude: number | null, longitude: number | null) {
   if (latitude === null || longitude === null || !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
@@ -71,7 +73,7 @@ function routeUrl(latitude: number | null, longitude: number | null) {
   return `https://www.google.com/maps/dir/?${params}`;
 }
 
-function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction, onReport }: {
+function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction, onReport, onConfirmLot }: {
   order: FulfillmentOrder;
   riders: HubFulfillment["riders"];
   language: Language;
@@ -79,10 +81,12 @@ function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction
   deliveryPartner: boolean;
   onAction: (action: FulfillmentAction, details?: Pick<FulfillmentRequest, "riderId" | "deliveryPin">) => void;
   onReport?: (productId: string, missingUnits: number) => void;
+  onConfirmLot?: (productId: string, lotCode: string) => void;
 }) {
   const labels = copy[language];
   const staff = labels.fulfillment;
   const stock = stockDiscrepancyCopy[language];
+  const recall = productRecallCopy[language];
   const route = routeUrl(order.latitude, order.longitude);
   const assignedPartner = order.riderName ?? riders.find(rider => rider.id === order.riderId)?.name;
   const date = new Intl.DateTimeFormat(language === "ta" ? "ta-IN" : "en-IN", {
@@ -122,8 +126,18 @@ function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction
       <div><dt>{staff.deliveryAddress}</dt><dd>{order.deliveryAddress.addressLine}</dd></div>
       <div><dt>{staff.landmark}</dt><dd>{order.deliveryAddress.landmark}</dd></div>
     </dl>}
-    {route && <a className="quiet operation-route" href={route} target="_blank" rel="noopener noreferrer">{staff.route}</a>}
+    {route && !order.recallHold && <a className="quiet operation-route" href={route} target="_blank" rel="noopener noreferrer">{staff.route}</a>}
     {order.stockDiscrepancy && <p role="status">{stock.paused}</p>}
+    {order.recallHold && <p role="status">{recall.hold}</p>}
+    {onConfirmLot && order.traceLots?.map(lot => {
+      const item = order.items.find(item => item.productId === lot.productId);
+      if (!item) return null;
+      if (lot.pickVerified) {
+        return <p key={lot.productId}>{recall.verified} <strong className="order-id">{lot.lotCode}</strong></p>;
+      }
+      return <ConfirmPickedLot key={lot.productId} productName={language === "ta" ? item.nameTa : item.nameEn}
+        productId={lot.productId} quantity={lot.quantity} language={language} blocked={blocked} onConfirm={onConfirmLot} />;
+    })}
     {order.allowedActions.length > 0 && <div className="operation-actions">
       {order.allowedActions.map((action) => {
         if (action === "assign_rider") return <form key={action} onSubmit={assign} className="operation-form">
@@ -166,6 +180,7 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
   const staff = labels.fulfillment;
   const workspace = workspaceCopy[language];
   const stock = stockDiscrepancyCopy[language];
+  const recall = productRecallCopy[language];
 
   const loadQueue = useCallback(async () => {
     const version = ++reads.current;
@@ -208,8 +223,11 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
     pending.current = request;
     setUpdate({ state: "saving" });
     try {
-      let state: "reported" | "delivered" | "updated";
-      if ("missingUnits" in request) {
+      let state: "reported" | "delivered" | "updated" | "lot-confirmed";
+      if ("lotCode" in request) {
+        await storefront.confirmPickedLot(request, accessToken);
+        state = "lot-confirmed";
+      } else if ("missingUnits" in request) {
         const result = await storefront.reportStockDiscrepancy(request, accessToken);
         state = result.status === "open" ? "reported" : "updated";
       } else {
@@ -222,7 +240,13 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
       await loadQueue();
     } catch (error) {
       if (!mounted.current) return;
-      if ("missingUnits" in request) {
+      if ("lotCode" in request) {
+        const code = error instanceof ProductRecallError ? error.code : "unknown";
+        if (code !== "unknown") pending.current = undefined;
+        setUpdate({ state: "lot-error", code });
+        if (code === "stale_transition" || code === "product_recall_hold" ||
+            code === "forbidden" || code === "request_conflict") await loadQueue();
+      } else if ("missingUnits" in request) {
         const code = error instanceof StockDiscrepancyError ? error.code : "unknown";
         if (code !== "unknown") pending.current = undefined;
         setUpdate({ state: "report-error", code });
@@ -233,7 +257,8 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
         if (code !== "unknown") pending.current = undefined;
         setUpdate({ state: "fulfillment-error", code });
         if (code === "stale_transition" || code === "invalid_action" || code === "invalid_rider" ||
-            code === "forbidden" || code === "request_conflict" || code === "stock_discrepancy_open") await loadQueue();
+            code === "forbidden" || code === "request_conflict" || code === "stock_discrepancy_open" ||
+            code === "product_recall_hold" || code === "lot_confirmation_required") await loadQueue();
       }
     } finally {
       working.current = false;
@@ -250,8 +275,15 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
     void send({ orderId: order.id, productId, missingUnits, requestId: crypto.randomUUID() });
   }
 
+  function confirmLot(order: FulfillmentOrder, productId: string, lotCode: string) {
+    if (pending.current || working.current || order.recallHold || order.status !== "picking" ||
+        !order.traceLots?.some(lot => lot.productId === productId && !lot.pickVerified)) return;
+    void send({ orderId: order.id, productId, lotCode });
+  }
+
   const busy = update?.state === "saving";
-  const retryable = (update?.state === "fulfillment-error" || update?.state === "report-error") && update.code === "unknown";
+  const retryable = (update?.state === "fulfillment-error" || update?.state === "report-error" ||
+    update?.state === "lot-error") && update.code === "unknown";
   const blocked = busy || retryable;
 
   return <section className="operation-queue" aria-label={partnerId ? workspace.partnerOrders : staff.title}
@@ -261,8 +293,10 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
     {update?.state === "updated" && <p role="status">{staff.updated}</p>}
     {update?.state === "delivered" && <p role="status">{workspace.deliveryConfirmed}</p>}
     {update?.state === "reported" && <p role="status">{stock.reported}</p>}
+    {update?.state === "lot-confirmed" && <p role="status">{recall.pickSaved}</p>}
     {update?.state === "fulfillment-error" && <p className="error" role="alert">{staff.errors[update.code]}</p>}
     {update?.state === "report-error" && <p className="error" role="alert">{stock.errors[update.code]}</p>}
+    {update?.state === "lot-error" && <p className="error" role="alert">{recall.errors[update.code]}</p>}
     {retryable && queue.status === "ready" && <button className="primary" onClick={() => {
       if (pending.current) void send(pending.current);
     }}>{staff.retry}</button>}
@@ -273,8 +307,10 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
       {queue.data.orders.map((order) => <OrderCard key={order.id} order={order} riders={queue.data.riders}
         language={language} blocked={blocked} deliveryPartner={Boolean(partnerId)}
         onAction={(action, details) => start(order, action, details)}
-        onReport={isStaging && !partnerId && order.canReportStockDiscrepancy
-          ? (productId, missingUnits) => report(order, productId, missingUnits) : undefined} />)}
+        onReport={isStaging && !partnerId && !order.recallHold && order.canReportStockDiscrepancy
+          ? (productId, missingUnits) => report(order, productId, missingUnits) : undefined}
+        onConfirmLot={isStaging && !partnerId && !order.recallHold && order.status === "picking" && queue.data.roles.includes("picker")
+          ? (productId, lotCode) => confirmLot(order, productId, lotCode) : undefined} />)}
     </ol> : <p role="status">{partnerId ? workspace.partnerEmpty : staff.empty}</p>)}
   </section>;
 }
@@ -283,7 +319,9 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   storefront: NonNullable<typeof client>; authClient: SupabaseClient; session: Session; language: Language;
 }) {
   const [access, setAccess] = useState<"loading" | "admin" | "staff" | "error">("loading");
-  const [section, setSection] = useState<"catalog" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview" | "stockDiscrepancies">("catalog");
+  const [section, setSection] = useState<
+    "catalog" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview" | "stockDiscrepancies" | "productRecalls"
+  >("catalog");
   const [attempt, setAttempt] = useState(0);
   const labels = workspaceCopy[language];
 
@@ -317,6 +355,9 @@ function HubWorkspace({ storefront, authClient, session, language }: {
     content = <PaymentReview storefront={storefront} accessToken={session.access_token} language={language} />;
   } else if (access === "admin" && isStaging && section === "stockDiscrepancies") {
     content = <StockDiscrepancies storefront={storefront} accessToken={session.access_token} language={language} />;
+  } else if (access === "admin" && isStaging && section === "productRecalls") {
+    content = <ProductRecalls storefront={storefront} accessToken={session.access_token}
+      client={authClient} hubSlug={hubSlug} language={language} />;
   }
 
   return <>
@@ -332,6 +373,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         onClick={() => setSection("paymentReview")}>{paymentReviewCopy[language].title}</button>}
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "stockDiscrepancies"}
         onClick={() => setSection("stockDiscrepancies")}>{stockDiscrepancyCopy[language].title}</button>}
+      {isStaging && <button type="button" className="quiet" aria-pressed={section === "productRecalls"}
+        onClick={() => setSection("productRecalls")}>{productRecallCopy[language].title}</button>}
     </nav>}
     {access === "error" && <div className="workspace-access" role="status">
       <p>{labels.accessError}</p>

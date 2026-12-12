@@ -63,6 +63,10 @@ const stockDiscrepancyErrors = [
   "forbidden", "invalid_request", "stale_transition", "request_conflict",
   "discrepancy_already_reported", "insufficient_stock", "stock_discrepancy_open", "wrong_environment"
 ] as const;
+const productRecallErrors = [
+  "forbidden", "invalid_request", "request_conflict", "stale_transition",
+  "lot_not_eligible", "lot_mismatch", "lot_confirmation_required", "product_recall_hold", "wrong_environment"
+] as const;
 const itemRefundReasons = ["missing", "damaged"] as const;
 const itemRefundErrors = [
   "forbidden", "unauthorized", "item_refund_disabled", "not_refundable", "refund_not_found",
@@ -78,6 +82,39 @@ export type ItemRefundReason = (typeof itemRefundReasons)[number];
 export type ItemRefundErrorCode = (typeof itemRefundErrors)[number] | "unknown";
 export type CaptureRefundErrorCode = (typeof captureRefundErrors)[number] | "unknown";
 export type StockDiscrepancyErrorCode = (typeof stockDiscrepancyErrors)[number] | "unknown";
+export type ProductRecallErrorCode = (typeof productRecallErrors)[number] | "unknown";
+
+export type InventoryLotReceipt = { productId: string; lotCode: string; supplier: string; units: number };
+export type PickedLotConfirmation = { orderId: string; productId: string; lotCode: string };
+export type FulfillmentLot = { productId: string; lotCode: string; quantity: number; pickVerified: boolean };
+export type InventoryLot = {
+  lotId: string;
+  productId: string;
+  productName: string;
+  lotCode: string;
+  supplier: string;
+  receivedUnits: number;
+  receivedAt: string;
+  active: boolean;
+  storefrontEnabled: boolean;
+  availableUnits: number;
+  recallId: string | null;
+  recallReason: string | null;
+  recalledAt: string | null;
+  quarantinedUnits: number | null;
+};
+export type RecallOrder = { orderId: string; status: OrderStatus | "cancelled"; quantity: number; pickVerified: boolean };
+export type RecallOrders = { orders: RecallOrder[]; totalCount: number; unverifiedCount: number };
+
+export class ProductRecallError extends Error {
+  readonly code: ProductRecallErrorCode;
+
+  constructor(code: ProductRecallErrorCode) {
+    super(code);
+    this.name = "ProductRecallError";
+    this.code = code;
+  }
+}
 
 export type StockDiscrepancyRequest = {
   orderId: string;
@@ -174,6 +211,8 @@ export type FulfillmentOrder = FulfillmentUpdate & {
   isTestOrder: boolean;
   stockDiscrepancy?: boolean;
   canReportStockDiscrepancy?: boolean;
+  traceLots?: FulfillmentLot[];
+  recallHold?: boolean;
   riderName: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -227,7 +266,8 @@ export class CheckoutPaymentError extends Error {
 
 const fulfillmentErrors = [
   "forbidden", "invalid_request", "invalid_action", "stale_transition",
-  "invalid_rider", "request_conflict", "pin_invalid", "pin_locked", "stock_discrepancy_open"
+  "invalid_rider", "request_conflict", "pin_invalid", "pin_locked", "stock_discrepancy_open",
+  "lot_confirmation_required", "product_recall_hold"
 ] as const;
 export type FulfillmentErrorCode = (typeof fulfillmentErrors)[number] | "unknown";
 
@@ -376,6 +416,22 @@ function parseDeliveryAddress(value: unknown): FulfillmentOrder["deliveryAddress
   return { addressLine: value.address_line, landmark: value.landmark };
 }
 
+function parseTraceLots(data: unknown, items: CheckoutReservation["items"]): FulfillmentLot[] {
+  if (!Array.isArray(data) || data.length > items.length) throw new FulfillmentError("unknown");
+  const lots = data.map(row => {
+    if (!isRecord(row)) throw new FulfillmentError("unknown");
+    const { product_id, lot_code, quantity, pick_verified } = row;
+    if (typeof product_id !== "string" || typeof lot_code !== "string" || !lot_code.trim() ||
+        typeof quantity !== "number" || typeof pick_verified !== "boolean" ||
+        !items.some(item => item.productId === product_id && item.quantity === quantity)) {
+      throw new FulfillmentError("unknown");
+    }
+    return { productId: product_id, lotCode: lot_code, quantity, pickVerified: pick_verified };
+  });
+  if (new Set(lots.map(lot => lot.productId)).size !== lots.length) throw new FulfillmentError("unknown");
+  return lots;
+}
+
 function parseHubFulfillment(data: unknown): HubFulfillment {
   if (!isRecord(data) || !Array.isArray(data.roles) || !Array.isArray(data.riders) || !Array.isArray(data.orders)) {
     throw new FulfillmentError("unknown");
@@ -395,7 +451,7 @@ function parseHubFulfillment(data: unknown): HubFulfillment {
     const update = parseFulfillmentUpdate(row);
     if (!isRecord(row)) throw new FulfillmentError("unknown");
     const { created_at, subtotal_paise, items, is_test_order, rider_name, latitude, longitude, delivery_address,
-      allowed_actions, stock_discrepancy, can_report_stock_discrepancy } = row;
+      allowed_actions, stock_discrepancy, can_report_stock_discrepancy, trace_lots, recall_hold } = row;
     const validPoint = (latitude === null && longitude === null) ||
       (typeof latitude === "number" && Number.isFinite(latitude) && Math.abs(latitude) <= 90 &&
         typeof longitude === "number" && Number.isFinite(longitude) && Math.abs(longitude) <= 180);
@@ -404,6 +460,7 @@ function parseHubFulfillment(data: unknown): HubFulfillment {
         (is_test_order !== undefined && typeof is_test_order !== "boolean") ||
         (stock_discrepancy !== undefined && typeof stock_discrepancy !== "boolean") ||
         (can_report_stock_discrepancy !== undefined && typeof can_report_stock_discrepancy !== "boolean") ||
+        (recall_hold !== undefined && typeof recall_hold !== "boolean") ||
         (rider_name != null && typeof rider_name !== "string") ||
         (delivery_address != null && (latitude === null || longitude === null)) ||
         !validPoint || !Array.isArray(allowed_actions)) {
@@ -413,18 +470,71 @@ function parseHubFulfillment(data: unknown): HubFulfillment {
       if (!isMember(action, fulfillmentActions)) throw new FulfillmentError("unknown");
       return action;
     });
-    return { ...update, createdAt: created_at, subtotalPaise: subtotal_paise, items: parseCheckoutItems(items, subtotal_paise),
+    const parsedItems = parseCheckoutItems(items, subtotal_paise);
+    const traceLots = trace_lots === undefined ? undefined : parseTraceLots(trace_lots, parsedItems);
+    const packBlocked = stock_discrepancy || traceLots?.some(lot => !lot.pickVerified);
+    return { ...update, createdAt: created_at, subtotalPaise: subtotal_paise, items: parsedItems,
       isTestOrder: is_test_order ?? false, riderName: rider_name?.trim() || null,
       latitude: typeof latitude === "number" ? latitude : null, longitude: typeof longitude === "number" ? longitude : null,
       deliveryAddress: parseDeliveryAddress(delivery_address),
-      allowedActions: stock_discrepancy ? allowedActions.filter(action => action !== "pack") : allowedActions,
+      allowedActions: recall_hold ? [] : packBlocked ? allowedActions.filter(action => action !== "pack") : allowedActions,
       ...(stock_discrepancy !== undefined && { stockDiscrepancy: stock_discrepancy }),
       ...(can_report_stock_discrepancy !== undefined && {
-        canReportStockDiscrepancy: can_report_stock_discrepancy && is_test_order === true &&
+        canReportStockDiscrepancy: !recall_hold && can_report_stock_discrepancy && is_test_order === true &&
           update.status === "picking" && roles.includes("picker")
-      }) };
+      }),
+      ...(traceLots !== undefined && { traceLots }),
+      ...(recall_hold !== undefined && { recallHold: recall_hold }) };
   });
   return { roles, riders, orders };
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isTimestamp(value: unknown): value is string {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
+function parseInventoryLot(row: unknown): InventoryLot {
+  if (!isRecord(row)) throw new ProductRecallError("unknown");
+  const {
+    lot_id, product_id, product_name, lot_code, supplier, received_units, received_at, active,
+    storefront_enabled, available_units, recall_id, recall_reason, recalled_at, quarantined_units
+  } = row;
+  if (typeof lot_id !== "string" || !uuid.test(lot_id) || typeof product_id !== "string" || !uuid.test(product_id) ||
+      typeof product_name !== "string" || !product_name.trim() || typeof lot_code !== "string" || !lot_code.trim() ||
+      typeof supplier !== "string" || !supplier.trim() || !isCount(received_units) || received_units === 0 ||
+      !isTimestamp(received_at) || typeof active !== "boolean" || typeof storefront_enabled !== "boolean" ||
+      !isCount(available_units)) throw new ProductRecallError("unknown");
+  if (recall_id === null) {
+    if (recall_reason !== null || recalled_at !== null || quarantined_units !== null) throw new ProductRecallError("unknown");
+  } else if (typeof recall_id !== "string" || !uuid.test(recall_id) || typeof recall_reason !== "string" ||
+      !recall_reason.trim() || !isTimestamp(recalled_at) || !isCount(quarantined_units)) {
+    throw new ProductRecallError("unknown");
+  }
+  return { lotId: lot_id, productId: product_id, productName: product_name, lotCode: lot_code, supplier,
+    receivedUnits: received_units, receivedAt: received_at, active, storefrontEnabled: storefront_enabled,
+    availableUnits: available_units, recallId: recall_id, recallReason: recall_reason, recalledAt: recalled_at,
+    quarantinedUnits: quarantined_units };
+}
+
+function parseRecallOrders(data: unknown): RecallOrders {
+  if (!isRecord(data) || !Array.isArray(data.orders) || data.orders.length > 25 ||
+      !isCount(data.total_count) || !isCount(data.unverified_count) || data.orders.length > data.total_count) {
+    throw new ProductRecallError("unknown");
+  }
+  const orders = data.orders.map((row): RecallOrder => {
+    if (!isRecord(row)) throw new ProductRecallError("unknown");
+    const { order_id, status, quantity, pick_verified } = row;
+    if (typeof order_id !== "string" || !uuid.test(order_id) ||
+        (!isMember(status, orderStatuses) && status !== "cancelled") || !isCount(quantity) || quantity === 0 ||
+        typeof pick_verified !== "boolean") throw new ProductRecallError("unknown");
+    return { orderId: order_id, status, quantity, pickVerified: pick_verified };
+  });
+  if (new Set(orders.map(order => order.orderId)).size !== orders.length) throw new ProductRecallError("unknown");
+  return { orders, totalCount: data.total_count, unverifiedCount: data.unverified_count };
 }
 
 function parseStockDiscrepancy(row: unknown): StockDiscrepancy {
@@ -624,6 +734,21 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
     }
   }
 
+  async function productRecallRpc(name: string, params: Record<string, unknown>, accessToken: string) {
+    if (!accessToken) throw new ProductRecallError("forbidden");
+    if (base !== stagingProjectUrl) throw new ProductRecallError("wrong_environment");
+    try {
+      const { ok, data } = await postJson(`/rest/v1/rpc/${name}`, params, accessToken);
+      if (ok) return data;
+      if (isRecord(data) && data.code === "42501") throw new ProductRecallError("forbidden");
+      throw new ProductRecallError(isRecord(data) && data.code === "P0001" &&
+        isMember(data.message, productRecallErrors) ? data.message : "unknown");
+    } catch (error) {
+      if (error instanceof ProductRecallError) throw error;
+      throw new ProductRecallError("unknown");
+    }
+  }
+
   return {
     async getCatalog() {
       const rows = await rpc("storefront_catalog_v1", { p_hub_slug: cityCenterHubSlug });
@@ -770,6 +895,51 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
         throw new StockDiscrepancyError("unknown");
       }
       return row;
+    },
+
+    async getHubRecallLots(accessToken: string): Promise<InventoryLot[]> {
+      const rows = await productRecallRpc("hub_recall_lots_v1", { p_hub_slug: cityCenterHubSlug }, accessToken);
+      if (!Array.isArray(rows) || rows.length > 50) throw new ProductRecallError("unknown");
+      return rows.map(parseInventoryLot);
+    },
+
+    async receiveInventoryLot({ productId, lotCode, supplier, units }: InventoryLotReceipt, accessToken: string) {
+      const rows = await productRecallRpc("receive_inventory_lot_v1", {
+        p_hub_slug: cityCenterHubSlug, p_product_id: productId, p_lot_code: lotCode.trim(), p_supplier: supplier.trim(),
+        p_units: units
+      }, accessToken);
+      if (!Array.isArray(rows) || rows.length !== 1) throw new ProductRecallError("unknown");
+      const lot = parseInventoryLot(rows[0]);
+      if (lot.productId !== productId || lot.lotCode !== lotCode.trim() || lot.supplier !== supplier.trim() ||
+          lot.receivedUnits !== units) throw new ProductRecallError("unknown");
+      return lot;
+    },
+
+    async confirmPickedLot({ orderId, productId, lotCode }: PickedLotConfirmation, accessToken: string) {
+      const confirmed = await productRecallRpc("confirm_picked_lot_v1", {
+        p_order_id: orderId, p_product_id: productId, p_lot_code: lotCode.trim()
+      }, accessToken);
+      if (confirmed !== true) throw new ProductRecallError("unknown");
+    },
+
+    async startProductRecall(lotId: string, reason: string, accessToken: string) {
+      const rows = await productRecallRpc("start_product_recall_v1", {
+        p_lot_id: lotId, p_reason: reason.trim()
+      }, accessToken);
+      if (!Array.isArray(rows) || rows.length !== 1) throw new ProductRecallError("unknown");
+      const lot = parseInventoryLot(rows[0]);
+      if (lot.lotId !== lotId || lot.recallId === null || lot.recallReason !== reason.trim() || lot.storefrontEnabled) {
+        throw new ProductRecallError("unknown");
+      }
+      return lot;
+    },
+
+    async getHubRecallOrders(recallId: string, offset: number, accessToken: string) {
+      if (!isCount(offset) || offset > 2147483647) throw new ProductRecallError("invalid_request");
+      const data = await productRecallRpc("hub_recall_orders_v1", {
+        p_recall_id: recallId, p_offset: offset
+      }, accessToken);
+      return parseRecallOrders(data);
     },
 
     async advanceFulfillment(request: FulfillmentRequest, accessToken: string) {

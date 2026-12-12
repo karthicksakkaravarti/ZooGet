@@ -28,7 +28,7 @@ export type AdminArea = {
 
 export const adminErrorCodes = [
   "forbidden", "stale_product", "duplicate_slug", "invalid_product", "insufficient_stock",
-  "product_shared", "stale_area", "invalid_polygon", "legacy_zones_active"
+  "product_shared", "lot_not_eligible", "product_recall_hold", "stale_area", "invalid_polygon", "legacy_zones_active"
 ] as const;
 export type AdminErrorCode = typeof adminErrorCodes[number] | "unknown";
 
