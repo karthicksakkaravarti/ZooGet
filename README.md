@@ -105,6 +105,14 @@ Apply `20261210001300_staging_product_recalls.sql` to ZooGet staging. Use a dedi
 3. As a hub admin, open a recall for the selected lot and record the reason. ZooGet stops new sales of the SKU, pauses affected fulfillment, and keeps the remaining units out of checkout. Review the affected order references and their lot verification status. Untagged historical orders require a separate review.
 4. Verify another lot’s delivered order is absent from the affected list and that a fresh checkout cannot buy the recalled SKU. Inspect held orders before deciding on customer contact, refunds, or stock disposal.
 
+### Staging payment reconciliation
+
+Apply `20261210001400_staging_payment_reconciliation.sql` and deploy `staging-payment-reconciliation` to ZooGet staging. Enable `ZOOGET_ENABLE_RAZORPAY_TEST_RECONCILIATION=1` with the existing Razorpay Test Mode settings.
+
+In [Hub Operations](https://zoo-get.vercel.app/operations), open **Payment reconciliation** as a hub admin and choose an India Standard Time capture date. Review the captured total, processed and unresolved refunds, cases needing review, and the separate no-charge sandbox totals. The report shows current refund states for captures recorded that day.
+
+For a Razorpay Test Mode entry, choose **Verify with Razorpay**. The check reads the payment and its refunds and compares them against recorded ZooGet evidence. Review discrepancies in the corresponding admin ledger. Live bank settlement review uses settlement IDs, fees, adjustments, and bank credits. [Razorpay settlements](https://razorpay.com/docs/payments/settlements)
+
 ### Catalog and delivery area
 
 Apply the migrations in order through `20261210000400_admin_catalog_delivery.sql`. In Supabase Authentication, create a dedicated staff user. An authorized project operator grants that confirmed user's UUID the `admin` role for `ramanathapuram-city-center` in `zooget_private.hub_staff_memberships`. That role can manage the catalog and delivery area. Assign picker, dispatcher, or rider access separately when the same staff member needs it.

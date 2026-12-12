@@ -27,3 +27,6 @@ verify_jwt = true
 
 [functions.staging-capture-refund]
 verify_jwt = true
+
+[functions.staging-payment-reconciliation]
+verify_jwt = true

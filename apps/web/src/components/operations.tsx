@@ -14,6 +14,7 @@ import { copy } from "./copy";
 import { CancellationLedger, cancellationCopy } from "./operation-cancellations";
 import { ItemRefundWorkspace, itemRefundCopy } from "./operation-item-refunds";
 import { PaymentReview, paymentReviewCopy } from "./operation-payment-review";
+import { PaymentReconciliationPanel, paymentReconciliationCopy } from "./operation-payment-reconciliation";
 import { ConfirmPickedLot, ProductRecalls, productRecallCopy } from "./operation-product-recalls";
 import { StockDiscrepancies, StockDiscrepancyReport, stockDiscrepancyCopy } from "./operation-stock-discrepancies";
 
@@ -320,7 +321,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
 }) {
   const [access, setAccess] = useState<"loading" | "admin" | "staff" | "error">("loading");
   const [section, setSection] = useState<
-    "catalog" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview" | "stockDiscrepancies" | "productRecalls"
+    "catalog" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview" |
+    "paymentReconciliation" | "stockDiscrepancies" | "productRecalls"
   >("catalog");
   const [attempt, setAttempt] = useState(0);
   const labels = workspaceCopy[language];
@@ -353,6 +355,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
       actorId={session.user.id} language={language} />;
   } else if (access === "admin" && isStaging && section === "paymentReview") {
     content = <PaymentReview storefront={storefront} accessToken={session.access_token} language={language} />;
+  } else if (access === "admin" && isStaging && section === "paymentReconciliation") {
+    content = <PaymentReconciliationPanel storefront={storefront} accessToken={session.access_token} language={language} />;
   } else if (access === "admin" && isStaging && section === "stockDiscrepancies") {
     content = <StockDiscrepancies storefront={storefront} accessToken={session.access_token} language={language} />;
   } else if (access === "admin" && isStaging && section === "productRecalls") {
@@ -371,6 +375,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         onClick={() => setSection("itemRefunds")}>{itemRefundCopy[language].title}</button>}
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "paymentReview"}
         onClick={() => setSection("paymentReview")}>{paymentReviewCopy[language].title}</button>}
+      {isStaging && <button type="button" className="quiet" aria-pressed={section === "paymentReconciliation"}
+        onClick={() => setSection("paymentReconciliation")}>{paymentReconciliationCopy[language].title}</button>}
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "stockDiscrepancies"}
         onClick={() => setSection("stockDiscrepancies")}>{stockDiscrepancyCopy[language].title}</button>}
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "productRecalls"}

@@ -67,6 +67,11 @@ const productRecallErrors = [
   "forbidden", "invalid_request", "request_conflict", "stale_transition",
   "lot_not_eligible", "lot_mismatch", "lot_confirmation_required", "product_recall_hold", "wrong_environment"
 ] as const;
+const reconciliationErrors = [
+  "forbidden", "unauthorized", "invalid_request", "reconciliation_not_found",
+  "reconciliation_disabled", "reconciliation_unavailable"
+] as const;
+const reconciliationCheckStatuses = ["matched", "needs_review", "mismatch"] as const;
 const itemRefundReasons = ["missing", "damaged"] as const;
 const itemRefundErrors = [
   "forbidden", "unauthorized", "item_refund_disabled", "not_refundable", "refund_not_found",
@@ -83,6 +88,51 @@ export type ItemRefundErrorCode = (typeof itemRefundErrors)[number] | "unknown";
 export type CaptureRefundErrorCode = (typeof captureRefundErrors)[number] | "unknown";
 export type StockDiscrepancyErrorCode = (typeof stockDiscrepancyErrors)[number] | "unknown";
 export type ProductRecallErrorCode = (typeof productRecallErrors)[number] | "unknown";
+
+export class PaymentReconciliationError extends Error {
+  readonly code: (typeof reconciliationErrors)[number] | "unknown";
+
+  constructor(code: PaymentReconciliationError["code"]) {
+    super(code);
+    this.name = "PaymentReconciliationError";
+    this.code = code;
+  }
+}
+
+export type ReconciliationEntry = {
+  caseId: string;
+  orderId: string | null;
+  receivedAt: string;
+  kind: "razorpay_test" | "sandbox";
+  amountPaise: number;
+  disposition: "confirmed" | "refund_required";
+  processedRefundPaise: number;
+  pendingRefundPaise: number;
+  failedRefundPaise: number;
+  needsReview: boolean;
+};
+
+export type PaymentReconciliation = {
+  day: string;
+  asOf: string;
+  summary: {
+    testCaptureCount: number;
+    testCapturePaise: number;
+    testProcessedRefundPaise: number;
+    testPendingRefundPaise: number;
+    testFailedRefundPaise: number;
+    sandboxCount: number;
+    sandboxNominalPaise: number;
+    reviewCount: number;
+  };
+  entries: ReconciliationEntry[];
+};
+
+export type ReconciliationCheck = {
+  caseId: string;
+  status: (typeof reconciliationCheckStatuses)[number];
+  checkedAt: string;
+};
 
 export type InventoryLotReceipt = { productId: string; lotCode: string; supplier: string; units: number };
 export type PickedLotConfirmation = { orderId: string; productId: string; lotCode: string };
@@ -495,6 +545,41 @@ function isCount(value: unknown): value is number {
 
 function isTimestamp(value: unknown): value is string {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
+function parseReconciliationEntry(row: unknown): ReconciliationEntry {
+  if (!isRecord(row)) throw new PaymentReconciliationError("unknown");
+  const { case_id, order_id, received_at, kind, amount_paise, disposition, processed_refund_paise, pending_refund_paise,
+    failed_refund_paise, needs_review } = row;
+  if (typeof case_id !== "string" || !uuid.test(case_id) ||
+      (order_id !== null && (typeof order_id !== "string" || !uuid.test(order_id))) ||
+      !isTimestamp(received_at) || (kind !== "razorpay_test" && kind !== "sandbox") ||
+      !isCount(amount_paise) || amount_paise < 100 ||
+      (disposition !== "confirmed" && disposition !== "refund_required") ||
+      !isCount(processed_refund_paise) || !isCount(pending_refund_paise) || !isCount(failed_refund_paise) ||
+      typeof needs_review !== "boolean") throw new PaymentReconciliationError("unknown");
+  return { caseId: case_id, orderId: order_id, receivedAt: received_at, kind, amountPaise: amount_paise, disposition,
+    processedRefundPaise: processed_refund_paise, pendingRefundPaise: pending_refund_paise,
+    failedRefundPaise: failed_refund_paise, needsReview: needs_review };
+}
+
+function parsePaymentReconciliation(data: unknown, day: string): PaymentReconciliation {
+  if (!isRecord(data) || data.day !== day || !isTimestamp(data.as_of) || !isRecord(data.summary) ||
+      !Array.isArray(data.entries) || data.entries.length > 25) throw new PaymentReconciliationError("unknown");
+  const { test_capture_count, test_capture_paise, test_processed_refund_paise, test_pending_refund_paise,
+    test_failed_refund_paise, sandbox_count, sandbox_nominal_paise, review_count } = data.summary;
+  if (!isCount(test_capture_count) || !isCount(test_capture_paise) || !isCount(test_processed_refund_paise) ||
+      !isCount(test_pending_refund_paise) || !isCount(test_failed_refund_paise) ||
+      !isCount(sandbox_count) || !isCount(sandbox_nominal_paise) || !isCount(review_count) ||
+      data.entries.length > test_capture_count + sandbox_count || review_count > test_capture_count + sandbox_count) {
+    throw new PaymentReconciliationError("unknown");
+  }
+  const entries = data.entries.map(parseReconciliationEntry);
+  if (new Set(entries.map(entry => entry.caseId)).size !== entries.length) throw new PaymentReconciliationError("unknown");
+  return { day, asOf: data.as_of, summary: { testCaptureCount: test_capture_count, testCapturePaise: test_capture_paise,
+    testProcessedRefundPaise: test_processed_refund_paise, testPendingRefundPaise: test_pending_refund_paise,
+    testFailedRefundPaise: test_failed_refund_paise, sandboxCount: sandbox_count,
+    sandboxNominalPaise: sandbox_nominal_paise, reviewCount: review_count }, entries };
 }
 
 function parseInventoryLot(row: unknown): InventoryLot {
@@ -940,6 +1025,47 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
         p_recall_id: recallId, p_offset: offset
       }, accessToken);
       return parseRecallOrders(data);
+    },
+
+    async getHubPaymentReconciliation(day: string, offset: number, accessToken: string) {
+      if (!accessToken) throw new PaymentReconciliationError("forbidden");
+      if (base !== stagingProjectUrl) throw new PaymentReconciliationError("reconciliation_disabled");
+      const midnight = `${day}T00:00:00Z`;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !isTimestamp(midnight) ||
+          new Date(midnight).toISOString().slice(0, 10) !== day || !isCount(offset) || offset > 2147483647) {
+        throw new PaymentReconciliationError("invalid_request");
+      }
+      try {
+        const { ok, data } = await postJson("/rest/v1/rpc/hub_payment_reconciliation_v1", {
+          p_hub_slug: cityCenterHubSlug, p_day: day, p_offset: offset
+        }, accessToken);
+        if (!ok) {
+          if (isRecord(data) && data.code === "42501") throw new PaymentReconciliationError("forbidden");
+          throw new PaymentReconciliationError(isRecord(data) && data.code === "P0001" &&
+            isMember(data.message, reconciliationErrors) ? data.message : "unknown");
+        }
+        return parsePaymentReconciliation(data, day);
+      } catch (error) {
+        if (error instanceof PaymentReconciliationError) throw error;
+        throw new PaymentReconciliationError("unknown");
+      }
+    },
+
+    async verifyReconciliationCapture(caseId: string, accessToken: string): Promise<ReconciliationCheck> {
+      if (!accessToken) throw new PaymentReconciliationError("forbidden");
+      if (base !== stagingProjectUrl) throw new PaymentReconciliationError("reconciliation_disabled");
+      if (!uuid.test(caseId)) throw new PaymentReconciliationError("invalid_request");
+      try {
+        const { ok, data } = await postJson("/functions/v1/staging-payment-reconciliation", { caseId }, accessToken, 30_000);
+        if (!ok) throw new PaymentReconciliationError(isRecord(data) && isMember(data.code, reconciliationErrors) ?
+          data.code : "unknown");
+        if (!isRecord(data) || data.caseId !== caseId || !isMember(data.status, reconciliationCheckStatuses) ||
+            !isTimestamp(data.checkedAt)) throw new PaymentReconciliationError("unknown");
+        return { caseId, status: data.status, checkedAt: data.checkedAt };
+      } catch (error) {
+        if (error instanceof PaymentReconciliationError) throw error;
+        throw new PaymentReconciliationError("unknown");
+      }
     },
 
     async advanceFulfillment(request: FulfillmentRequest, accessToken: string) {
