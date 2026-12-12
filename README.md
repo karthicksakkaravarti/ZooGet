@@ -86,6 +86,16 @@ To test an expired hold, start Razorpay Test Mode checkout with an approved stag
 
 Sign in to [Hub Operations](https://zoo-get.vercel.app/operations) as a hub admin and open **Payment review**. Find the case by its amount and capture time, choose **Review test refund**, then choose **Submit full test refund**. If it remains pending, use **Check refund status**. Each case has a durable receipt for safe retries. An extra capture against a reservation that already has a valid order shows the related order reference so staff can identify it during review. The refund applies to the selected capture and leaves the existing order intact.
 
+### Staging stock discrepancies
+
+Apply `20261210001200_staging_stock_discrepancies.sql` to ZooGet staging. Use a dedicated sandbox or Razorpay Test Mode order for the Ramanathapuram city-center hub.
+
+1. Sign in to [Hub Operations](https://zoo-get.vercel.app/operations) with a picker account and start picking the test order. Report the item and the number of units missing. Leave the order in **Picking** while the discrepancy is open. The report leaves inventory and the payment unchanged.
+2. Ask a hub admin to open **Stock discrepancies**. After staff physically set aside replacement units of the same item, confirm the replacement in the portal. ZooGet allocates those units only from stock available after active checkout holds and records the before and after counts.
+3. Return to **Order queue** and refresh. Once every reported item is resolved, pack the full order and continue with assignment and delivery. The original quantity, price, and payment remain in the customer order.
+
+If there is no replacement stock, the order stays on hold. Resolve after replenishment and physical verification.
+
 ### Catalog and delivery area
 
 Apply the migrations in order through `20261210000400_admin_catalog_delivery.sql`. In Supabase Authentication, create a dedicated staff user. An authorized project operator grants that confirmed user's UUID the `admin` role for `ramanathapuram-city-center` in `zooget_private.hub_staff_memberships`. That role can manage the catalog and delivery area. Assign picker, dispatcher, or rider access separately when the same staff member needs it.

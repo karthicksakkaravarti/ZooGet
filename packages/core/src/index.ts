@@ -9,6 +9,7 @@ export const brandColors = {
 } as const;
 
 export const cityCenterHubSlug = "ramanathapuram-city-center";
+const stagingProjectUrl = "https://ylmsejecbgavymaqscjt.supabase.co";
 
 export type Language = "en" | "ta";
 export type CatalogProduct = {
@@ -58,6 +59,10 @@ const cancellationRefundStatuses = ["pending", "processed", "failed", "not_requi
 const itemRefundStatuses = ["pending", "processed", "failed"] as const;
 const captureReviewStatuses = ["needs_review", ...itemRefundStatuses] as const;
 const captureRefundErrors = ["capture_refund_disabled", "refund_not_found", "refund_not_started", "forbidden", "unauthorized"] as const;
+const stockDiscrepancyErrors = [
+  "forbidden", "invalid_request", "stale_transition", "request_conflict",
+  "discrepancy_already_reported", "insufficient_stock", "stock_discrepancy_open", "wrong_environment"
+] as const;
 const itemRefundReasons = ["missing", "damaged"] as const;
 const itemRefundErrors = [
   "forbidden", "unauthorized", "item_refund_disabled", "not_refundable", "refund_not_found",
@@ -72,6 +77,35 @@ export type CancellationRefundStatus = (typeof cancellationRefundStatuses)[numbe
 export type ItemRefundReason = (typeof itemRefundReasons)[number];
 export type ItemRefundErrorCode = (typeof itemRefundErrors)[number] | "unknown";
 export type CaptureRefundErrorCode = (typeof captureRefundErrors)[number] | "unknown";
+export type StockDiscrepancyErrorCode = (typeof stockDiscrepancyErrors)[number] | "unknown";
+
+export type StockDiscrepancyRequest = {
+  orderId: string;
+  productId: string;
+  missingUnits: number;
+  requestId: string;
+};
+
+export type StockDiscrepancy = Omit<StockDiscrepancyRequest, "requestId"> & {
+  caseId: string;
+  nameEn: string;
+  nameTa: string;
+  status: "open" | "resolved";
+  reportedAt: string;
+  resolvedAt: string | null;
+  stockBeforeUnits: number | null;
+  stockAfterUnits: number | null;
+};
+
+export class StockDiscrepancyError extends Error {
+  readonly code: StockDiscrepancyErrorCode;
+
+  constructor(code: StockDiscrepancyErrorCode) {
+    super(code);
+    this.name = "StockDiscrepancyError";
+    this.code = code;
+  }
+}
 
 export type CaptureReview = {
   caseId: string;
@@ -138,6 +172,8 @@ export type FulfillmentOrder = FulfillmentUpdate & {
   subtotalPaise: number;
   items: CheckoutReservation["items"];
   isTestOrder: boolean;
+  stockDiscrepancy?: boolean;
+  canReportStockDiscrepancy?: boolean;
   riderName: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -191,7 +227,7 @@ export class CheckoutPaymentError extends Error {
 
 const fulfillmentErrors = [
   "forbidden", "invalid_request", "invalid_action", "stale_transition",
-  "invalid_rider", "request_conflict", "pin_invalid", "pin_locked"
+  "invalid_rider", "request_conflict", "pin_invalid", "pin_locked", "stock_discrepancy_open"
 ] as const;
 export type FulfillmentErrorCode = (typeof fulfillmentErrors)[number] | "unknown";
 
@@ -358,13 +394,16 @@ function parseHubFulfillment(data: unknown): HubFulfillment {
   const orders = data.orders.map((row) => {
     const update = parseFulfillmentUpdate(row);
     if (!isRecord(row)) throw new FulfillmentError("unknown");
-    const { created_at, subtotal_paise, items, is_test_order, rider_name, latitude, longitude, delivery_address, allowed_actions } = row;
+    const { created_at, subtotal_paise, items, is_test_order, rider_name, latitude, longitude, delivery_address,
+      allowed_actions, stock_discrepancy, can_report_stock_discrepancy } = row;
     const validPoint = (latitude === null && longitude === null) ||
       (typeof latitude === "number" && Number.isFinite(latitude) && Math.abs(latitude) <= 90 &&
         typeof longitude === "number" && Number.isFinite(longitude) && Math.abs(longitude) <= 180);
     if (typeof created_at !== "string" || !Number.isFinite(Date.parse(created_at)) ||
         typeof subtotal_paise !== "number" || !Number.isSafeInteger(subtotal_paise) || subtotal_paise <= 0 ||
         (is_test_order !== undefined && typeof is_test_order !== "boolean") ||
+        (stock_discrepancy !== undefined && typeof stock_discrepancy !== "boolean") ||
+        (can_report_stock_discrepancy !== undefined && typeof can_report_stock_discrepancy !== "boolean") ||
         (rider_name != null && typeof rider_name !== "string") ||
         (delivery_address != null && (latitude === null || longitude === null)) ||
         !validPoint || !Array.isArray(allowed_actions)) {
@@ -377,9 +416,43 @@ function parseHubFulfillment(data: unknown): HubFulfillment {
     return { ...update, createdAt: created_at, subtotalPaise: subtotal_paise, items: parseCheckoutItems(items, subtotal_paise),
       isTestOrder: is_test_order ?? false, riderName: rider_name?.trim() || null,
       latitude: typeof latitude === "number" ? latitude : null, longitude: typeof longitude === "number" ? longitude : null,
-      deliveryAddress: parseDeliveryAddress(delivery_address), allowedActions };
+      deliveryAddress: parseDeliveryAddress(delivery_address),
+      allowedActions: stock_discrepancy ? allowedActions.filter(action => action !== "pack") : allowedActions,
+      ...(stock_discrepancy !== undefined && { stockDiscrepancy: stock_discrepancy }),
+      ...(can_report_stock_discrepancy !== undefined && {
+        canReportStockDiscrepancy: can_report_stock_discrepancy && is_test_order === true &&
+          update.status === "picking" && roles.includes("picker")
+      }) };
   });
   return { roles, riders, orders };
+}
+
+function parseStockDiscrepancy(row: unknown): StockDiscrepancy {
+  if (!isRecord(row)) throw new StockDiscrepancyError("unknown");
+  const { case_id, order_id, product_id, name_en, name_ta, missing_units, status, reported_at, resolved_at,
+    stock_before_units, stock_after_units } = row;
+  if (typeof case_id !== "string" || !uuid.test(case_id) || typeof order_id !== "string" || !uuid.test(order_id) ||
+      typeof product_id !== "string" || !uuid.test(product_id) || typeof name_en !== "string" || !name_en.trim() ||
+      typeof name_ta !== "string" || !name_ta.trim() || typeof missing_units !== "number" ||
+      !Number.isInteger(missing_units) || missing_units < 1 || missing_units > 99 ||
+      (status !== "open" && status !== "resolved") ||
+      typeof reported_at !== "string" || !Number.isFinite(Date.parse(reported_at))) {
+    throw new StockDiscrepancyError("unknown");
+  }
+  if (status === "open") {
+    if (resolved_at !== null || stock_before_units !== null || stock_after_units !== null) {
+      throw new StockDiscrepancyError("unknown");
+    }
+  } else if (typeof resolved_at !== "string" || !Number.isFinite(Date.parse(resolved_at)) ||
+      Date.parse(resolved_at) < Date.parse(reported_at) ||
+      typeof stock_before_units !== "number" || !Number.isSafeInteger(stock_before_units) ||
+      typeof stock_after_units !== "number" || !Number.isSafeInteger(stock_after_units) || stock_after_units < 0 ||
+      stock_before_units - stock_after_units !== missing_units) {
+    throw new StockDiscrepancyError("unknown");
+  }
+  return { caseId: case_id, orderId: order_id, productId: product_id, nameEn: name_en, nameTa: name_ta,
+    missingUnits: missing_units, status, reportedAt: reported_at, resolvedAt: resolved_at,
+    stockBeforeUnits: stock_before_units, stockAfterUnits: stock_after_units };
 }
 
 function parseItemRefund(row: unknown): ItemRefund {
@@ -497,7 +570,7 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
     accessToken: string
   ) {
     if (!accessToken) throw new ItemRefundError("forbidden");
-    if (base !== "https://ylmsejecbgavymaqscjt.supabase.co") throw new ItemRefundError("item_refund_disabled");
+    if (base !== stagingProjectUrl) throw new ItemRefundError("item_refund_disabled");
     try {
       const { ok, data } = await postJson("/functions/v1/staging-item-refund", body, accessToken, 30_000);
       if (!ok) throw new ItemRefundError(isRecord(data) && isMember(data.code, itemRefundErrors) ? data.code : "unknown");
@@ -519,7 +592,7 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
     action: "refund" | "status", capture: Pick<CaptureReview, "caseId" | "amountPaise">, accessToken: string
   ) {
     if (!accessToken) throw new CaptureRefundError("forbidden");
-    if (base !== "https://ylmsejecbgavymaqscjt.supabase.co") throw new CaptureRefundError("capture_refund_disabled");
+    if (base !== stagingProjectUrl) throw new CaptureRefundError("capture_refund_disabled");
     try {
       const { caseId, amountPaise } = capture;
       const { ok, data } = await postJson("/functions/v1/staging-capture-refund", { action, caseId }, accessToken, 30_000);
@@ -530,6 +603,24 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
     } catch (error) {
       if (error instanceof CaptureRefundError) throw error;
       throw new CaptureRefundError("unknown");
+    }
+  }
+
+  async function stockDiscrepancyRpc(name: string, params: Record<string, unknown>, accessToken: string) {
+    if (!accessToken) throw new StockDiscrepancyError("forbidden");
+    if (base !== stagingProjectUrl) throw new StockDiscrepancyError("wrong_environment");
+    try {
+      const { ok, data } = await postJson(`/rest/v1/rpc/${name}`, params, accessToken);
+      if (!ok) {
+        if (isRecord(data) && data.code === "42501") throw new StockDiscrepancyError("forbidden");
+        throw new StockDiscrepancyError(isRecord(data) && data.code === "P0001" &&
+          isMember(data.message, stockDiscrepancyErrors) ? data.message : "unknown");
+      }
+      if (!Array.isArray(data)) throw new StockDiscrepancyError("unknown");
+      return data.map(parseStockDiscrepancy);
+    } catch (error) {
+      if (error instanceof StockDiscrepancyError) throw error;
+      throw new StockDiscrepancyError("unknown");
     }
   }
 
@@ -655,6 +746,30 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
 
     checkCaptureRefund(capture: Pick<CaptureReview, "caseId" | "amountPaise">, accessToken: string) {
       return captureRefundRequest("status", capture, accessToken);
+    },
+
+    getHubStockDiscrepancies(accessToken: string) {
+      return stockDiscrepancyRpc("hub_stock_discrepancies_v1", { p_hub_slug: cityCenterHubSlug }, accessToken);
+    },
+
+    async reportStockDiscrepancy({ orderId, productId, missingUnits, requestId }: StockDiscrepancyRequest, accessToken: string) {
+      const rows = await stockDiscrepancyRpc("report_stock_discrepancy_v1", {
+        p_order_id: orderId, p_product_id: productId, p_missing_units: missingUnits, p_request_id: requestId
+      }, accessToken);
+      const [row] = rows;
+      if (rows.length !== 1 || row.orderId !== orderId || row.productId !== productId || row.missingUnits !== missingUnits) {
+        throw new StockDiscrepancyError("unknown");
+      }
+      return row;
+    },
+
+    async resolveStockDiscrepancy(caseId: string, accessToken: string) {
+      const rows = await stockDiscrepancyRpc("resolve_stock_discrepancy_v1", { p_case_id: caseId }, accessToken);
+      const [row] = rows;
+      if (rows.length !== 1 || row.caseId !== caseId || row.status !== "resolved") {
+        throw new StockDiscrepancyError("unknown");
+      }
+      return row;
     },
 
     async advanceFulfillment(request: FulfillmentRequest, accessToken: string) {

@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import {
-  createStorefrontClient, formatPrice, FulfillmentError,
+  createStorefrontClient, formatPrice, FulfillmentError, StockDiscrepancyError,
   type FulfillmentAction, type FulfillmentErrorCode, type FulfillmentOrder, type FulfillmentRequest,
-  type HubFulfillment, type Language
+  type HubFulfillment, type Language, type StockDiscrepancyRequest
 } from "@zooget/core";
 import { Account } from "./account";
 import { HubAdmin } from "./admin-workspace";
@@ -14,6 +14,7 @@ import { copy } from "./copy";
 import { CancellationLedger, cancellationCopy } from "./operation-cancellations";
 import { ItemRefundWorkspace, itemRefundCopy } from "./operation-item-refunds";
 import { PaymentReview, paymentReviewCopy } from "./operation-payment-review";
+import { StockDiscrepancies, StockDiscrepancyReport, stockDiscrepancyCopy } from "./operation-stock-discrepancies";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
@@ -57,7 +58,11 @@ const workspaceCopy = {
 };
 
 type Queue = { status: "loading" | "error" | "forbidden" } | { status: "ready"; data: HubFulfillment };
-type UpdateStatus = "saving" | "updated" | "delivered" | FulfillmentErrorCode;
+type QueueRequest = FulfillmentRequest | StockDiscrepancyRequest;
+type UpdateStatus =
+  | { state: "saving" | "updated" | "delivered" | "reported" }
+  | { state: "fulfillment-error"; code: FulfillmentErrorCode }
+  | { state: "report-error"; code: StockDiscrepancyError["code"] };
 
 function routeUrl(latitude: number | null, longitude: number | null) {
   if (latitude === null || longitude === null || !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
@@ -66,16 +71,18 @@ function routeUrl(latitude: number | null, longitude: number | null) {
   return `https://www.google.com/maps/dir/?${params}`;
 }
 
-function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction }: {
+function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction, onReport }: {
   order: FulfillmentOrder;
   riders: HubFulfillment["riders"];
   language: Language;
   blocked: boolean;
   deliveryPartner: boolean;
   onAction: (action: FulfillmentAction, details?: Pick<FulfillmentRequest, "riderId" | "deliveryPin">) => void;
+  onReport?: (productId: string, missingUnits: number) => void;
 }) {
   const labels = copy[language];
   const staff = labels.fulfillment;
+  const stock = stockDiscrepancyCopy[language];
   const route = routeUrl(order.latitude, order.longitude);
   const assignedPartner = order.riderName ?? riders.find(rider => rider.id === order.riderId)?.name;
   const date = new Intl.DateTimeFormat(language === "ta" ? "ta-IN" : "en-IN", {
@@ -116,6 +123,7 @@ function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction
       <div><dt>{staff.landmark}</dt><dd>{order.deliveryAddress.landmark}</dd></div>
     </dl>}
     {route && <a className="quiet operation-route" href={route} target="_blank" rel="noopener noreferrer">{staff.route}</a>}
+    {order.stockDiscrepancy && <p role="status">{stock.paused}</p>}
     {order.allowedActions.length > 0 && <div className="operation-actions">
       {order.allowedActions.map((action) => {
         if (action === "assign_rider") return <form key={action} onSubmit={assign} className="operation-form">
@@ -138,6 +146,7 @@ function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction
         return <button key={action} className="primary" onClick={() => onAction(action)} disabled={blocked}>{staff.actions[action]}</button>;
       })}
     </div>}
+    {onReport && <StockDiscrepancyReport order={order} language={language} blocked={blocked} onReport={onReport} />}
   </li>;
 }
 
@@ -151,11 +160,12 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
   const [update, setUpdate] = useState<UpdateStatus>();
   const reads = useRef(0);
   const working = useRef(false);
-  const pending = useRef<FulfillmentRequest | undefined>(undefined);
+  const pending = useRef<QueueRequest | undefined>(undefined);
   const mounted = useRef(false);
   const labels = copy[language];
   const staff = labels.fulfillment;
   const workspace = workspaceCopy[language];
+  const stock = stockDiscrepancyCopy[language];
 
   const loadQueue = useCallback(async () => {
     const version = ++reads.current;
@@ -192,24 +202,39 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
 
   useEffect(() => { void loadQueue(); }, [loadQueue]);
 
-  async function send(request: FulfillmentRequest) {
+  async function send(request: QueueRequest) {
     if (working.current) return;
     working.current = true;
     pending.current = request;
-    setUpdate("saving");
+    setUpdate({ state: "saving" });
     try {
-      const result = await storefront.advanceFulfillment(request, accessToken);
+      let state: "reported" | "delivered" | "updated";
+      if ("missingUnits" in request) {
+        const result = await storefront.reportStockDiscrepancy(request, accessToken);
+        state = result.status === "open" ? "reported" : "updated";
+      } else {
+        const result = await storefront.advanceFulfillment(request, accessToken);
+        state = result.status === "delivered" ? "delivered" : "updated";
+      }
       if (!mounted.current) return;
       pending.current = undefined;
-      setUpdate(result.status === "delivered" ? "delivered" : "updated");
+      setUpdate({ state });
       await loadQueue();
     } catch (error) {
       if (!mounted.current) return;
-      const code = error instanceof FulfillmentError ? error.code : "unknown";
-      if (code !== "unknown") pending.current = undefined;
-      setUpdate(code);
-      if (code === "stale_transition" || code === "invalid_action" || code === "invalid_rider" ||
-          code === "forbidden" || code === "request_conflict") await loadQueue();
+      if ("missingUnits" in request) {
+        const code = error instanceof StockDiscrepancyError ? error.code : "unknown";
+        if (code !== "unknown") pending.current = undefined;
+        setUpdate({ state: "report-error", code });
+        if (code === "stale_transition" || code === "discrepancy_already_reported" ||
+            code === "forbidden" || code === "request_conflict") await loadQueue();
+      } else {
+        const code = error instanceof FulfillmentError ? error.code : "unknown";
+        if (code !== "unknown") pending.current = undefined;
+        setUpdate({ state: "fulfillment-error", code });
+        if (code === "stale_transition" || code === "invalid_action" || code === "invalid_rider" ||
+            code === "forbidden" || code === "request_conflict" || code === "stock_discrepancy_open") await loadQueue();
+      }
     } finally {
       working.current = false;
     }
@@ -220,18 +245,25 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
     void send({ orderId: order.id, action, requestId: crypto.randomUUID(), ...details });
   }
 
-  const busy = update === "saving";
-  const blocked = busy || update === "unknown";
+  function report(order: FulfillmentOrder, productId: string, missingUnits: number) {
+    if (pending.current || working.current || !order.canReportStockDiscrepancy) return;
+    void send({ orderId: order.id, productId, missingUnits, requestId: crypto.randomUUID() });
+  }
+
+  const busy = update?.state === "saving";
+  const retryable = (update?.state === "fulfillment-error" || update?.state === "report-error") && update.code === "unknown";
+  const blocked = busy || retryable;
 
   return <section className="operation-queue" aria-label={partnerId ? workspace.partnerOrders : staff.title}
     aria-busy={busy || queue.status === "loading"}>
     <button className="quiet" onClick={() => void loadQueue()} disabled={busy || queue.status === "loading"}>{staff.refresh}</button>
     {busy && <p role="status">{labels.working}</p>}
-    {update === "updated" && <p role="status">{staff.updated}</p>}
-    {update === "delivered" && <p role="status">{workspace.deliveryConfirmed}</p>}
-    {update && update !== "saving" && update !== "updated" && update !== "delivered" &&
-      <p className="error" role="alert">{staff.errors[update]}</p>}
-    {update === "unknown" && queue.status === "ready" && <button className="primary" onClick={() => {
+    {update?.state === "updated" && <p role="status">{staff.updated}</p>}
+    {update?.state === "delivered" && <p role="status">{workspace.deliveryConfirmed}</p>}
+    {update?.state === "reported" && <p role="status">{stock.reported}</p>}
+    {update?.state === "fulfillment-error" && <p className="error" role="alert">{staff.errors[update.code]}</p>}
+    {update?.state === "report-error" && <p className="error" role="alert">{stock.errors[update.code]}</p>}
+    {retryable && queue.status === "ready" && <button className="primary" onClick={() => {
       if (pending.current) void send(pending.current);
     }}>{staff.retry}</button>}
     {queue.status === "loading" && <p role="status">{staff.loading}</p>}
@@ -240,7 +272,9 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
     {queue.status === "ready" && (queue.data.orders.length ? <ol className="operation-list">
       {queue.data.orders.map((order) => <OrderCard key={order.id} order={order} riders={queue.data.riders}
         language={language} blocked={blocked} deliveryPartner={Boolean(partnerId)}
-        onAction={(action, details) => start(order, action, details)} />)}
+        onAction={(action, details) => start(order, action, details)}
+        onReport={isStaging && !partnerId && order.canReportStockDiscrepancy
+          ? (productId, missingUnits) => report(order, productId, missingUnits) : undefined} />)}
     </ol> : <p role="status">{partnerId ? workspace.partnerEmpty : staff.empty}</p>)}
   </section>;
 }
@@ -249,7 +283,7 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   storefront: NonNullable<typeof client>; authClient: SupabaseClient; session: Session; language: Language;
 }) {
   const [access, setAccess] = useState<"loading" | "admin" | "staff" | "error">("loading");
-  const [section, setSection] = useState<"catalog" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview">("catalog");
+  const [section, setSection] = useState<"catalog" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview" | "stockDiscrepancies">("catalog");
   const [attempt, setAttempt] = useState(0);
   const labels = workspaceCopy[language];
 
@@ -281,6 +315,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
       actorId={session.user.id} language={language} />;
   } else if (access === "admin" && isStaging && section === "paymentReview") {
     content = <PaymentReview storefront={storefront} accessToken={session.access_token} language={language} />;
+  } else if (access === "admin" && isStaging && section === "stockDiscrepancies") {
+    content = <StockDiscrepancies storefront={storefront} accessToken={session.access_token} language={language} />;
   }
 
   return <>
@@ -294,6 +330,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         onClick={() => setSection("itemRefunds")}>{itemRefundCopy[language].title}</button>}
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "paymentReview"}
         onClick={() => setSection("paymentReview")}>{paymentReviewCopy[language].title}</button>}
+      {isStaging && <button type="button" className="quiet" aria-pressed={section === "stockDiscrepancies"}
+        onClick={() => setSection("stockDiscrepancies")}>{stockDiscrepancyCopy[language].title}</button>}
     </nav>}
     {access === "error" && <div className="workspace-access" role="status">
       <p>{labels.accessError}</p>
