@@ -12,6 +12,7 @@ import { HubAdmin } from "./admin-workspace";
 import { Brand } from "./brand";
 import { copy } from "./copy";
 import { CancellationLedger, cancellationCopy } from "./operation-cancellations";
+import { CheckoutControls, checkoutControlCopy } from "./operation-checkout-controls";
 import { ItemRefundWorkspace, itemRefundCopy } from "./operation-item-refunds";
 import { PaymentReview, paymentReviewCopy } from "./operation-payment-review";
 import { PaymentReconciliationPanel, paymentReconciliationCopy } from "./operation-payment-reconciliation";
@@ -324,7 +325,7 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   const [access, setAccess] = useState<"loading" | "admin" | "staff" | "error">("loading");
   const [section, setSection] = useState<
     "catalog" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview" |
-    "paymentReconciliation" | "stockDiscrepancies" | "productRecalls" | "orderSupport"
+    "paymentReconciliation" | "stockDiscrepancies" | "productRecalls" | "orderSupport" | "checkoutControls"
   >("catalog");
   const [attempt, setAttempt] = useState(0);
   const labels = workspaceCopy[language];
@@ -350,6 +351,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   let content = <FulfillmentQueue storefront={storefront} accessToken={session.access_token} language={language} />;
   if (access === "admin" && (section === "catalog" || section === "delivery")) {
     content = <HubAdmin client={authClient} language={language} section={section} hubSlug={hubSlug} />;
+  } else if (access === "admin" && isStaging && section === "checkoutControls") {
+    content = <CheckoutControls storefront={storefront} accessToken={session.access_token} language={language} />;
   } else if (access === "admin" && isStaging && section === "cancellations") {
     content = <CancellationLedger storefront={storefront} accessToken={session.access_token} language={language} />;
   } else if (access === "admin" && isStaging && section === "itemRefunds") {
@@ -373,6 +376,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
       {(["catalog", "delivery", "orders"] as const).map(view =>
         <button key={view} type="button" className="quiet" aria-pressed={section === view}
           onClick={() => setSection(view)}>{labels[view]}</button>)}
+      {isStaging && <button type="button" className="quiet" aria-pressed={section === "checkoutControls"}
+        onClick={() => setSection("checkoutControls")}>{checkoutControlCopy[language].title}</button>}
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "cancellations"}
         onClick={() => setSection("cancellations")}>{cancellationCopy[language].title}</button>}
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "itemRefunds"}

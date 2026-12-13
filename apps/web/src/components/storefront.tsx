@@ -46,9 +46,11 @@ export default function Storefront() {
   const [coverage, setCoverage] = useState<CoverageStatus>();
   const [deliveryPoint, setDeliveryPoint] = useState<DeliveryPoint>();
   const [checkout, setCheckout] = useState<CheckoutState>({ status: "idle" });
+  const [stageCheckoutOpen, setStageCheckoutOpen] = useState<boolean>();
   const [paymentWorking, setPaymentWorking] = useState(false);
   const [orderRevision, setOrderRevision] = useState(0);
   const checkoutInFlight = useRef(false);
+  const availabilityReads = useRef(0);
   const heldId = useRef<string | null>(null);
   const checkoutLocked = checkout.status !== "idle" || paymentWorking;
   const reservation = checkout.status === "held" ? checkout.reservation : null;
@@ -71,7 +73,29 @@ export default function Storefront() {
     return storefront.openOrderSupport(request, session.access_token);
   }, [session?.access_token]);
 
+  const refreshCheckoutAvailability = useCallback(async () => {
+    if (!isZooGetStaging || !storefront) return;
+    const read = ++availabilityReads.current;
+    try {
+      const open = await storefront.getCheckoutAvailability();
+      if (read === availabilityReads.current) setStageCheckoutOpen(open);
+    } catch {
+      // A failed status read leaves the last state visible. Reservation is checked by the server.
+    }
+  }, []);
+
   useEffect(() => { document.documentElement.lang = language; }, [language]);
+
+  useEffect(() => {
+    if (!isZooGetStaging) return;
+    const refresh = () => void refreshCheckoutAvailability();
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      availabilityReads.current++;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [refreshCheckoutAvailability]);
 
   useEffect(() => {
     if (!authClient) return;
@@ -145,7 +169,8 @@ export default function Storefront() {
 
   async function reserveBasket() {
     if (!storefront || !session || checkoutInFlight.current || !deliveryPoint || !lines.length ||
-        (checkout.status !== "idle" && checkout.status !== "retry")) return;
+        (checkout.status !== "idle" && checkout.status !== "retry") ||
+        (stageCheckoutOpen === false && checkout.status !== "retry")) return;
 
     const request = checkout.status === "retry" ? checkout.request : {
       ...deliveryPoint,
@@ -161,6 +186,10 @@ export default function Storefront() {
         : current);
     } catch (error) {
       const code = error instanceof CheckoutError ? error.code : "unknown";
+      if (isZooGetStaging && code === "checkout_closed") {
+        availabilityReads.current++;
+        setStageCheckoutOpen(false);
+      }
       setCheckout((current) => {
         if (current.status !== "checking" || current.request.requestId !== request.requestId) return current;
         return code === "unknown" ? { status: "retry", request } : { status: "idle", error: code };
@@ -289,18 +318,25 @@ export default function Storefront() {
             </div>
           </div>)}
           {count > 0 && <div className="subtotal"><span>{labels.subtotal}</span><strong>{formatPrice(reservation?.subtotalPaise ?? subtotal, language)}</strong></div>}
+          {stageCheckoutOpen === false && <div className="checkout-actions">
+            <p role="status">{labels.checkoutPaused}</p>
+            <button type="button" className="quiet" onClick={() => void refreshCheckoutAvailability()}>{labels.checkCheckoutAvailability}</button>
+          </div>}
           {checkout.status === "held" ? <div className="checkout-actions">
             <p role="status">{labels.held} {new Intl.DateTimeFormat(language === "ta" ? "ta-IN" : "en-IN", { hour: "numeric", minute: "2-digit" }).format(new Date(checkout.reservation.expiresAt))}</p>
             <p>{labels.heldNote}</p>
             {checkout.release === "error" && <p className="error" role="alert">{labels.releaseError}</p>}
             <button className="quiet" onClick={releaseBasket} disabled={checkout.release === "running" || paymentWorking}>{checkout.release === "running" ? labels.releasing : labels.release}</button>
           </div> : <>
-            {checkoutError && <p className="error checkout-error" role="alert">{labels.checkoutErrors[checkoutError]}</p>}
-            {session && deliveryPoint && count > 0 && <button className="primary checkout-button" onClick={reserveBasket} disabled={checkout.status === "checking" || paymentWorking}>
+            {checkoutError && !(checkoutError === "checkout_closed" && stageCheckoutOpen !== undefined) &&
+              <p className="error checkout-error" role="alert">{labels.checkoutErrors[checkoutError]}</p>}
+            {session && deliveryPoint && count > 0 && (stageCheckoutOpen !== false || checkout.status === "retry") &&
+              <button className="primary checkout-button" onClick={reserveBasket} disabled={checkout.status === "checking" || paymentWorking}>
               {checkout.status === "checking" ? labels.reserving : checkout.status === "retry" ? labels.retry : labels.reserve}
             </button>}
-            {configured && count > 0 && (!session || !deliveryPoint) && <p className="basket-note">{labels.reserveHint}</p>}
-            {(!configured || count === 0) && <p className="basket-note">{labels.comingSoon}</p>}
+            {stageCheckoutOpen !== false && configured && count > 0 && (!session || !deliveryPoint) &&
+              <p className="basket-note">{labels.reserveHint}</p>}
+            {(!configured || (count === 0 && stageCheckoutOpen === undefined)) && <p className="basket-note">{labels.comingSoon}</p>}
           </>}
           {sandboxPaymentsEnabled && storefront && session && <SandboxPayment key={session.user.id} reservation={reservation}
             releasePending={checkout.status === "held" && checkout.release === "running"} client={storefront}

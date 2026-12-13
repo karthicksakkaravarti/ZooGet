@@ -119,6 +119,14 @@ Apply `20261210001500_staging_order_aftercare.sql` to ZooGet staging. A signed-i
 
 In [Hub Operations](https://zoo-get.vercel.app/operations), open **Order support** as a hub admin. Use the order and case references to review the issue. Mark the case resolved after handling it, then verify the new status after refreshing the customer receipt. Payment adjustments use the existing refund workflows. [iPhone test steps](docs/native-apps.md#verify-a-staging-receipt-and-support-case)
 
+### Staging checkout pause and reopen
+
+Apply `20261210001600_staging_checkout_controls.sql` to ZooGet staging. Sign in to [Hub Operations](https://zoo-get.vercel.app/operations) as a hub admin, open **Checkout controls**, and review the current state. Confirm **Pause new checkout** with an operational reason. The change is recorded in the hub audit.
+
+Verify a fresh stock hold and a new payment start are declined. An unpaid hold can still be released. Razorpay Test Mode payments already bound to a hold can settle through their existing confirmation path. Confirmed orders remain accessible for picking, delivery, and support. For a product recall, use the lot-specific recall workflow.
+
+When conditions permit, use **Reopen checkout** with a reason. The hub and its delivery area must be enabled. Refresh the storefront and verify ordering is available again.
+
 ### Catalog and delivery area
 
 Apply the migrations in order through `20261210000400_admin_catalog_delivery.sql`. In Supabase Authentication, create a dedicated staff user. An authorized project operator grants that confirmed user's UUID the `admin` role for `ramanathapuram-city-center` in `zooget_private.hub_staff_memberships`. That role can manage the catalog and delivery area. Assign picker, dispatcher, or rider access separately when the same staff member needs it.

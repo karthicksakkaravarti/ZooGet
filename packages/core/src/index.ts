@@ -76,6 +76,10 @@ export const orderSupportCategories = ["missing_or_damaged", "delivery", "paymen
 const orderAftercareErrors = [
   "forbidden", "invalid_request", "request_conflict", "ticket_already_open", "aftercare_disabled"
 ] as const;
+const checkoutControlErrors = [
+  "forbidden", "invalid_request", "request_conflict", "stale_checkout_control",
+  "service_area_unavailable", "checkout_state_unchanged", "wrong_environment"
+] as const;
 const itemRefundReasons = ["missing", "damaged"] as const;
 const itemRefundErrors = [
   "forbidden", "unauthorized", "item_refund_disabled", "not_refundable", "refund_not_found",
@@ -92,6 +96,31 @@ export type ItemRefundErrorCode = (typeof itemRefundErrors)[number] | "unknown";
 export type CaptureRefundErrorCode = (typeof captureRefundErrors)[number] | "unknown";
 export type StockDiscrepancyErrorCode = (typeof stockDiscrepancyErrors)[number] | "unknown";
 export type ProductRecallErrorCode = (typeof productRecallErrors)[number] | "unknown";
+
+export type CheckoutControlRequest = {
+  checkoutEnabled: boolean;
+  expectedRevision: string;
+  requestId: string;
+  reason: string;
+};
+export type CheckoutControlEvent = { eventId: string; checkoutEnabled: boolean; reason: string; changedAt: string };
+export type HubCheckoutControl = {
+  checkoutEnabled: boolean;
+  revision: string;
+  canReopen: boolean;
+  history: CheckoutControlEvent[];
+};
+export type CheckoutControlErrorCode = (typeof checkoutControlErrors)[number] | "unknown";
+
+export class CheckoutControlError extends Error {
+  readonly code: CheckoutControlErrorCode;
+
+  constructor(code: CheckoutControlErrorCode) {
+    super(code);
+    this.name = "CheckoutControlError";
+    this.code = code;
+  }
+}
 
 export type OrderSupportCategory = (typeof orderSupportCategories)[number];
 export type OrderSupportRequest = { orderId: string; category: OrderSupportCategory; requestId: string };
@@ -594,6 +623,27 @@ function isTimestamp(value: unknown): value is string {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
 
+function parseCheckoutControl(data: unknown): HubCheckoutControl {
+  if (!isRecord(data)) throw new CheckoutControlError("unknown");
+  const { checkout_enabled, revision, can_reopen, history } = data;
+  if (typeof checkout_enabled !== "boolean" || typeof revision !== "string" || !uuid.test(revision) ||
+      typeof can_reopen !== "boolean" || !Array.isArray(history) || history.length > 10) {
+    throw new CheckoutControlError("unknown");
+  }
+  const events = history.map(row => {
+    if (!isRecord(row)) throw new CheckoutControlError("unknown");
+    const { event_id, checkout_enabled, reason, changed_at } = row;
+    const reasonLength = typeof reason === "string" ? [...reason].length : 0;
+    if (typeof event_id !== "string" || !uuid.test(event_id) || typeof checkout_enabled !== "boolean" ||
+        typeof reason !== "string" || reasonLength < 3 || reasonLength > 160 || !isTimestamp(changed_at)) {
+      throw new CheckoutControlError("unknown");
+    }
+    return { eventId: event_id, checkoutEnabled: checkout_enabled, reason, changedAt: changed_at };
+  });
+  if (new Set(events.map(event => event.eventId)).size !== events.length) throw new CheckoutControlError("unknown");
+  return { checkoutEnabled: checkout_enabled, revision, canReopen: can_reopen, history: events };
+}
+
 function parseSupportTicket(row: unknown): OrderSupportTicket {
   if (!isRecord(row)) throw new OrderAftercareError("unknown");
   const { ticket_id, order_id, category, status, created_at, resolved_at } = row;
@@ -927,6 +977,21 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
     }
   }
 
+  async function checkoutControlRpc(name: string, params: Record<string, unknown>, accessToken: string) {
+    if (!accessToken) throw new CheckoutControlError("forbidden");
+    if (base !== stagingProjectUrl) throw new CheckoutControlError("wrong_environment");
+    try {
+      const { ok, data } = await postJson(`/rest/v1/rpc/${name}`, { p_hub_slug: cityCenterHubSlug, ...params }, accessToken);
+      if (ok) return parseCheckoutControl(data);
+      if (isRecord(data) && data.code === "42501") throw new CheckoutControlError("forbidden");
+      throw new CheckoutControlError(isRecord(data) && data.code === "P0001" &&
+        isMember(data.message, checkoutControlErrors) ? data.message : "unknown");
+    } catch (error) {
+      if (error instanceof CheckoutControlError) throw error;
+      throw new CheckoutControlError("unknown");
+    }
+  }
+
   return {
     async getCatalog() {
       const rows = await rpc("storefront_catalog_v1", { p_hub_slug: cityCenterHubSlug });
@@ -1209,6 +1274,23 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
       const ticket = parseSupportTicket(rows[0]);
       if (ticket.ticketId !== ticketId || ticket.status !== "resolved") throw new OrderAftercareError("unknown");
       return ticket;
+    },
+
+    getHubCheckoutControl(accessToken: string) {
+      return checkoutControlRpc("hub_checkout_control_v1", {}, accessToken);
+    },
+
+    setHubCheckoutControl({ checkoutEnabled, expectedRevision, requestId, reason }: CheckoutControlRequest, accessToken: string) {
+      return checkoutControlRpc("hub_set_checkout_control_v1", {
+        p_checkout_enabled: checkoutEnabled, p_expected_revision: expectedRevision, p_request_id: requestId, p_reason: reason.trim()
+      }, accessToken);
+    },
+
+    async getCheckoutAvailability() {
+      if (base !== stagingProjectUrl) throw new CheckoutControlError("wrong_environment");
+      const { ok, data } = await postJson("/rest/v1/rpc/storefront_checkout_status_v1", { p_hub_slug: cityCenterHubSlug });
+      if (!ok || typeof data !== "boolean") throw new CheckoutControlError("unknown");
+      return data;
     },
 
     async advanceFulfillment(request: FulfillmentRequest, accessToken: string) {
