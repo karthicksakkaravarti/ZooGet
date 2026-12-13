@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.util.UUID
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -77,6 +78,8 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
     internal val ordersOwner: String? get() = signedInOwner
     internal val canTrySampleTracking: Boolean
         get() = signedInOwner != null && account?.stagingEmailSignInEnabled == true
+    internal val orderAftercareEnabled: Boolean
+        get() = signedInOwner != null && checkoutClient?.stagingAftercareEnabled == true
     internal val access: StorefrontAccess get() = storefront.accessFor(account?.state)
     val needsLocationPermission: Boolean get() =
         storefront is Storefront.Connected && !hasLocationPermission(getApplication())
@@ -144,6 +147,12 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         require(order.status == CustomerOrderStatus.OutForDelivery)
         return withOrderCredential { client, token -> client.deliveryPin(order.id, token) }
     }
+
+    internal suspend fun loadOrderReceipt(orderId: UUID): OrderReceipt? =
+        withOrderCredential { client, token -> client.orderReceipt(orderId, token) }
+
+    internal suspend fun openOrderSupport(request: OrderSupportRequest): OrderSupportTicket =
+        withOrderCredential { client, token -> client.openOrderSupport(request, token) }
 
     private suspend fun <Result> withOrderCredential(
         request: suspend (CheckoutClient, String) -> Result,

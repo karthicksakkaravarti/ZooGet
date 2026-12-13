@@ -5,7 +5,7 @@ import Image from "next/image";
 import { createClient, type Session } from "@supabase/supabase-js";
 import {
   CheckoutError, createStorefrontClient, formatPrice, sampleCatalog,
-  type CatalogProduct, type CheckoutErrorCode, type CheckoutRequest, type CheckoutReservation, type Language
+  type CatalogProduct, type CheckoutErrorCode, type CheckoutRequest, type CheckoutReservation, type Language, type OrderSupportRequest
 } from "@zooget/core";
 import { copy } from "./copy";
 import { Account } from "./account";
@@ -56,11 +56,19 @@ export default function Storefront() {
   const labels = copy[language];
   const getOrders = useCallback(async () => {
     if (!storefront || !session?.access_token) throw new Error("Order history unavailable");
-    return storefront.getOrders(session.access_token);
+    return isZooGetStaging ? storefront.getAftercareOrders(session.access_token) : storefront.getOrders(session.access_token);
   }, [session?.access_token]);
   const getDeliveryPin = useCallback(async (orderId: string) => {
     if (!storefront || !session?.access_token) return null;
     return storefront.getDeliveryPin(orderId, session.access_token);
+  }, [session?.access_token]);
+  const getReceipt = useCallback(async (orderId: string) => {
+    if (!storefront || !session?.access_token) return null;
+    return storefront.getOrderReceipt(orderId, session.access_token);
+  }, [session?.access_token]);
+  const openSupport = useCallback(async (request: OrderSupportRequest) => {
+    if (!storefront || !session?.access_token) throw new Error("Order support unavailable");
+    return storefront.openOrderSupport(request, session.access_token);
   }, [session?.access_token]);
 
   useEffect(() => { document.documentElement.lang = language; }, [language]);
@@ -215,7 +223,8 @@ export default function Storefront() {
           {authClient && <Account labels={labels} client={authClient} signedIn={Boolean(session)} checkoutLocked={checkoutLocked}
             stagingEmail={allowCustomerEmail ? labels.stagingCustomerEmail : undefined} />}
           {storefront && session && <OrderHistory key={session.user.id} language={language} getOrders={getOrders}
-            getDeliveryPin={getDeliveryPin} orderRevision={orderRevision} />}
+            getDeliveryPin={getDeliveryPin} orderRevision={orderRevision}
+            aftercare={isZooGetStaging ? { getReceipt, openSupport } : undefined} />}
           <a href="#basket" className="basket-link">{labels.basket}{count > 0 && <span>{count}</span>}</a>
         </div>
       </div>

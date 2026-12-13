@@ -38,6 +38,7 @@ internal enum class CustomerOrderStatus(val backendValue: String, val messageId:
     Packed("packed", R.string.order_packed),
     OutForDelivery("out_for_delivery", R.string.order_out_for_delivery),
     Delivered("delivered", R.string.order_delivered),
+    Cancelled("cancelled", R.string.order_cancelled),
 }
 
 internal data class CustomerOrder(
@@ -60,9 +61,59 @@ internal enum class CheckoutFailure(val backendCode: String, val messageId: Int)
 
 internal class CheckoutRejected(val failure: CheckoutFailure) : Exception(failure.backendCode)
 
+internal enum class ReceiptKind(val backendValue: String, val messageId: Int) {
+    Sandbox("sandbox", R.string.order_receipt_sandbox),
+    RazorpayTest("razorpay_test", R.string.order_receipt_razorpay),
+}
+
+internal enum class OrderSupportCategory(val backendValue: String, val messageId: Int) {
+    MissingOrDamaged("missing_or_damaged", R.string.order_support_missing_or_damaged),
+    Delivery("delivery", R.string.order_support_delivery),
+    Payment("payment", R.string.order_support_payment),
+    Other("other", R.string.order_support_other),
+}
+
+internal enum class OrderSupportStatus(val backendValue: String, val messageId: Int) {
+    Open("open", R.string.order_support_open),
+    Resolved("resolved", R.string.order_support_resolved),
+}
+
+internal data class OrderSupportTicket(
+    val id: UUID,
+    val category: OrderSupportCategory,
+    val status: OrderSupportStatus,
+    val createdAt: Instant,
+    val resolvedAt: Instant?,
+)
+
+internal data class OrderReceipt(
+    val order: CustomerOrder,
+    val kind: ReceiptKind,
+    val processedRefundPaise: Long,
+    val pendingRefundPaise: Long,
+    val failedRefundPaise: Long,
+    val tickets: List<OrderSupportTicket>,
+)
+
+internal data class OrderSupportRequest(
+    val orderId: UUID,
+    val category: OrderSupportCategory,
+    val id: UUID = UUID.randomUUID(),
+)
+
+internal enum class OrderSupportFailure(val backendCode: String, val messageId: Int) {
+    Forbidden("forbidden", R.string.order_support_failed),
+    InvalidRequest("invalid_request", R.string.order_support_failed),
+    RequestConflict("request_conflict", R.string.order_support_failed),
+    TicketAlreadyOpen("ticket_already_open", R.string.order_support_already_open),
+}
+
+internal class OrderSupportRejected(val failure: OrderSupportFailure) : Exception(failure.backendCode)
+
 internal data class StorefrontReply(val status: Int, val body: String)
 
 internal class CheckoutClient(
+    val stagingAftercareEnabled: Boolean = false,
     private val post: suspend (name: String, body: JSONObject, accessToken: String) -> StorefrontReply,
 ) {
     suspend fun reserve(request: CheckoutRequest, accessToken: String): CheckoutReservation {
@@ -106,21 +157,13 @@ internal class CheckoutClient(
     }
 
     suspend fun orders(accessToken: String): List<CustomerOrder> {
-        val rows = JSONArray(call("customer_orders_v2", JSONObject(), accessToken))
+        val name = if (stagingAftercareEnabled) "customer_orders_v4" else "customer_orders_v2"
+        val rows = JSONArray(call(name, JSONObject(), accessToken))
         require(rows.length() <= 25)
         val orders = List(rows.length()) { index ->
             val row = rows.getJSONObject(index)
-            val status = CustomerOrderStatus.entries.firstOrNull { it.backendValue == row.opt("status") }
-                ?: error("Invalid order status")
-            val subtotal = row.requiredInteger("subtotal_paise")
             row.requiredUUID("reservation_id")
-            CustomerOrder(
-                id = row.requiredUUID("order_id"),
-                status = status,
-                subtotalPaise = subtotal,
-                createdAt = OffsetDateTime.parse(row.requiredText("created_at")).toInstant(),
-                items = parseSnapshot(row.getJSONArray("items"), subtotal),
-            )
+            parseOrder(row).also { require(stagingAftercareEnabled || it.status != CustomerOrderStatus.Cancelled) }
         }
         require(orders.distinctBy { it.id }.size == orders.size)
         return orders
@@ -134,6 +177,40 @@ internal class CheckoutClient(
             ?: error("Invalid delivery PIN response")
     }
 
+    suspend fun orderReceipt(orderId: UUID, accessToken: String): OrderReceipt? {
+        check(stagingAftercareEnabled)
+        val body = JSONObject().put("p_order_id", orderId.toString())
+        val response = call("customer_order_receipt_v1", body, accessToken).trim()
+        if (response == "null") return null
+        val row = JSONObject(response)
+        val order = parseOrder(row)
+        require(order.id == orderId)
+        val kind = ReceiptKind.entries.single { it.backendValue == row.opt("kind") }
+        val tickets = row.getJSONArray("tickets").let { items ->
+            List(items.length()) { index -> parseSupportTicket(items.getJSONObject(index), orderId) }
+        }
+        require(tickets.distinctBy { it.id }.size == tickets.size)
+        val processed = row.requiredInteger("processed_refund_paise")
+        val pending = row.requiredInteger("pending_refund_paise")
+        val failed = row.requiredInteger("failed_refund_paise")
+        require(processed in 0..order.subtotalPaise && pending in 0..(order.subtotalPaise - processed) && failed >= 0)
+        require(kind != ReceiptKind.Sandbox || (processed == 0L && pending == 0L && failed == 0L))
+        return OrderReceipt(order, kind, processed, pending, failed, tickets)
+    }
+
+    suspend fun openOrderSupport(request: OrderSupportRequest, accessToken: String): OrderSupportTicket {
+        check(stagingAftercareEnabled)
+        val body = JSONObject()
+            .put("p_order_id", request.orderId.toString())
+            .put("p_category", request.category.backendValue)
+            .put("p_request_id", request.id.toString())
+        val rows = JSONArray(call("customer_open_order_support_v1", body, accessToken))
+        require(rows.length() == 1)
+        return parseSupportTicket(rows.getJSONObject(0), request.orderId).also {
+            require(it.category == request.category)
+        }
+    }
+
     private suspend fun call(name: String, body: JSONObject, accessToken: String): String {
         require(accessToken.isNotBlank())
         val reply = post(name, body, accessToken)
@@ -143,6 +220,11 @@ internal class CheckoutClient(
         val code = response?.opt("code")
         if (code == "P0001") {
             val message = response.opt("message")
+            if (name == "customer_open_order_support_v1") {
+                OrderSupportFailure.entries.firstOrNull { it.backendCode == message }?.let {
+                    throw OrderSupportRejected(it)
+                }
+            }
             CheckoutFailure.entries.firstOrNull { it.backendCode == message }?.let { throw CheckoutRejected(it) }
         }
         if (name == "reserve_checkout_v1" && reply.status == 404 && code == "PGRST202") {
@@ -154,6 +236,28 @@ internal class CheckoutClient(
 
 private val uuidPattern = Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 private val quotedDeliveryPin = Regex("\"([0-9]{6})\"")
+
+private fun parseOrder(row: JSONObject): CustomerOrder {
+    val status = CustomerOrderStatus.entries.single { it.backendValue == row.opt("status") }
+    val subtotal = row.requiredInteger("subtotal_paise")
+    return CustomerOrder(
+        id = row.requiredUUID("order_id"),
+        status = status,
+        subtotalPaise = subtotal,
+        createdAt = OffsetDateTime.parse(row.requiredText("created_at")).toInstant(),
+        items = parseSnapshot(row.getJSONArray("items"), subtotal),
+    )
+}
+
+private fun parseSupportTicket(row: JSONObject, orderId: UUID): OrderSupportTicket {
+    require(row.requiredUUID("order_id") == orderId && row.has("resolved_at"))
+    val status = OrderSupportStatus.entries.single { it.backendValue == row.opt("status") }
+    val category = OrderSupportCategory.entries.single { it.backendValue == row.opt("category") }
+    val createdAt = OffsetDateTime.parse(row.requiredText("created_at")).toInstant()
+    val resolvedAt = if (row.isNull("resolved_at")) null else OffsetDateTime.parse(row.requiredText("resolved_at")).toInstant()
+    require(if (status == OrderSupportStatus.Open) resolvedAt == null else resolvedAt != null && !resolvedAt.isBefore(createdAt))
+    return OrderSupportTicket(row.requiredUUID("ticket_id"), category, status, createdAt, resolvedAt)
+}
 
 private fun parseSnapshot(items: JSONArray, subtotal: Long): List<ReservationLine> {
     require(items.length() in 1..50)

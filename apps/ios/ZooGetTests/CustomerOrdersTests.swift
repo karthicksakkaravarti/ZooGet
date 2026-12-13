@@ -217,6 +217,103 @@ final class CustomerOrdersTests: XCTestCase {
         XCTAssertTrue(orders.first?.itemRefunds.isEmpty == true)
     }
 
+    func testStagingAftercareUsesOnlyOwnerCredentialsAndOpaqueOrderReferences() async throws {
+        let staging = URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")!
+        let requestID = UUID(uuidString: "D0973337-353A-4981-B77E-C88E1CE47982")!
+        let client = StorefrontClient(
+            baseURL: staging, key: "sb_publishable_fixture", stagingOrderAftercareOptIn: true
+        ) { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer customer-session")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "apikey"), "sb_publishable_fixture")
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(url.host, staging.host)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
+            switch url.path {
+            case "/rest/v1/rpc/customer_order_receipt_v1":
+                XCTAssertEqual(Set(body.keys), ["p_order_id"])
+                XCTAssertEqual(body["p_order_id"]?.uppercased(), self.orderID.uuidString)
+                return (Data(self.receiptJSON().utf8), self.response(url, status: 200))
+            case "/rest/v1/rpc/customer_open_order_support_v1":
+                XCTAssertEqual(body, [
+                    "p_order_id": self.orderID.uuidString.lowercased(),
+                    "p_category": "delivery",
+                    "p_request_id": requestID.uuidString.lowercased()
+                ])
+                return (Data("[\(self.supportJSON())]".utf8), self.response(url, status: 200))
+            default:
+                XCTFail("Unexpected aftercare request")
+                throw URLError(.badURL)
+            }
+        }
+        let receipt = try await client.receipt(for: orderID, accessToken: "customer-session")
+        XCTAssertEqual(receipt?.status, .delivered)
+        XCTAssertEqual(receipt?.kind, .razorpayTest)
+        XCTAssertEqual(receipt?.subtotalPaise, 5600)
+        XCTAssertEqual(receipt?.processedRefundPaise, 2800)
+        XCTAssertEqual(receipt?.tickets.first?.orderID, orderID)
+        let ticket = try await client.openSupport(for: orderID, category: .delivery, requestID: requestID, accessToken: "customer-session")
+        XCTAssertEqual(ticket.status, .open)
+        XCTAssertEqual(ticket.id, receipt?.tickets.first?.id)
+    }
+
+    func testStagingAftercareRequiresAnOptInAndRejectsInvalidOrForeignReceiptEvidence() async throws {
+        let staging = URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")!
+        for (baseURL, key, optedIn) in [
+            (origin, "sb_publishable_fixture", true),
+            (staging, "test-key", true),
+            (staging, "sb_publishable_fixture", false)
+        ] {
+            let client = StorefrontClient(baseURL: baseURL, key: key, stagingOrderAftercareOptIn: optedIn) { _ in
+                XCTFail("Disabled aftercare cannot reach the network")
+                throw URLError(.badURL)
+            }
+            do {
+                _ = try await client.receipt(for: orderID, accessToken: "customer-session")
+                XCTFail("Disabled aftercare was accepted")
+            } catch CustomerOrderAftercareError.unavailable {}
+        }
+        for payload in [
+            receiptJSON().replacingOccurrences(of: "5600", with: "5601"),
+            receiptJSON().replacingOccurrences(of: "razorpay_test", with: "sandbox"),
+            receiptJSON().replacingOccurrences(of: orderID.uuidString, with: UUID().uuidString),
+            receiptJSON().replacingOccurrences(of: #""resolved_at":null"#, with: #""resolved_at":"2026-12-13T06:00:00Z""#)
+        ] {
+            let client = StorefrontClient(
+                baseURL: staging, key: "sb_publishable_fixture", stagingOrderAftercareOptIn: true
+            ) { request in
+                let url = try XCTUnwrap(request.url)
+                return (Data(payload.utf8), self.response(url, status: 200))
+            }
+            do {
+                _ = try await client.receipt(for: orderID, accessToken: "customer-session")
+                XCTFail("Invalid receipt was accepted")
+            } catch {}
+        }
+        let unavailable = StorefrontClient(
+            baseURL: staging, key: "sb_publishable_fixture", stagingOrderAftercareOptIn: true
+        ) { request in
+            let url = try XCTUnwrap(request.url)
+            return (Data("null".utf8), self.response(url, status: 200))
+        }
+        let receipt = try await unavailable.receipt(for: orderID, accessToken: "customer-session")
+        XCTAssertNil(receipt)
+    }
+
+    private func receiptJSON() -> String {
+        """
+        {"order_id":"\(orderID)","status":"delivered","created_at":"2026-12-13T05:30:00.123456+00:00","kind":"razorpay_test",
+        "subtotal_paise":5600,"processed_refund_paise":2800,"pending_refund_paise":0,"failed_refund_paise":0,"tickets":[\(supportJSON())],
+        "items":[{"product_id":"4edfe3f1-846c-42a3-9028-a47cedf373f0","name_en":"Tomatoes","name_ta":"தக்காளி","quantity":2,"unit_price_paise":2800}]}
+        """
+    }
+
+    private func supportJSON() -> String {
+        """
+        {"ticket_id":"6a67a5be-1ef2-430e-819c-ef38bd0a3b61","order_id":"\(orderID)","category":"delivery",
+        "status":"open","created_at":"2026-12-13T05:45:22Z","resolved_at":null}
+        """
+    }
+
     private func orderWithItemRefunds(_ refunds: [String], status: String = "delivered") -> String {
         orderJSON(status: status, extra: ",\"item_refunds\":[\(refunds.joined(separator: ","))]")
     }

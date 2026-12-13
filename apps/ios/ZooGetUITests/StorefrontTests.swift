@@ -268,6 +268,45 @@ final class StorefrontTests: XCTestCase {
     }
 
     @MainActor
+    func testTestReceiptAndSupportRetryReuseTheSameTicket() {
+        let app = launch("--uitest-order-aftercare")
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+        let orders = app.buttons["open-orders"]
+        XCTAssertTrue(orders.waitForExistence(timeout: 6))
+        orders.tap()
+        let order = app.buttons["customer-order-A5416653-5459-4809-A15C-ADCD058C2330"]
+        XCTAssertTrue(order.waitForExistence(timeout: 6))
+        order.tap()
+        let open = app.buttons["open-order-aftercare"]
+        reveal(open, in: app)
+        open.tap()
+
+        XCTAssertTrue(app.staticTexts["staging-order-receipt"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Razorpay Test Mode"].exists)
+        XCTAssertTrue(app.staticTexts["Tomatoes × 2"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["receipt-real-charge"].label.contains("₹0"))
+        XCTAssertTrue(app.descendants(matching: .any)["receipt-processed-refund"].label.contains("₹28"))
+        XCTAssertFalse(app.staticTexts["12 Market Street"].exists)
+        let picker = app.descendants(matching: .any)["order-support-category"].firstMatch
+        reveal(picker, in: app)
+        picker.tap()
+        let delivery = app.buttons["Delivery"].firstMatch
+        XCTAssertTrue(delivery.waitForExistence(timeout: 6))
+        delivery.tap()
+        let submit = app.buttons["submit-order-support"]
+        reveal(submit, in: app)
+        submit.tap()
+        XCTAssertTrue(app.staticTexts["order-support-error"].waitForExistence(timeout: 6))
+        reveal(submit, in: app)
+        submit.tap()
+        XCTAssertTrue(app.staticTexts["order-support-sent"].waitForExistence(timeout: 6))
+        let ticket = app.descendants(matching: .any)["support-ticket-6A67A5BE-1EF2-430E-819C-EF38BD0A3B61"]
+        XCTAssertTrue(ticket.exists)
+        XCTAssertTrue(ticket.label.contains("Open"))
+    }
+
+    @MainActor
     func testDeliveryAddressAllowsAManualPinAndAppearsOnThePaidOrder() {
         let app = launch("--uitest-delivery-address")
         defer { app.terminate() }

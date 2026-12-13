@@ -6,6 +6,7 @@ struct CustomerOrdersView: View {
     @State private var model: CustomerOrdersModel
     @State private var samplePresented = false
     @State private var cancelConfirmationPresented = false
+    @State private var aftercarePresented = false
     let language: Language
 
     init(source: CustomerOrdersModel.Source, language: Language) {
@@ -170,6 +171,14 @@ struct CustomerOrdersView: View {
                     if !order.itemRefunds.isEmpty {
                         detailsCard { itemRefundDetails(order) }
                     }
+                    if model.allowsAftercare {
+                        Button(CustomerOrderAftercareCopy(language: language).title) {
+                            aftercarePresented = true
+                            model.hidePIN()
+                        }
+                        .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                        .accessibilityIdentifier("open-order-aftercare")
+                    }
                     if let address = order.deliveryAddress {
                         detailsCard {
                             Text(language.deliveryAddressCopy.title).font(.headline).accessibilityAddTraits(.isHeader)
@@ -204,6 +213,9 @@ struct CustomerOrdersView: View {
             }
         } message: { _ in
             Text(cancellationCopy.confirmNote)
+        }
+        .sheet(isPresented: $aftercarePresented) {
+            CustomerOrderAftercareView(orderID: id, model: model, language: language)
         }
         .onDisappear { model.hidePIN() }
     }
@@ -448,7 +460,7 @@ extension Language {
         }
     }
 
-    fileprivate func orderStatus(_ status: CustomerOrder.Status) -> String {
+    func orderStatus(_ status: CustomerOrder.Status) -> String {
         switch (self, status) {
         case (.english, .confirmed): "Order confirmed"
         case (.english, .picking): "Picking items"

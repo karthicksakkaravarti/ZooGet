@@ -139,6 +139,14 @@ Use **ZooGet customer 0.1.0 (11)** from **ZooGet Internal**. Place a Razorpay Te
 
 Archive with `ZOOGET_ENABLE_STAGING_ITEM_REFUNDS=1` after applying the [staging item refund setup](../README.md#staging-item-refunds). The customer app reads the owner-only refund history from `customer_orders_v5`. Hub Operations uses the admin-only ledger and the separate staging Edge Function to submit a refund.
 
+## Verify a staging receipt and support case
+
+1. Update the customer app through **ZooGet Internal** in TestFlight, then sign in with your staging customer account. Open **Orders**, select a test order, and tap **View receipt and support**.
+2. Verify the saved items and original total, the test payment method, and the ₹0 real charge. If the order was refunded in staging, verify its refund amount and state.
+3. Select the issue and open a support case. A hub admin can find the same reference and mark it resolved in **Order support**. Refresh the receipt to see **Resolved**.
+
+Enable `ZOOGET_ENABLE_STAGING_ORDER_AFTERCARE=1` when archiving the customer scheme with the existing staging flags. Apply the [staging order aftercare migration](../README.md#staging-order-receipts-and-support) before distributing the beta. [ZooGet Internal builds](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6845697701/testflight/groups/b68207ee-9090-4933-9f4d-60ff77764e45/builds)
+
 ## Verify native orders and delivery tracking
 
 Open **Orders** in the signed-in shop. Select an order to see its items, total, and progress from confirmation to delivery. Refresh after staff advance an order. The app fetches the delivery PIN when the customer requests it for an order that is out for delivery. A delivered order hides the PIN.

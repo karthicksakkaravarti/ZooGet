@@ -95,7 +95,7 @@ sealed interface Storefront {
 
     class Connected(val base: URI, private val publishableKey: String) : Storefront {
         internal fun phoneAuth() = PhoneAuthClient.connect(base, publishableKey)
-        internal fun checkout() = CheckoutClient(::postRpc)
+        internal fun checkout() = CheckoutClient(isZooGetStagingOrigin(base), ::postRpc)
 
         internal suspend fun catalog(accessToken: String?): List<Product> {
             val rows = rpc("storefront_catalog_v1", JSONObject().put("p_hub_slug", PilotHub), accessToken)

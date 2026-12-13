@@ -62,6 +62,52 @@ class CustomerOrdersTest {
         assertTrue(runCatching { client.deliveryPin(orderId, "fixture-access") }.isFailure)
     }
 
+    @Test
+    fun stagingCanReadCancelledOrderReceiptsAndRejectsOtherOrders() = runBlocking {
+        var response = orders.replace("out_for_delivery", "cancelled")
+        var callName = "customer_orders_v4"
+        val staged = CheckoutClient(stagingAftercareEnabled = true) { name, body, token ->
+            assertEquals(callName, name)
+            assertEquals("fixture-access", token)
+            if (name == "customer_order_receipt_v1") assertEquals(orderId.toString(), body.getString("p_order_id"))
+            StorefrontReply(200, response)
+        }
+        assertEquals(CustomerOrderStatus.Cancelled, staged.orders("fixture-access").single().status)
+
+        callName = "customer_order_receipt_v1"
+        response = receipt()
+        val result = checkNotNull(staged.orderReceipt(orderId, "fixture-access"))
+        assertEquals(ReceiptKind.RazorpayTest, result.kind)
+        assertEquals(5_600L, result.processedRefundPaise)
+        assertEquals(OrderSupportStatus.Open, result.tickets.single().status)
+
+        response = "null"
+        assertNull(staged.orderReceipt(orderId, "fixture-access"))
+        response = receipt().replace(orderId.toString(), UUID.randomUUID().toString())
+        assertTrue(runCatching { staged.orderReceipt(orderId, "fixture-access") }.isFailure)
+
+        val live = CheckoutClient { _, _, _ -> error("Aftercare should never reach this environment") }
+        assertTrue(runCatching { live.orderReceipt(orderId, "fixture-access") }.isFailure)
+    }
+
+    @Test
+    fun retryingOrderSupportSendsTheSameOwnedOrderAndRequestIdentifier() = runBlocking {
+        val request = OrderSupportRequest(orderId, OrderSupportCategory.Delivery)
+        var fail = true
+        val staged = CheckoutClient(stagingAftercareEnabled = true) { name, body, token ->
+            assertEquals("customer_open_order_support_v1", name)
+            assertEquals("fixture-access", token)
+            assertEquals(3, body.length())
+            assertEquals(orderId.toString(), body.getString("p_order_id"))
+            assertEquals("delivery", body.getString("p_category"))
+            assertEquals(request.id.toString(), body.getString("p_request_id"))
+            if (fail) StorefrontReply(503, "{}") else StorefrontReply(200, "[$ticket]")
+        }
+        assertTrue(runCatching { staged.openOrderSupport(request, "fixture-access") }.isFailure)
+        fail = false
+        assertEquals(OrderSupportCategory.Delivery, staged.openOrderSupport(request, "fixture-access").category)
+    }
+
     private companion object {
         val orderId = UUID.fromString("31ddaf52-f671-4e2e-9dd8-f65a66536115")
         val orders = """
@@ -80,5 +126,19 @@ class CustomerOrdersTest {
               }]
             }]
         """.trimIndent()
+        val ticket = """{
+            "ticket_id":"02d702c1-fc3c-4d2d-b726-515fb30f546a", "order_id":"$orderId", "category":"delivery",
+            "created_at":"2026-12-11T06:10:00Z", "resolved_at":null, "status":"open"
+        }"""
+
+        fun receipt() = org.json.JSONArray(orders).getJSONObject(0).apply {
+            remove("reservation_id")
+            put("kind", "razorpay_test")
+            put("status", "cancelled")
+            put("processed_refund_paise", 5_600)
+            put("pending_refund_paise", 0)
+            put("failed_refund_paise", 0)
+            put("tickets", org.json.JSONArray("[$ticket]"))
+        }.toString()
     }
 }

@@ -1,14 +1,15 @@
-import { formatPrice, type CustomerOrder, type Language } from '@zooget/core';
+import { formatPrice, type AftercareOrder, type Language } from '@zooget/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { copy } from './copy';
+import { OrderAftercareDetails } from './OrderAftercareDetails';
 import { services } from './services';
 import { colors, common } from './theme';
 
 type Props = { language: Language; accessToken: string; onClose: () => void };
-type Result = { kind: 'loading' | 'error' } | { kind: 'ready'; orders: CustomerOrder[] };
+type Result = { kind: 'loading' | 'error' } | { kind: 'ready'; orders: AftercareOrder[] };
 type PinDisplay = { kind: 'loading' | 'unavailable' | 'error' } | { kind: 'revealed'; code: string };
 type PinRecord = { orderId: string; accessToken: string; display: PinDisplay };
 
@@ -26,6 +27,7 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
   const [result, setResult] = useState<Result>({ kind: 'loading' });
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [pin, setPin] = useState<PinRecord | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState<string>();
   const pinRequest = useRef(0);
   const loading = result.kind === 'loading';
 
@@ -49,7 +51,10 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
     if (services.kind !== 'connected') return;
 
     let active = true;
-    services.storefront.getOrders(accessToken).then(
+    const request = services.isStaging
+      ? services.storefront.getAftercareOrders(accessToken)
+      : services.storefront.getOrders(accessToken);
+    request.then(
       (orders) => active && setResult({ kind: 'ready', orders }),
       () => active && setResult({ kind: 'error' }),
     );
@@ -65,7 +70,8 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
 
   function close() {
     clearPin();
-    onClose();
+    if (selectedOrderId) setSelectedOrderId(undefined);
+    else onClose();
   }
 
   async function showPin(orderId: string) {
@@ -93,12 +99,12 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
       <SafeAreaView style={common.sheetBackground}>
         <View style={[common.sheetContent, styles.header]}>
           <View style={common.sheetHeader}>
-            <Text accessibilityRole="header" style={common.title}>{t.orders}</Text>
+            <Text accessibilityRole="header" style={common.title}>{selectedOrderId ? t.aftercare.title : t.orders}</Text>
             <Pressable accessibilityRole="button" onPress={close} style={common.quietButton}>
-              <Text style={common.quietButtonText}>{t.close}</Text>
+              <Text style={common.quietButtonText}>{selectedOrderId ? t.orders : t.close}</Text>
             </Pressable>
           </View>
-          <Pressable
+          {!selectedOrderId && <Pressable
             accessibilityRole="button"
             accessibilityState={{ busy: loading, disabled: loading }}
             disabled={loading}
@@ -106,10 +112,18 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
             style={[common.quietButton, styles.refresh, loading && common.disabled]}
           >
             <Text style={common.quietButtonText}>{t.ordersRefresh}</Text>
-          </Pressable>
+          </Pressable>}
         </View>
 
-        <FlatList
+        {selectedOrderId && services.kind === 'connected' && services.isStaging ? (
+          <OrderAftercareDetails
+            key={selectedOrderId}
+            orderId={selectedOrderId}
+            storefront={services.storefront}
+            accessToken={accessToken}
+            language={language}
+          />
+        ) : <FlatList
           contentContainerStyle={[common.sheetContent, styles.list]}
           data={result.kind === 'ready' ? result.orders : []}
           keyExtractor={(order) => order.id}
@@ -120,6 +134,10 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
               pin={pin?.orderId === item.id && pin.accessToken === accessToken ? pin.display : undefined}
               onShowPin={() => showPin(item.id)}
               onHidePin={clearPin}
+              onOpenAftercare={services.kind === 'connected' && services.isStaging ? () => {
+                clearPin();
+                setSelectedOrderId(item.id);
+              } : undefined}
             />
           )}
           ListEmptyComponent={loading ? (
@@ -132,21 +150,22 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
           ) : (
             <Text accessibilityLiveRegion="polite" style={common.muted}>{t.ordersEmpty}</Text>
           )}
-        />
+        />}
       </SafeAreaView>
     </Modal>
   );
 }
 
 type OrderCardProps = {
-  order: CustomerOrder;
+  order: AftercareOrder;
   language: Language;
   pin?: PinDisplay;
   onShowPin: () => void;
   onHidePin: () => void;
+  onOpenAftercare?: () => void;
 };
 
-function OrderCard({ order, language, pin, onShowPin, onHidePin }: OrderCardProps) {
+function OrderCard({ order, language, pin, onShowPin, onHidePin, onOpenAftercare }: OrderCardProps) {
   const t = copy[language];
   const pinLoading = pin?.kind === 'loading';
   return (
@@ -195,6 +214,11 @@ function OrderCard({ order, language, pin, onShowPin, onHidePin }: OrderCardProp
             </Text>
           </Pressable>
         </View>
+      )}
+      {onOpenAftercare && (
+        <Pressable accessibilityRole="button" onPress={onOpenAftercare} style={[common.quietButton, styles.refresh]}>
+          <Text style={common.quietButtonText}>{t.aftercare.view}</Text>
+        </Pressable>
       )}
     </View>
   );

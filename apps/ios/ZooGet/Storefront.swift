@@ -67,10 +67,12 @@ enum StorefrontConfiguration {
         let deliveryAddressOptIn = bundle.object(forInfoDictionaryKey: "ZooGetDeliveryAddress") as? String == "1"
         let stagingOrderCancellationOptIn = bundle.object(forInfoDictionaryKey: "ZooGetStagingOrderCancellation") as? String == "1"
         let stagingItemRefundsOptIn = bundle.object(forInfoDictionaryKey: "ZooGetStagingItemRefunds") as? String == "1"
+        let stagingOrderAftercareOptIn = bundle.object(forInfoDictionaryKey: "ZooGetStagingOrderAftercare") as? String == "1"
         return .connected(StorefrontClient(
             baseURL: baseURL, key: key, stagingTestCheckoutOptIn: allowsTestCheckout,
             stagingRazorpayCheckoutOptIn: allowsRazorpayCheckout, deliveryAddressOptIn: deliveryAddressOptIn,
-            stagingOrderCancellationOptIn: stagingOrderCancellationOptIn, stagingItemRefundsOptIn: stagingItemRefundsOptIn
+            stagingOrderCancellationOptIn: stagingOrderCancellationOptIn, stagingItemRefundsOptIn: stagingItemRefundsOptIn,
+            stagingOrderAftercareOptIn: stagingOrderAftercareOptIn
         ))
     }
 }
@@ -82,6 +84,7 @@ struct StorefrontClient {
     let allowsDeliveryAddress: Bool
     let allowsStagingOrderCancellation: Bool
     let allowsStagingItemRefunds: Bool
+    let allowsStagingOrderAftercare: Bool
     let razorpayTestPaymentClient: RazorpayTestPaymentClient
     private let transport: (URLRequest) async throws -> (Data, URLResponse)
 
@@ -93,6 +96,7 @@ struct StorefrontClient {
         deliveryAddressOptIn: Bool = false,
         stagingOrderCancellationOptIn: Bool = false,
         stagingItemRefundsOptIn: Bool = false,
+        stagingOrderAftercareOptIn: Bool = false,
         transport: @escaping (URLRequest) async throws -> (Data, URLResponse) = { try await ZooGetHTTPTransport.session.data(for: $0) }
     ) {
         self.baseURL = baseURL
@@ -104,6 +108,7 @@ struct StorefrontClient {
             key.hasPrefix("sb_publishable_") && key.count > "sb_publishable_".count
         allowsStagingOrderCancellation = stagingOrderCancellationOptIn && usesStagingPublishableKey
         allowsStagingItemRefunds = stagingItemRefundsOptIn && usesStagingPublishableKey
+        allowsStagingOrderAftercare = stagingOrderAftercareOptIn && usesStagingPublishableKey
         razorpayTestPaymentClient = RazorpayTestPaymentClient(
             baseURL: baseURL, key: key, optedIn: stagingRazorpayCheckoutOptIn, transport: transport
         )
@@ -195,6 +200,32 @@ struct StorefrontClient {
         return orders
     }
 
+    func receipt(for orderID: UUID, accessToken: String) async throws -> CustomerOrderReceipt? {
+        guard allowsStagingOrderAftercare else { throw CustomerOrderAftercareError.unavailable }
+        guard !accessToken.isEmpty else { throw CustomerOrderAftercareError.forbidden }
+        let receipt: CustomerOrderReceipt? = try await rpc(
+            "customer_order_receipt_v1", ["p_order_id": orderID], accessToken: accessToken
+        )
+        guard receipt == nil || receipt?.orderID == orderID else { throw StorefrontError.invalidResponse }
+        return receipt
+    }
+
+    func openSupport(
+        for orderID: UUID, category: CustomerOrderSupportCategory, requestID: UUID, accessToken: String
+    ) async throws -> CustomerOrderSupportTicket {
+        guard allowsStagingOrderAftercare else { throw CustomerOrderAftercareError.unavailable }
+        guard !accessToken.isEmpty else { throw CustomerOrderAftercareError.forbidden }
+        let rows: [CustomerOrderSupportTicket] = try await rpc("customer_open_order_support_v1", [
+            "p_order_id": orderID.uuidString.lowercased(),
+            "p_category": category.rawValue,
+            "p_request_id": requestID.uuidString.lowercased()
+        ], accessToken: accessToken)
+        guard rows.count == 1, let ticket = rows.first, ticket.orderID == orderID, ticket.category == category else {
+            throw StorefrontError.invalidResponse
+        }
+        return ticket
+    }
+
     func updateCancellation(
         _ action: CustomerCancellationAction, for order: CustomerOrder, accessToken: String
     ) async throws -> CustomerOrderRefund {
@@ -253,6 +284,15 @@ struct StorefrontClient {
         let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse else { throw StorefrontError.requestFailed }
         if !(200..<300).contains(http.statusCode) {
+            if ["customer_order_receipt_v1", "customer_open_order_support_v1"].contains(function) {
+                if http.statusCode == 401 || http.statusCode == 403 { throw CustomerOrderAftercareError.forbidden }
+                if let issue = try? JSONDecoder().decode(RPCError.self, from: data) {
+                    if http.statusCode == 404, issue.code == "PGRST202" { throw CustomerOrderAftercareError.unavailable }
+                    if issue.code == "P0001", let error = CustomerOrderAftercareError(rawValue: issue.message) {
+                        throw error
+                    }
+                }
+            }
             if ["customer_orders_v2", "customer_orders_v3", "customer_orders_v4", "customer_orders_v5"].contains(function),
                http.statusCode == 404,
                let issue = try? JSONDecoder().decode(RPCError.self, from: data), issue.code == "PGRST202" {

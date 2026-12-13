@@ -113,6 +113,12 @@ In [Hub Operations](https://zoo-get.vercel.app/operations), open **Payment recon
 
 For a Razorpay Test Mode entry, choose **Verify with Razorpay**. The check reads the payment and its refunds and compares them against recorded ZooGet evidence. Review discrepancies in the corresponding admin ledger. Live bank settlement review uses settlement IDs, fees, adjustments, and bank credits. [Razorpay settlements](https://razorpay.com/docs/payments/settlements)
 
+### Staging order receipts and support
+
+Apply `20261210001500_staging_order_aftercare.sql` to ZooGet staging. A signed-in customer can open the original receipt and create a support case from a completed staging checkout, including a cancelled order. The receipt lists the saved items, original order total, test refunds, and real charge of ₹0.
+
+In [Hub Operations](https://zoo-get.vercel.app/operations), open **Order support** as a hub admin. Use the order and case references to review the issue. Mark the case resolved after handling it, then verify the new status after refreshing the customer receipt. Payment adjustments use the existing refund workflows. [iPhone test steps](docs/native-apps.md#verify-a-staging-receipt-and-support-case)
+
 ### Catalog and delivery area
 
 Apply the migrations in order through `20261210000400_admin_catalog_delivery.sql`. In Supabase Authentication, create a dedicated staff user. An authorized project operator grants that confirmed user's UUID the `admin` role for `ramanathapuram-city-center` in `zooget_private.hub_staff_memberships`. That role can manage the catalog and delivery area. Assign picker, dispatcher, or rider access separately when the same staff member needs it.

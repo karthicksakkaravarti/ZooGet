@@ -82,19 +82,10 @@ struct CustomerOrder: Decodable, Identifiable {
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
-        let timestamp = try fields.decode(String.self, forKey: .createdAt)
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let fractionalDate = formatter.date(from: timestamp)
-        formatter.formatOptions = [.withInternetDateTime]
-        guard let date = fractionalDate ?? formatter.date(from: timestamp) else {
-            throw DecodingError.dataCorruptedError(forKey: .createdAt, in: fields, debugDescription: "Invalid order date")
-        }
+        let date = try fields.decodeOrderTimestamp(forKey: .createdAt)
         let subtotal = try fields.decode(Int.self, forKey: .subtotalPaise)
         let lines = try fields.decode([CheckoutReservation.Item].self, forKey: .items)
-        guard (1...50).contains(lines.count), Set(lines.map(\.id)).count == lines.count,
-              lines.allSatisfy({ (1...99).contains($0.quantity) && (1...Int(Int32.max)).contains($0.unitPricePaise) }),
-              lines.reduce(0, { $0 + $1.quantity * $1.unitPricePaise }) == subtotal else {
+        guard Self.hasValidItemTotals(lines, subtotal: subtotal) else {
             throw DecodingError.dataCorruptedError(forKey: .items, in: fields, debugDescription: "Invalid order item totals")
         }
         id = try fields.decode(UUID.self, forKey: .id)
@@ -128,6 +119,12 @@ struct CustomerOrder: Decodable, Identifiable {
             throw DecodingError.dataCorruptedError(forKey: .itemRefunds, in: fields, debugDescription: "Invalid item refunds")
         }
         self.itemRefunds = itemRefunds
+    }
+
+    static func hasValidItemTotals(_ items: [CheckoutReservation.Item], subtotal: Int) -> Bool {
+        (1...50).contains(items.count) && Set(items.map(\.id)).count == items.count &&
+            items.allSatisfy { (1...99).contains($0.quantity) && (1...Int(Int32.max)).contains($0.unitPricePaise) } &&
+            items.reduce(0) { $0 + $1.quantity * $1.unitPricePaise } == subtotal
     }
 
     private static func validItemRefunds(
@@ -242,6 +239,8 @@ final class CustomerOrdersModel {
     private var pinOrderID: UUID?
     private var pinRequestID: UUID?
     private var pin: DeliveryPIN?
+    private var supportRequests: [UUID: [CustomerOrderSupportCategory: UUID]] = [:]
+    private var isSubmittingSupport = false
 
     init(source: Source) {
         self.source = source
@@ -383,5 +382,51 @@ final class CustomerOrdersModel {
         pinRequestID = nil
         pinOrderID = nil
         pin = nil
+    }
+
+    var allowsAftercare: Bool {
+        guard case let .connected(client, _) = source else { return false }
+        return canAccess && client.allowsStagingOrderAftercare
+    }
+
+    func receipt(for orderID: UUID) async throws -> CustomerOrderReceipt? {
+        guard allowsAftercare, order(orderID) != nil, case let .connected(client, account) = source else {
+            throw CustomerOrderAftercareError.unavailable
+        }
+        await account.restoreSession()
+        try Task.checkCancellation()
+        guard canAccess, let session = account.activeSession else { throw CustomerOrderAftercareError.forbidden }
+        let receipt = try await client.receipt(for: orderID, accessToken: session.accessToken)
+        try Task.checkCancellation()
+        guard canAccess else { throw CustomerOrderAftercareError.forbidden }
+        return receipt
+    }
+
+    func openSupport(for orderID: UUID, category: CustomerOrderSupportCategory) async throws -> CustomerOrderSupportTicket {
+        guard allowsAftercare, !isSubmittingSupport, order(orderID) != nil, case let .connected(client, account) = source else {
+            throw CustomerOrderAftercareError.unavailable
+        }
+        isSubmittingSupport = true
+        defer { isSubmittingSupport = false }
+        await account.restoreSession()
+        try Task.checkCancellation()
+        guard canAccess, let session = account.activeSession else { throw CustomerOrderAftercareError.forbidden }
+
+        let requestID = supportRequests[orderID]?[category] ?? UUID()
+        supportRequests[orderID, default: [:]][category] = requestID
+        do {
+            let ticket = try await client.openSupport(
+                for: orderID, category: category, requestID: requestID, accessToken: session.accessToken
+            )
+            try Task.checkCancellation()
+            guard canAccess else { throw CustomerOrderAftercareError.forbidden }
+            supportRequests[orderID]?[category] = nil
+            return ticket
+        } catch let error as CustomerOrderAftercareError {
+            // A definitive rejection can be corrected with a new request. Transport and decode
+            // failures leave the original ID available because the ticket may have committed.
+            if error != .unavailable { supportRequests[orderID]?[category] = nil }
+            throw error
+        }
     }
 }

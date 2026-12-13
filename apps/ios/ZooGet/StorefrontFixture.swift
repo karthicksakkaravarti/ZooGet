@@ -8,7 +8,8 @@ enum StorefrontFixture {
     private static let testCheckout = process.arguments.contains("--uitest-staging-checkout")
     private static let deliveryAddress = process.arguments.contains("--uitest-delivery-address")
     private static let orderCancellation = process.arguments.contains("--uitest-order-cancellation")
-    private static let itemRefunds = process.arguments.contains("--uitest-item-refunds")
+    private static let orderAftercare = process.arguments.contains("--uitest-order-aftercare")
+    private static let itemRefunds = orderAftercare || process.arguments.contains("--uitest-item-refunds")
     private static let razorpay = deliveryAddress || process.arguments.contains("--uitest-razorpay-checkout")
     private static let checkoutFixture = testCheckout || razorpay
     private static let staging = itemRefunds || orderCancellation || checkoutFixture || restockingCatalog ||
@@ -21,10 +22,13 @@ enum StorefrontFixture {
     @MainActor private static var didPlaceTestOrder = false
     @MainActor private static var cancellationRefundStatus: CustomerOrderRefund.Status?
     @MainActor private static var didReadItemRefunds = false
+    @MainActor private static var supportRequestID: UUID?
     private static let checkoutProductID = "FCDE58FE-BB86-4E1C-A30C-C2C23FCA4873"
     private static let checkoutReservationID = "ACDE6395-F5FC-4284-9887-CE888691271A"
     private static let checkoutOrderID = "A5416653-5459-4809-A15C-ADCD058C2330"
     private static let itemRefundID = "14742CAB-96B5-4F27-81E8-692B26E7DBF1"
+    private static let supportTicketID = "6A67A5BE-1EF2-430E-819C-EF38BD0A3B61"
+    private static let aftercareDate = "2026-12-13T05:35:22.590+00:00"
     private static let providerOrderID = "order_ZooGetFixture"
     private static let providerPaymentID = "pay_ZooGetFixture"
     private static let providerSignature = String(repeating: "a", count: 64)
@@ -42,7 +46,8 @@ enum StorefrontFixture {
         return StorefrontClient(
             baseURL: origin, key: key, stagingTestCheckoutOptIn: testCheckout,
             stagingRazorpayCheckoutOptIn: razorpay, deliveryAddressOptIn: deliveryAddress,
-            stagingOrderCancellationOptIn: orderCancellation, stagingItemRefundsOptIn: itemRefunds, transport: send
+            stagingOrderCancellationOptIn: orderCancellation, stagingItemRefundsOptIn: itemRefunds,
+            stagingOrderAftercareOptIn: orderAftercare, transport: send
         )
     }
 
@@ -112,6 +117,16 @@ enum StorefrontFixture {
             result = (200, await ordersResponse())
         case ("/rest/v1/rpc/customer_orders_v5", nil) where authenticated && itemRefunds:
             result = (200, await itemRefundOrderResponse())
+        case ("/rest/v1/rpc/customer_order_receipt_v1", nil)
+            where authenticated && orderAftercare && (body?["p_order_id"] as? String)?.uppercased() == checkoutOrderID:
+            result = (200, await receiptResponse())
+        case ("/rest/v1/rpc/customer_open_order_support_v1", nil)
+            where authenticated && orderAftercare && (body?["p_order_id"] as? String)?.uppercased() == checkoutOrderID:
+            guard body?["p_category"] as? String == "delivery",
+                  let request = (body?["p_request_id"] as? String).flatMap(UUID.init(uuidString:)) else {
+                throw URLError(.badServerResponse)
+            }
+            result = await openSupport(request)
         case ("/functions/v1/staging-order-cancellation", nil)
             where authenticated && orderCancellation && body?["orderId"] as? String == checkoutOrderID:
             result = await updateOrderCancellation(body?["action"] as? String)
@@ -166,7 +181,7 @@ enum StorefrontFixture {
 
     @MainActor private static func itemRefundOrderResponse() -> String {
         let createdAt = ISO8601DateFormatter().string(from: .now)
-        let status = didReadItemRefunds ? "processed" : "pending"
+        let status = didReadItemRefunds || orderAftercare ? "processed" : "pending"
         didReadItemRefunds = true
         return """
         [{"order_id":"\(checkoutOrderID)","reservation_id":"\(checkoutReservationID)","status":"delivered",
@@ -175,6 +190,32 @@ enum StorefrontFixture {
         "item_refunds":[{"refund_id":"\(itemRefundID)","product_id":"\(checkoutProductID)","quantity":1,
         "status":"\(status)","amount_paise":2800}]}]
         """
+    }
+
+    @MainActor private static func receiptResponse() -> String {
+        let tickets = supportRequestID == nil ? "[]" : "[\(supportTicket)]"
+        return """
+        {"order_id":"\(checkoutOrderID)","status":"delivered","created_at":"\(aftercareDate)","kind":"razorpay_test",
+        "subtotal_paise":5600,"processed_refund_paise":2800,"pending_refund_paise":0,"failed_refund_paise":0,"tickets":\(tickets),
+        "items":[{"product_id":"\(checkoutProductID)","name_en":"Tomatoes","name_ta":"தக்காளி","quantity":2,"unit_price_paise":2800}]}
+        """
+    }
+
+    private static var supportTicket: String {
+        """
+        {"ticket_id":"\(supportTicketID)","order_id":"\(checkoutOrderID)","category":"delivery",
+        "status":"open","created_at":"\(aftercareDate)","resolved_at":null}
+        """
+    }
+
+    @MainActor private static func openSupport(_ requestID: UUID) -> (Int, String) {
+        if let supportRequestID {
+            return supportRequestID == requestID ? (200, "[\(supportTicket)]") :
+                (400, #"{"code":"P0001","message":"ticket_already_open"}"#)
+        }
+        supportRequestID = requestID
+        // The ticket committed, but the first response was lost.
+        return (503, #"{"code":"temporarily_unavailable"}"#)
     }
 
     @MainActor private static func updateOrderCancellation(_ action: String?) -> (Int, String) {

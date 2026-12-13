@@ -76,12 +76,13 @@ internal fun OrdersScreen(
     close: () -> Unit,
 ) {
     var sample by remember { mutableStateOf(store.isPreview) }
-    var selectedId by remember(sample) { mutableStateOf<UUID?>(null) }
-    var refresh by remember(sample) { mutableIntStateOf(0) }
-    var history by remember(sample, refresh) {
+    val owner = store.ordersOwner
+    var selectedId by remember(sample, owner) { mutableStateOf<UUID?>(null) }
+    var refresh by remember(sample, owner) { mutableIntStateOf(0) }
+    var history by remember(sample, refresh, owner) {
         mutableStateOf<OrderHistory>(if (sample) OrderHistory.Ready(sampleOrders) else OrderHistory.Loading)
     }
-    LaunchedEffect(sample, refresh) {
+    LaunchedEffect(sample, refresh, owner) {
         if (!sample) {
             history = try {
                 OrderHistory.Ready(store.loadOrders())
@@ -147,6 +148,17 @@ internal fun OrdersScreen(
                 }
                 item {
                     OrderItems(selected, language, strings)
+                }
+                if (!sample && store.orderAftercareEnabled) {
+                    item(key = "aftercare-${selected.id}-$owner") {
+                        OrderAftercareCard(
+                            orderId = selected.id,
+                            language = language,
+                            strings = strings,
+                            load = store::loadOrderReceipt,
+                            openSupport = store::openOrderSupport,
+                        )
+                    }
                 }
             } else {
                 if (!sample && store.canTrySampleTracking) {
@@ -259,7 +271,9 @@ private fun OrderProgress(order: CustomerOrder, language: Language, strings: Res
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() },
             )
-            for (step in CustomerOrderStatus.entries) {
+            val steps = if (order.status == CustomerOrderStatus.Cancelled) listOf(order.status)
+                else CustomerOrderStatus.entries.filterNot { it == CustomerOrderStatus.Cancelled }
+            for (step in steps) {
                 val current = step == order.status
                 val label = strings.getString(step.messageId)
                 val spoken = when {
@@ -412,7 +426,7 @@ private fun CustomerOrder.formattedDate(language: Language): String =
         .withZone(ZoneId.systemDefault())
         .format(createdAt)
 
-private fun CustomerOrder.shortReference(): String = id.toString().takeLast(6).uppercase(Locale.ROOT)
+internal fun CustomerOrder.shortReference(): String = id.toString().take(8).uppercase(Locale.ROOT)
 
 private const val sampleDeliveryPin = "041592"
 

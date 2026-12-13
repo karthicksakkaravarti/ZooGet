@@ -41,10 +41,12 @@ internal fun accountIdFromAccessToken(token: String): String? {
     }.getOrNull()
 }
 
-internal fun stagingEmailAllowed(base: URI, enabled: Boolean): Boolean =
-    enabled && base.scheme == "https" && base.host.equals("ylmsejecbgavymaqscjt.supabase.co", ignoreCase = true) &&
+internal fun isZooGetStagingOrigin(base: URI): Boolean =
+    base.scheme == "https" && base.host.equals("ylmsejecbgavymaqscjt.supabase.co", ignoreCase = true) &&
         (base.port == -1 || base.port == 443) && base.userInfo == null && base.query == null && base.fragment == null &&
         (base.rawPath.isEmpty() || base.rawPath == "/")
+
+internal fun stagingEmailAllowed(base: URI, enabled: Boolean): Boolean = enabled && isZooGetStagingOrigin(base)
 
 internal enum class AuthFailure { Unavailable, RateLimited, CodeExpired, SessionExpired, RequestFailed }
 

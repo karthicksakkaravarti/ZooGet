@@ -10,6 +10,7 @@ type Services =
       kind: 'connected';
       auth: SupabaseClient['auth'];
       storefront: ReturnType<typeof createStorefrontClient>;
+      isStaging: boolean;
     };
 
 function configureServices(): Services {
@@ -30,7 +31,10 @@ function configureServices(): Services {
       },
     });
 
-    return { kind: 'connected', auth, storefront };
+    return {
+      kind: 'connected', auth, storefront,
+      isStaging: url.replace(/\/+$/, '') === 'https://ylmsejecbgavymaqscjt.supabase.co',
+    };
   } catch {
     return { kind: 'unavailable' };
   }

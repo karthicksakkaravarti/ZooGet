@@ -21,6 +21,7 @@
 		34F3DD3A7FB1EFC537532543 /* StorefrontEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1B91600E1AE46BF63FAF7B /* StorefrontEntryView.swift */; };
 		36CD20AB2C7598588367D1CB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B7E96E92DCBFE00A90D20D45 /* Assets.xcassets */; };
 		39648E25768FE923A1F50368 /* StorefrontCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB259A9DE0EAE93B8305DC16 /* StorefrontCopy.swift */; };
+		461F3C725DAA9246E10AC28E /* CustomerOrderAftercare.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1537BA6F9072716EAD5D914A /* CustomerOrderAftercare.swift */; };
 		4752BFBF8220F3E7DE4914DC /* ZooGetHTTPTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78CD1A17513393C446C96D45 /* ZooGetHTTPTransport.swift */; };
 		4CA5825F66563E801F56A049 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 8D66FC04DD0EC31E286EB614 /* PrivacyInfo.xcprivacy */; };
 		5161AD4FC8C5A43EB16C7ACE /* BasketReservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA33FDEED951CB5231CE2F95 /* BasketReservation.swift */; };
@@ -46,6 +47,7 @@
 		B723BD07D7B751C1B633F43E /* PhoneWelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31AF9601B6D7286471A3F997 /* PhoneWelcomeView.swift */; };
 		C5D6E102375151ACD8D2DC61 /* CheckoutReservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09F521CAA960793C81BD5A77 /* CheckoutReservation.swift */; };
 		CB77C3C791F199FEB3C1BD75 /* PhoneAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65D37F444D76ADE78C52F94D /* PhoneAuth.swift */; };
+		CB838C5427B9AB4B99CF65C7 /* CustomerOrderAftercareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96E62B1937B88634BEE891F1 /* CustomerOrderAftercareView.swift */; };
 		CC84A9F2E198FC7FEF36C28C /* CheckoutReservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09F521CAA960793C81BD5A77 /* CheckoutReservation.swift */; };
 		D2CACA1F20CF9956043D60EE /* PhoneAccountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1AA4B0FEBC61FF79E982BDD /* PhoneAccountTests.swift */; };
 		D5363D28661D83F733229267 /* BasketReservationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCE6F305934F021782239824 /* BasketReservationTests.swift */; };
@@ -89,6 +91,7 @@
 		09F521CAA960793C81BD5A77 /* CheckoutReservation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckoutReservation.swift; sourceTree = "<group>"; };
 		0CE26422C752E58F870EA3B6 /* DeliveryWorkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryWorkTests.swift; sourceTree = "<group>"; };
 		11A065F9BB9F86ECC90C5792 /* PhoneAccountModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAccountModel.swift; sourceTree = "<group>"; };
+		1537BA6F9072716EAD5D914A /* CustomerOrderAftercare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomerOrderAftercare.swift; sourceTree = "<group>"; };
 		19566AE9F844A26BD60C6D93 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		24DBCA367B7535D4B7FB3449 /* ZooGetApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZooGetApp.swift; sourceTree = "<group>"; };
 		2A02A42311A5B6E92168BC6D /* RazorpayTestPaymentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RazorpayTestPaymentTests.swift; sourceTree = "<group>"; };
@@ -110,6 +113,7 @@
 		81F9342D0E6D2F8465318D28 /* StorefrontModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontModel.swift; sourceTree = "<group>"; };
 		8D66FC04DD0EC31E286EB614 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		8F2F3A9820A12322AE5A6C39 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		96E62B1937B88634BEE891F1 /* CustomerOrderAftercareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomerOrderAftercareView.swift; sourceTree = "<group>"; };
 		9CEB85019429E69A927B1E2B /* ZooGet.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ZooGet.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1F6796A079CC958136296F4 /* DeliveryClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryClient.swift; sourceTree = "<group>"; };
 		A25BE8172530E4CC7A6D4FE8 /* CustomerOrdersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomerOrdersView.swift; sourceTree = "<group>"; };
@@ -166,6 +170,8 @@
 				F48786719501DE603FBC1708 /* BasketView.swift */,
 				312D7ACF00EA14227C87C6C4 /* Brand.swift */,
 				09F521CAA960793C81BD5A77 /* CheckoutReservation.swift */,
+				1537BA6F9072716EAD5D914A /* CustomerOrderAftercare.swift */,
+				96E62B1937B88634BEE891F1 /* CustomerOrderAftercareView.swift */,
 				66DDF8E6F153169BC0B3A78E /* CustomerOrders.swift */,
 				A25BE8172530E4CC7A6D4FE8 /* CustomerOrdersView.swift */,
 				72B92F7F9EAEE011F2BEA387 /* DeliveryAddressView.swift */,
@@ -536,6 +542,8 @@
 				F06C74495900127BE41FAAFE /* BasketView.swift in Sources */,
 				EC0A36DAB30A5352E93EDF36 /* Brand.swift in Sources */,
 				CC84A9F2E198FC7FEF36C28C /* CheckoutReservation.swift in Sources */,
+				461F3C725DAA9246E10AC28E /* CustomerOrderAftercare.swift in Sources */,
+				CB838C5427B9AB4B99CF65C7 /* CustomerOrderAftercareView.swift in Sources */,
 				0A0BE65B6AE5EC3CF6500A47 /* CustomerOrders.swift in Sources */,
 				033E13CE02BF25AF47782699 /* CustomerOrdersView.swift in Sources */,
 				B338E8FB70605BE8D851E0A5 /* DeliveryAddressView.swift in Sources */,
