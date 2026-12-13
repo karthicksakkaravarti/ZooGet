@@ -19,6 +19,9 @@ const values: Record<string, string> = {
   RAZORPAY_TEST_KEY_SECRET: 'checkout-fixture-secret', RAZORPAY_TEST_WEBHOOK_SECRET: 'webhook-fixture-secret'
 };
 const config = paymentConfig((key) => values[key]);
+type TelemetrySink = NonNullable<Parameters<typeof checkoutPaymentHandler>[2]>;
+type Measurement = Parameters<TelemetrySink>[0];
+type MeasurementSummary = Omit<Measurement, 'event' | 'duration_ms'>;
 
 function sign(secret: string, body: string) {
   return createHmac('sha256', secret).update(body).digest('hex');
@@ -31,8 +34,8 @@ function checkoutRequest(action: string, fields: Record<string, unknown> = {}, t
   });
 }
 
-function eventBody() {
-  return JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: payment(true) } } }, null, 2);
+function eventBody(envelope: Record<string, unknown> = {}, entity = payment(true)) {
+  return JSON.stringify({ ...envelope, event: 'payment.captured', payload: { payment: { entity } } }, null, 2);
 }
 
 function signedWebhook(body: string, signature = sign(values.RAZORPAY_TEST_WEBHOOK_SECRET, body)) {
@@ -48,7 +51,7 @@ function payment(captured: boolean, paidAmount = amount) {
   };
 }
 
-function fixture() {
+function fixture(observe?: TelemetrySink) {
   let created = false;
   let bound = false;
   let settled = false;
@@ -58,6 +61,7 @@ function fixture() {
   let captured = false;
   let paidAmount = amount;
   let loseCreateResponse = false;
+  let providerError: Error | undefined;
 
   const result = () => [{
     reservation_id: reservationId, receipt, amount_paise: amount, provider_order_id: bound ? providerOrder : null,
@@ -99,6 +103,7 @@ function fixture() {
       }
     }
     assert.equal(url.origin, 'https://api.razorpay.com');
+    if (providerError) throw providerError;
     switch (url.pathname) {
       case '/v1/orders':
         if (init?.method === 'POST') {
@@ -120,11 +125,19 @@ function fixture() {
   };
 
   return {
-    handle: checkoutPaymentHandler(config, fetcher), webhook: razorpayWebhookHandler(config, fetcher),
+    handle: checkoutPaymentHandler(config, fetcher, observe), webhook: razorpayWebhookHandler(config, fetcher, observe),
     setCapture: (value: boolean, valuePaise = amount) => { captured = value; paidAmount = valuePaise; },
     loseProviderResponse: () => { loseCreateResponse = true; },
+    failProvider: (error: Error) => { providerError = error; },
     counts: () => ({ createCount, captureCount, lookups, settled })
   };
+}
+
+function assertSingleMeasurement(measurements: Measurement[], expected: MeasurementSummary) {
+  assert.equal(measurements.length, 1, 'Each POST has one measurement');
+  const { duration_ms, ...summary } = measurements.shift()!;
+  assert.ok(Number.isSafeInteger(duration_ms) && duration_ms >= 0, 'Duration is a non-negative integer');
+  assert.deepEqual(summary, { event: 'zooget_payment_operation', ...expected });
 }
 
 test('the Razorpay handlers require the staging project, the opt-in, and test credentials', async () => {
@@ -225,4 +238,133 @@ test('non-capture events are acknowledged without making an order and oversized 
   assert.equal((await f.webhook(signedWebhook(JSON.stringify({ event: 'payment.authorized' })))).status, 200);
   assert.equal((await f.webhook(signedWebhook('x'.repeat(65_537)))).status, 413);
   assert.equal(f.counts().captureCount, 0);
+});
+
+test('telemetry distinguishes pending checkout, expected denial, and provider dependency failure', async () => {
+  const measurements: Measurement[] = [];
+  const f = fixture(measurement => measurements.push(measurement));
+  const endpoint = 'checkout-payment';
+  const pending = await f.handle(checkoutRequest('start', { account_note: 'private customer payload' }));
+  assert.equal(pending.status, 200);
+  assert.equal((await pending.json()).status, 'pending');
+  assertSingleMeasurement(measurements, { endpoint, action: 'start', outcome: 'pending', http_status: 200 });
+
+  const denied = await f.handle(checkoutRequest('status', {}, 'unapproved-jwt'));
+  assert.equal(denied.status, 403);
+  assert.deepEqual(await denied.json(), { code: 'forbidden' });
+  assertSingleMeasurement(measurements, { endpoint, action: 'status', outcome: 'expected_denial', http_status: 403 });
+
+  f.failProvider(new Error(`Provider transport failed with ${providerPayment} and customer-jwt`));
+  const dependency = await f.handle(checkoutRequest('status'));
+  assert.equal(dependency.status, 503);
+  assert.deepEqual(await dependency.json(), { code: 'payment_pending' });
+  assertSingleMeasurement(measurements, { endpoint, action: 'status', outcome: 'dependency_failure', http_status: 503 });
+});
+
+test('telemetry reduces unknown checkout input and configuration state to fixed labels', async () => {
+  const measurements: Measurement[] = [];
+  const observe: TelemetrySink = measurement => measurements.push(measurement);
+  const endpoint = 'checkout-payment';
+  const bad = await fixture(observe).handle(checkoutRequest('private client action', {
+    account_note: 'private customer payload', providerOrderId: providerOrder
+  }));
+  assert.equal(bad.status, 400);
+  assert.deepEqual(await bad.json(), { code: 'invalid_request' });
+  assertSingleMeasurement(measurements, { endpoint, action: 'unknown', outcome: 'expected_denial', http_status: 400 });
+
+  const disabled = await checkoutPaymentHandler(null, undefined, observe)(checkoutRequest('start'));
+  assert.equal(disabled.status, 503);
+  assert.deepEqual(await disabled.json(), { code: 'payment_disabled' });
+  assertSingleMeasurement(measurements, {
+    endpoint, action: 'unknown', outcome: 'configuration_disabled', http_status: 503
+  });
+});
+
+test('only matched and verified captures include valid signed envelope age', async (context) => {
+  const now = Date.UTC(2026, 11, 12, 8, 0, 0, 400);
+  context.mock.timers.enable({ apis: ['Date'], now });
+  const epoch = Math.floor(now / 1000);
+  const envelopeTime = epoch - 46;
+  const measurements: Measurement[] = [];
+  const f = fixture(measurement => measurements.push(measurement));
+  const endpoint = 'razorpay-webhook';
+  const capture = { endpoint, action: 'capture', http_status: 200 } as const;
+  const raw = eventBody({ created_at: envelopeTime, account_id: 'private provider account' });
+  const invalidSignature = await f.webhook(signedWebhook(raw, '0'.repeat(64)));
+  assert.equal(invalidSignature.status, 401);
+  assertSingleMeasurement(measurements, {
+    endpoint, action: 'unknown', outcome: 'signature_rejected', http_status: 401
+  });
+
+  const unmatched = await f.webhook(signedWebhook(raw));
+  assert.equal(unmatched.status, 200);
+  assert.deepEqual(await unmatched.json(), { received: true });
+  assertSingleMeasurement(measurements, { ...capture, outcome: 'unmatched' });
+
+  assert.equal((await f.handle(checkoutRequest('start'))).status, 200);
+  assertSingleMeasurement(measurements, {
+    endpoint: 'checkout-payment', action: 'start', outcome: 'pending', http_status: 200
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const matched = await f.webhook(signedWebhook(raw));
+    assert.equal(matched.status, 200);
+    assert.deepEqual(await matched.json(), { received: true });
+    assertSingleMeasurement(measurements, { ...capture, outcome: 'acknowledged', event_age_seconds: 46 });
+  }
+
+  for (const createdAt of [undefined, String(envelopeTime), envelopeTime + 0.25, epoch + 1, epoch - 604_801, 0]) {
+    const entity = { ...payment(true), created_at: envelopeTime };
+    const envelope = { created_at: createdAt, account_id: 'private provider account' };
+    const response = await f.webhook(signedWebhook(eventBody(envelope, entity)));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { received: true });
+    assertSingleMeasurement(measurements, { ...capture, outcome: 'acknowledged' });
+  }
+});
+
+test('telemetry labels a signed non-capture event without forwarding its name or body', async () => {
+  const measurements: Measurement[] = [];
+  const f = fixture(measurement => measurements.push(measurement));
+  const ignored = await f.webhook(signedWebhook(JSON.stringify({
+    event: 'private unrecognized provider event', created_at: Math.floor(Date.now() / 1000) - 14,
+    payload: { providerPaymentId: providerPayment }
+  })));
+  assert.equal(ignored.status, 200);
+  assert.deepEqual(await ignored.json(), { received: true });
+  assertSingleMeasurement(measurements, {
+    endpoint: 'razorpay-webhook', action: 'other', outcome: 'ignored', http_status: 200
+  });
+});
+
+test('telemetry sink failures preserve responses from both payment handlers', async () => {
+  for (const rejectAsynchronously of [false, true]) {
+    let observations = 0;
+    const failure = new Error('Fixture observation failure');
+    const f = fixture(() => {
+      observations++;
+      if (rejectAsynchronously) return Promise.reject(failure);
+      throw failure;
+    });
+    const checkout = await f.handle(checkoutRequest('start'));
+    assert.equal(checkout.status, 200);
+    assert.deepEqual(await checkout.json(), {
+      reservationId, status: 'pending', orderId: null, amountPaise: amount, currency: 'INR',
+      gateway: { keyId: values.RAZORPAY_TEST_KEY_ID, orderId: providerOrder }
+    });
+    const webhook = await f.webhook(signedWebhook(eventBody()));
+    assert.equal(webhook.status, 200);
+    assert.deepEqual(await webhook.json(), { received: true });
+    assert.equal(observations, 2);
+  }
+});
+
+test('OPTIONS and other non-POST requests produce no telemetry', async () => {
+  const measurements: Measurement[] = [];
+  const f = fixture(measurement => measurements.push(measurement));
+  for (const method of ['OPTIONS', 'GET']) {
+    const request = () => new Request('https://payment.example.invalid', { method });
+    assert.equal((await f.handle(request())).status, method === 'OPTIONS' ? 204 : 405);
+    assert.equal((await f.webhook(request())).status, 405);
+  }
+  assert.deepEqual(measurements, []);
 });

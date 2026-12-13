@@ -1,6 +1,7 @@
 import {
   failure, fetchJson, json, parseJson, PaymentFault, readBody, record, signedInPaymentUser, uuid, zooGetStagingOrigin
 } from './payment-http.ts';
+import { measurePaymentOperation, paymentFailureOutcome, type PaymentAction, type PaymentMeasurementSink } from './payment-measurement.ts';
 import {
   parsePayment, providerOrderId, providerPaymentId, razorpay, testKeyId, verifyCheckoutSignature, verifySignature,
   type RazorpayConfig, type VerifiedPayment
@@ -115,12 +116,19 @@ function matchPayment(attempt: Attempt, payment: VerifiedPayment) {
   }
 }
 
-export function checkoutPaymentHandler(config: PaymentConfig | null, fetcher: typeof fetch = fetch) {
+export function checkoutPaymentHandler(
+  config: PaymentConfig | null,
+  fetcher: typeof fetch = fetch,
+  sink?: PaymentMeasurementSink
+) {
   return async (request: Request): Promise<Response> => {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (request.method !== 'POST') return json({ code: 'invalid_request' }, 405, cors);
-    if (!config) return json({ code: 'payment_disabled' }, 503, cors);
+    const measure = measurePaymentOperation('checkout-payment', sink);
+    if (!config) return measure(json({ code: 'payment_disabled' }, 503, cors), 'unknown', 'configuration_disabled');
 
+    let operation: PaymentAction = 'unknown';
+    let phase: 'input' | 'dependency' = 'input';
     try {
       const input = parseJson(await readBody(request, 4096));
       const { action, reservationId: rawReservationId } = input;
@@ -129,13 +137,15 @@ export function checkoutPaymentHandler(config: PaymentConfig | null, fetcher: ty
         throw new PaymentFault(400, 'invalid_request');
       }
       const reservationId = rawReservationId.toLowerCase();
+      operation = action;
+      phase = 'dependency';
 
       const database = checkoutDatabase(config, fetcher);
       const gateway = razorpay(config.razorpay, fetcher);
       const userId = await signedInPaymentUser(fetcher, config.databaseUrl, config.anonKey, request);
       let attempt = await database.attempt(userId, reservationId, action === 'start');
       if (!attempt) throw new PaymentFault(404, 'reservation_expired');
-      if (attempt.status !== 'pending') return json(view(attempt), 200, cors);
+      if (attempt.status !== 'pending') return measure(json(view(attempt), 200, cors), operation, attempt.status);
 
       if (action === 'start' && !attempt.providerOrderId) {
         const id = await gateway.ensureOrder(attempt.receipt, attempt.amountPaise);
@@ -144,12 +154,14 @@ export function checkoutPaymentHandler(config: PaymentConfig | null, fetcher: ty
       }
 
       if (action === 'confirm') {
+        phase = 'input';
         const { providerOrderId: inputOrder, providerPaymentId: inputPayment, providerSignature } = input;
         if (!attempt.providerOrderId || inputOrder !== attempt.providerOrderId || typeof inputPayment !== 'string' ||
             !providerPaymentId.test(inputPayment) || typeof providerSignature !== 'string' ||
             !await verifyCheckoutSignature(config.razorpay.keySecret, attempt.providerOrderId, inputPayment, providerSignature)) {
           throw new PaymentFault(400, 'invalid_request');
         }
+        phase = 'dependency';
         const payment = await gateway.getPayment(inputPayment);
         matchPayment(attempt, payment);
         if (payment.id !== inputPayment) throw new PaymentFault(409, 'payment_mismatch');
@@ -169,35 +181,48 @@ export function checkoutPaymentHandler(config: PaymentConfig | null, fetcher: ty
         }
       }
 
-      return json(view(attempt, action === 'start' ? config.razorpay.keyId : undefined), 200, cors);
+      return measure(json(view(attempt, action === 'start' ? config.razorpay.keyId : undefined), 200, cors), operation, attempt.status);
     } catch (error) {
-      return failure(error, cors);
+      return measure(failure(error, cors), operation, paymentFailureOutcome(error, phase));
     }
   };
 }
 
-export function razorpayWebhookHandler(config: PaymentConfig | null, fetcher: typeof fetch = fetch) {
+export function razorpayWebhookHandler(
+  config: PaymentConfig | null,
+  fetcher: typeof fetch = fetch,
+  sink?: PaymentMeasurementSink
+) {
   return async (request: Request): Promise<Response> => {
     if (request.method !== 'POST') return json({ code: 'invalid_request' }, 405);
-    if (!config) return json({ code: 'payment_disabled' }, 503);
+    const measure = measurePaymentOperation('razorpay-webhook', sink);
+    if (!config) return measure(json({ code: 'payment_disabled' }, 503), 'unknown', 'configuration_disabled');
 
+    let operation: PaymentAction = 'unknown';
+    let phase: 'input' | 'dependency' = 'input';
     try {
       const bytes = await readBody(request, 65_536);
       if (!await verifySignature(config.razorpay.webhookSecret, bytes, request.headers.get('x-razorpay-signature'))) {
-        throw new PaymentFault(401, 'unauthorized');
+        return measure(json({ code: 'unauthorized' }, 401), operation, 'signature_rejected');
       }
       const event = parseJson(bytes);
-      if (event.event === 'payment.captured') {
-        const payment = parsePayment(record(record(event.payload).payment).entity);
-        if (!payment.captured) throw new PaymentFault(409, 'payment_mismatch');
-        // An account-level webhook also sees captures from other Test Mode integrations.
-        // ZooGet hands the browser an order only after binding it. A capture replay for
-        // a bound order is deduplicated by the payment ID in the database.
-        await checkoutDatabase(config, fetcher).recordCapture(payment);
+      if (event.event !== 'payment.captured') {
+        return measure(json({ received: true }), 'other', 'ignored');
       }
-      return json({ received: true });
+      operation = 'capture';
+      const payment = parsePayment(record(record(event.payload).payment).entity);
+      if (!payment.captured) throw new PaymentFault(409, 'payment_mismatch');
+      // An account-level webhook also sees captures from other Test Mode integrations.
+      // ZooGet hands the browser an order only after binding it. A capture replay for
+      // a bound order is deduplicated by the payment ID in the database.
+      phase = 'dependency';
+      const attempt = await checkoutDatabase(config, fetcher).recordCapture(payment);
+      if (!attempt) return measure(json({ received: true }), operation, 'unmatched');
+
+      const outcome = attempt.status === 'refund_required' ? 'refund_required' : 'acknowledged';
+      return measure(json({ received: true }), operation, outcome, event.created_at);
     } catch (error) {
-      return failure(error);
+      return measure(failure(error), operation, paymentFailureOutcome(error, phase));
     }
   };
 }

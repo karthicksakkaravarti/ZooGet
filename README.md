@@ -161,6 +161,12 @@ Apply `20261210001800_staging_delivery_reassignment.sql` to ZooGet staging. Use 
 
 The order stays **Out for delivery** and keeps its original address, payment, and stock effect. The previous partner loses the assignment. The replacement refreshes their deliveries. Ask the customer to hide any displayed delivery PIN and select **Show delivery PIN** again. The new partner confirms the handoff with the refreshed PIN. Verify that the customer sees **Delivered** and that only one reassignment was recorded when a request is retried.
 
+### Staging payment monitoring
+
+In the ZooGet staging project's [Logs Explorer](https://supabase.com/dashboard/project/ylmsejecbgavymaqscjt/logs/explorer), filter Edge Function logs for `zooget_payment_operation` over a bounded time range. Each handled checkout or Razorpay webhook POST emits its endpoint, action, outcome, response status, and elapsed milliseconds. When a matched signed capture includes a valid provider event timestamp, the log also includes its age in seconds at handler entry. Payment requests and webhook retries each count as an observation. [Supabase log queries](https://supabase.com/docs/guides/observability/advanced-log-filtering)
+
+Review dependency, unexpected, and integrity failures separately from normal pending payments, expected customer denials, checkout pauses, and refund review. A signed capture with no matching ZooGet binding is recorded separately from an acknowledged ZooGet capture. Correlate changes with total observed requests for that action and time window. The structured event contains only the operational fields above. Background queue lag and delivery SLA breaches require their own measurements.
+
 ### Catalog and delivery area
 
 Apply the migrations in order through `20261210000400_admin_catalog_delivery.sql`. In Supabase Authentication, create a dedicated staff user. An authorized project operator grants that confirmed user's UUID the `admin` role for `ramanathapuram-city-center` in `zooget_private.hub_staff_memberships`. That role can manage the catalog and delivery area. Assign picker, dispatcher, or rider access separately when the same staff member needs it.

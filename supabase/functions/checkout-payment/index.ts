@@ -1,3 +1,5 @@
 import { checkoutPaymentHandler, paymentConfig } from '../_shared/checkout-payment.ts';
+import { stagingPaymentMeasurementSink } from '../_shared/payment-measurement.ts';
 
-Deno.serve(checkoutPaymentHandler(paymentConfig((key) => Deno.env.get(key))));
+const env = (key: string) => Deno.env.get(key);
+Deno.serve(checkoutPaymentHandler(paymentConfig(env), fetch, stagingPaymentMeasurementSink(env('SUPABASE_URL'))));

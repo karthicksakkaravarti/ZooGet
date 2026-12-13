@@ -1,3 +1,5 @@
 import { paymentConfig, razorpayWebhookHandler } from '../_shared/checkout-payment.ts';
+import { stagingPaymentMeasurementSink } from '../_shared/payment-measurement.ts';
 
-Deno.serve(razorpayWebhookHandler(paymentConfig((key) => Deno.env.get(key))));
+const env = (key: string) => Deno.env.get(key);
+Deno.serve(razorpayWebhookHandler(paymentConfig(env), fetch, stagingPaymentMeasurementSink(env('SUPABASE_URL'))));
