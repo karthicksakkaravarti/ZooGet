@@ -141,9 +141,9 @@ Archive with `ZOOGET_ENABLE_STAGING_ITEM_REFUNDS=1` after applying the [staging 
 
 ## Verify a staging receipt and support case
 
-1. Update the customer app through **ZooGet Internal** in TestFlight, then sign in with your staging customer account. Open **Orders**, select a test order, and tap **View receipt and support**.
+1. Update the customer app through **ZooGet Internal** in TestFlight, then sign in with your staging customer account. Open **Orders**, select a test order, and tap **Receipt & support**.
 2. Verify the saved items and original total, the test payment method, and the ₹0 real charge. If the order was refunded in staging, verify its refund amount and state.
-3. Select the issue and open a support case. A hub admin can find the same reference and mark it resolved in **Order support**. Refresh the receipt to see **Resolved**.
+3. Choose an issue and tap **Send support request**. A hub admin can find the same reference and mark it resolved in **Order support**. Tap **Refresh receipt** to see **Resolved**.
 
 Enable `ZOOGET_ENABLE_STAGING_ORDER_AFTERCARE=1` when archiving the customer scheme with the existing staging flags. Apply the [staging order aftercare migration](../README.md#staging-order-receipts-and-support) before distributing the beta. [ZooGet Internal builds](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6845697701/testflight/groups/b68207ee-9090-4933-9f4d-60ff77764e45/builds)
 
