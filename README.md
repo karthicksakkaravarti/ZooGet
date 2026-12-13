@@ -127,6 +127,14 @@ Verify a fresh stock hold and a new payment start are declined. An unpaid hold c
 
 When conditions permit, use **Reopen checkout** with a reason. The hub and its delivery area must be enabled. Refresh the storefront and verify ordering is available again.
 
+### Recovery rehearsals
+
+- Restore a synthetic PostgreSQL backup into a fresh, restricted database with the required roles, Auth functions, and extensions. Back up the application schemas with `pg_dump -Fc` and restore with `pg_restore --exit-on-error --single-transaction`. Preserve the target's initialized `public` schema and apply the archived grants. Verify effective permissions, stock, accepted orders, support history, and owner access. Commit a test write after exporting the backup snapshot and confirm it stays outside the recovered data point. Record restore and verification times. [PostgreSQL restore](https://www.postgresql.org/docs/17/app-pgrestore.html) [Supabase backup and restore](https://supabase.com/docs/guides/platform/backups)
+- Rehearse recovering a private Storage object separately. Restore a synthetic object to a new private location, compare its checksum to the saved copy, and check that anonymous requests are denied. [Supabase Storage access control](https://supabase.com/docs/guides/storage/security/access-control)
+- Test web rollback through a temporary preview alias. Deploy the known-good and candidate revisions without a customer data connection. Switch the preview alias to the candidate and back, check the served revision and key routes, and verify the regular staging alias still points to its existing deployment. [Vercel preview aliases](https://vercel.com/docs/cli/alias)
+
+For the paid pilot, confirm managed backup retention and the recovery target with the rollout owners. Run a separate restored-project drill and measure recovery time and the recovery point in that environment.
+
 ### Catalog and delivery area
 
 Apply the migrations in order through `20261210000400_admin_catalog_delivery.sql`. In Supabase Authentication, create a dedicated staff user. An authorized project operator grants that confirmed user's UUID the `admin` role for `ramanathapuram-city-center` in `zooget_private.hub_staff_memberships`. That role can manage the catalog and delivery area. Assign picker, dispatcher, or rider access separately when the same staff member needs it.
