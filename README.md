@@ -23,7 +23,7 @@ With no Supabase configuration, the apps show a sample catalog and let you previ
 pnpm check
 ```
 
-This runs workspace type checks, storefront and payment-handler regression tests, and the Next.js production build. GitHub Actions runs the same checks for pull requests and pushes to `main`.
+This runs workspace type checks, storefront and payment-handler regression tests, and the Next.js production build. GitHub Actions runs these checks for pull requests and pushes to `main`. A separate CI job starts a fresh local Supabase PostgreSQL 17 database, applies the migrations, and runs pgTAP. Its database is created on the runner and needs no hosted credentials.
 
 ## Connect Supabase staging
 
@@ -48,7 +48,7 @@ These client variables are public by design. Keep database passwords, secret key
 
 With a signed-in customer, a verified location, and an enabled checkout hub, the storefront can hold basket stock for ten minutes. PostgreSQL validates the quantities and delivery area, records the current prices, and releases availability when the hold expires or the customer releases it. A retry after a connection failure reuses the same request ID. The migration initializes checkout in the closed state.
 
-Run the database tests against the local Supabase stack with `supabase start`, `supabase db reset`, and `supabase test db`.
+From a fresh local environment, run `supabase db start` and `supabase test db` to repeat the database CI job. [Supabase CI testing](https://supabase.com/docs/guides/deployment/ci/testing)
 
 ### Sandbox checkout and orders
 
