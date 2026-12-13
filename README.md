@@ -141,6 +141,20 @@ Use a dedicated staging buyer and a single-unit test SKU. In a mobile-sized brow
 
 Select **Release hold** and check that the unit returns to the shopper catalog. Verify the hold is released and the stock count is intact, then hide the test SKU.
 
+### Checkout concurrency rehearsal
+
+Use a fresh local PostgreSQL 17 database with PostGIS, the Supabase roles and identity fixture, and all tracked migrations. Serve it through a private Unix socket. Seed a synthetic catalog, eligible delivery area, and staging testers. Run independent clients at 1, 8, and 16 connections with two-item baskets. Have half release their holds and half prepare, bind, and record a synthetic capture through the database RPCs. Replay the hold and final action with the original identifiers. Record per-step p95 and reconcile stock, reservations, orders, captures, and address snapshots after the run.
+
+Have multiple buyers hold a SKU with one unit. Verify that one caller wins, and that the losing callers receive the stock-unavailable result. Repeat a single checkout and capture concurrently using the same keys. Verify one hold and one order. Releasing a hold before a synthetic capture must leave stock available and send the capture for refund review.
+
+For the pilot gate, measure picking and rider peak throughput in the staffed shift. Use the lower validated rate to set the managed-environment test at twice peak. Record separate results for the HTTP, database, and Test Mode payment paths at a sustained arrival rate and during a burst. [QA and launch checklist](https://docs.google.com/document/d/1Lb_vFd_LCdtdCkX5jYsc8_lLwAZ_2AR0iznvHvxtGoA/edit)
+
+### Staging operations overview
+
+Apply `20261210001700_staging_operations_overview.sql` to ZooGet staging. In [Hub Operations](https://zoo-get.vercel.app/operations), an active Ramanathapuram city-center admin can open **Operations overview** and see whether the storefront is accepting new orders. The overview shows queue counts and the oldest entry times in IST for active fulfillment, open stock discrepancies, unresolved Razorpay Test Mode capture review, and open support cases. For fulfillment, the age starts at order creation.
+
+Use **Refresh overview** to request a new snapshot. Open the linked staff sections to work individual cases. At launch readiness review, verify that the view matches the ledgers and test the separate checkout, webhook, worker, and delivery alerts with their on-call owners.
+
 ### Catalog and delivery area
 
 Apply the migrations in order through `20261210000400_admin_catalog_delivery.sql`. In Supabase Authentication, create a dedicated staff user. An authorized project operator grants that confirmed user's UUID the `admin` role for `ramanathapuram-city-center` in `zooget_private.hub_staff_memberships`. That role can manage the catalog and delivery area. Assign picker, dispatcher, or rider access separately when the same staff member needs it.

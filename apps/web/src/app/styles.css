@@ -113,6 +113,20 @@ dialog::backdrop { background: rgb(11 34 69 / 55%); }
 .operation-card-heading h2 { display: grid; gap: 3px; font-size: 18px; letter-spacing: -.02em; }
 .operation-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .operation-card-heading time { color: var(--muted); font-size: 12px; }
+.operation-overview-heading { width: 100%; align-items: center; }
+.operation-overview-heading h2 { font-size: 22px; }
+.operation-overview-status { width: 100%; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+.operation-overview-status h3 { color: var(--muted); font-size: 14px; }
+.operation-overview-status strong { display: block; margin-top: 4px; font-size: 20px; }
+.operation-overview-observed { margin-top: 6px; color: var(--muted); font-size: 13px; }
+.operation-overview-queues { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 12px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.operation-overview-queue { display: grid; grid-template-rows: minmax(44px, auto) 1fr; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.operation-overview-queue h4 { display: flex; align-items: center; margin: 0; font-size: 15px; }
+.operation-overview-queue dl { display: grid; gap: 10px; margin: 0; }
+.operation-overview-queue dt { color: var(--muted); font-size: 12px; }
+.operation-overview-queue dd { margin: 3px 0 0; font-size: 13px; }
+.operation-overview-queue .operation-overview-count { font-size: 24px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.operation-overview-link { min-height: 44px; padding: 0; border: 0; background: none; color: var(--navy); font: inherit; text-align: start; text-decoration: underline; text-underline-offset: 3px; }
 .operation-test-label { padding: 4px 8px; border-radius: 6px; background: var(--navy-wash); font-size: 12px; font-weight: 700; }
 .operation-assignment { color: var(--muted); font-size: 14px; }
 .operation-assignment strong { color: var(--navy); }

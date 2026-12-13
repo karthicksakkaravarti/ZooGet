@@ -53,6 +53,9 @@ export type CheckoutPaymentConfirmation = {
 };
 
 const orderStatuses = ["confirmed", "picking", "packed", "out_for_delivery", "delivered"] as const;
+const operationsOverviewQueueKeys = [
+  "confirmed", "picking", "packed", "out_for_delivery", "stock_discrepancies", "payment_review", "order_support"
+] as const;
 const hubRoles = ["picker", "dispatcher", "rider"] as const;
 const fulfillmentActions = ["start_picking", "pack", "assign_rider", "dispatch", "deliver"] as const;
 const cancellationRefundStatuses = ["pending", "processed", "failed", "not_required"] as const;
@@ -88,6 +91,12 @@ const itemRefundErrors = [
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 export type OrderStatus = (typeof orderStatuses)[number];
+export type OperationsOverviewQueueKey = (typeof operationsOverviewQueueKeys)[number];
+export type HubOperationsOverview = {
+  observedAt: string;
+  orderingOpen: boolean;
+  queues: { key: OperationsOverviewQueueKey; count: number; oldestAt: string | null }[];
+};
 export type HubRole = (typeof hubRoles)[number];
 export type FulfillmentAction = (typeof fulfillmentActions)[number];
 export type CancellationRefundStatus = (typeof cancellationRefundStatuses)[number];
@@ -621,6 +630,24 @@ function isCount(value: unknown): value is number {
 
 function isTimestamp(value: unknown): value is string {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
+function parseOperationsOverview(data: unknown): HubOperationsOverview {
+  if (!isRecord(data)) throw new Error("Invalid operations overview");
+  const { observed_at, ordering_open, queues } = data;
+  if (!isTimestamp(observed_at) || typeof ordering_open !== "boolean" ||
+      !Array.isArray(queues) || queues.length !== operationsOverviewQueueKeys.length) {
+    throw new Error("Invalid operations overview");
+  }
+  const rows = operationsOverviewQueueKeys.map((key, index) => {
+    const row = queues[index];
+    if (!isRecord(row) || row.key !== key || !isCount(row.count) ||
+        (row.count === 0 ? row.oldest_at !== null : !isTimestamp(row.oldest_at))) {
+      throw new Error("Invalid operations overview queue");
+    }
+    return { key, count: row.count, oldestAt: typeof row.oldest_at === "string" ? row.oldest_at : null };
+  });
+  return { observedAt: observed_at, orderingOpen: ordering_open, queues: rows };
 }
 
 function parseCheckoutControl(data: unknown): HubCheckoutControl {
@@ -1278,6 +1305,15 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
 
     getHubCheckoutControl(accessToken: string) {
       return checkoutControlRpc("hub_checkout_control_v1", {}, accessToken);
+    },
+
+    async getHubOperationsOverview(accessToken: string): Promise<HubOperationsOverview> {
+      if (!accessToken || base !== stagingProjectUrl) throw new Error("Operations overview unavailable");
+      const { ok, data } = await postJson("/rest/v1/rpc/hub_operations_overview_v1", {
+        p_hub_slug: cityCenterHubSlug
+      }, accessToken);
+      if (!ok) throw new Error("Operations overview request failed");
+      return parseOperationsOverview(data);
     },
 
     setHubCheckoutControl({ checkoutEnabled, expectedRevision, requestId, reason }: CheckoutControlRequest, accessToken: string) {

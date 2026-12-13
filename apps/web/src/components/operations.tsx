@@ -14,6 +14,7 @@ import { copy } from "./copy";
 import { CancellationLedger, cancellationCopy } from "./operation-cancellations";
 import { CheckoutControls, checkoutControlCopy } from "./operation-checkout-controls";
 import { ItemRefundWorkspace, itemRefundCopy } from "./operation-item-refunds";
+import { OperationsOverview, operationsOverviewCopy } from "./operation-overview";
 import { PaymentReview, paymentReviewCopy } from "./operation-payment-review";
 import { PaymentReconciliationPanel, paymentReconciliationCopy } from "./operation-payment-reconciliation";
 import { OrderSupportQueue } from "./operation-order-support";
@@ -324,7 +325,7 @@ function HubWorkspace({ storefront, authClient, session, language }: {
 }) {
   const [access, setAccess] = useState<"loading" | "admin" | "staff" | "error">("loading");
   const [section, setSection] = useState<
-    "catalog" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview" |
+    "overview" | "catalog" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview" |
     "paymentReconciliation" | "stockDiscrepancies" | "productRecalls" | "orderSupport" | "checkoutControls"
   >("catalog");
   const [attempt, setAttempt] = useState(0);
@@ -349,7 +350,18 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   if (access === "loading") return <p role="status">{labels.checking}</p>;
 
   let content = <FulfillmentQueue storefront={storefront} accessToken={session.access_token} language={language} />;
-  if (access === "admin" && (section === "catalog" || section === "delivery")) {
+  if (access === "admin" && isStaging && section === "overview") {
+    content = <OperationsOverview storefront={storefront} accessToken={session.access_token} language={language}
+      sectionLabels={{
+        orders: labels.orders, stockDiscrepancies: stockDiscrepancyCopy[language].title,
+        paymentReview: paymentReviewCopy[language].title, orderSupport: orderAftercareCopy[language].support,
+        checkoutControls: checkoutControlCopy[language].title
+      }}
+      openSection={view => {
+        setSection(view);
+        document.getElementById(`staff-section-${view}`)?.focus();
+      }} />;
+  } else if (access === "admin" && (section === "catalog" || section === "delivery")) {
     content = <HubAdmin client={authClient} language={language} section={section} hubSlug={hubSlug} />;
   } else if (access === "admin" && isStaging && section === "checkoutControls") {
     content = <CheckoutControls storefront={storefront} accessToken={session.access_token} language={language} />;
@@ -373,22 +385,24 @@ function HubWorkspace({ storefront, authClient, session, language }: {
 
   return <>
     {access === "admin" && <nav className="workspace-sections" aria-label={labels.sections}>
+      {isStaging && <button type="button" className="quiet" aria-pressed={section === "overview"}
+        onClick={() => setSection("overview")}>{operationsOverviewCopy[language].title}</button>}
       {(["catalog", "delivery", "orders"] as const).map(view =>
-        <button key={view} type="button" className="quiet" aria-pressed={section === view}
+        <button key={view} id={`staff-section-${view}`} type="button" className="quiet" aria-pressed={section === view}
           onClick={() => setSection(view)}>{labels[view]}</button>)}
-      {isStaging && <button type="button" className="quiet" aria-pressed={section === "checkoutControls"}
+      {isStaging && <button id="staff-section-checkoutControls" type="button" className="quiet" aria-pressed={section === "checkoutControls"}
         onClick={() => setSection("checkoutControls")}>{checkoutControlCopy[language].title}</button>}
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "cancellations"}
         onClick={() => setSection("cancellations")}>{cancellationCopy[language].title}</button>}
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "itemRefunds"}
         onClick={() => setSection("itemRefunds")}>{itemRefundCopy[language].title}</button>}
-      {isStaging && <button type="button" className="quiet" aria-pressed={section === "paymentReview"}
+      {isStaging && <button id="staff-section-paymentReview" type="button" className="quiet" aria-pressed={section === "paymentReview"}
         onClick={() => setSection("paymentReview")}>{paymentReviewCopy[language].title}</button>}
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "paymentReconciliation"}
         onClick={() => setSection("paymentReconciliation")}>{paymentReconciliationCopy[language].title}</button>}
-      {isStaging && <button type="button" className="quiet" aria-pressed={section === "orderSupport"}
+      {isStaging && <button id="staff-section-orderSupport" type="button" className="quiet" aria-pressed={section === "orderSupport"}
         onClick={() => setSection("orderSupport")}>{orderAftercareCopy[language].support}</button>}
-      {isStaging && <button type="button" className="quiet" aria-pressed={section === "stockDiscrepancies"}
+      {isStaging && <button id="staff-section-stockDiscrepancies" type="button" className="quiet" aria-pressed={section === "stockDiscrepancies"}
         onClick={() => setSection("stockDiscrepancies")}>{stockDiscrepancyCopy[language].title}</button>}
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "productRecalls"}
         onClick={() => setSection("productRecalls")}>{productRecallCopy[language].title}</button>}
