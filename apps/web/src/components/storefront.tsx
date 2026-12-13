@@ -5,7 +5,8 @@ import Image from "next/image";
 import { createClient, type Session } from "@supabase/supabase-js";
 import {
   CheckoutError, createStorefrontClient, formatPrice, sampleCatalog,
-  type CatalogProduct, type CheckoutErrorCode, type CheckoutRequest, type CheckoutReservation, type Language, type OrderSupportRequest
+  type CatalogProduct, type CheckoutErrorCode, type CheckoutRequest, type CheckoutReservation, type CheckoutWindowAvailability,
+  type Language, type OrderSupportRequest
 } from "@zooget/core";
 import { copy } from "./copy";
 import { Account } from "./account";
@@ -46,7 +47,7 @@ export default function Storefront() {
   const [coverage, setCoverage] = useState<CoverageStatus>();
   const [deliveryPoint, setDeliveryPoint] = useState<DeliveryPoint>();
   const [checkout, setCheckout] = useState<CheckoutState>({ status: "idle" });
-  const [stageCheckoutOpen, setStageCheckoutOpen] = useState<boolean>();
+  const [stageAvailability, setStageAvailability] = useState<CheckoutWindowAvailability>();
   const [paymentWorking, setPaymentWorking] = useState(false);
   const [orderRevision, setOrderRevision] = useState(0);
   const checkoutInFlight = useRef(false);
@@ -56,6 +57,11 @@ export default function Storefront() {
   const reservation = checkout.status === "held" ? checkout.reservation : null;
   const checkoutError = checkout.status === "retry" ? "unknown" : checkout.status === "idle" ? checkout.error : undefined;
   const labels = copy[language];
+  const stageCheckoutOpen = stageAvailability && stageAvailability.status === "open";
+  const closedMessages = {
+    paused: labels.checkoutPaused, at_capacity: labels.checkoutAtCapacity,
+    closed: labels.checkoutWindowClosed, delivery_unavailable: labels.checkoutAreaUnavailable
+  };
   const getOrders = useCallback(async () => {
     if (!storefront || !session?.access_token) throw new Error("Order history unavailable");
     return isZooGetStaging ? storefront.getAftercareOrders(session.access_token) : storefront.getOrders(session.access_token);
@@ -77,8 +83,8 @@ export default function Storefront() {
     if (!isZooGetStaging || !storefront) return;
     const read = ++availabilityReads.current;
     try {
-      const open = await storefront.getCheckoutAvailability();
-      if (read === availabilityReads.current) setStageCheckoutOpen(open);
+      const availability = await storefront.getCheckoutWindowAvailability();
+      if (read === availabilityReads.current) setStageAvailability(availability);
     } catch {
       // A failed status read leaves the last state visible. Reservation is checked by the server.
     }
@@ -187,8 +193,8 @@ export default function Storefront() {
     } catch (error) {
       const code = error instanceof CheckoutError ? error.code : "unknown";
       if (isZooGetStaging && code === "checkout_closed") {
-        availabilityReads.current++;
-        setStageCheckoutOpen(false);
+        setStageAvailability({ status: "closed", opensAt: null });
+        void refreshCheckoutAvailability();
       }
       setCheckout((current) => {
         if (current.status !== "checking" || current.request.requestId !== request.requestId) return current;
@@ -318,8 +324,14 @@ export default function Storefront() {
             </div>
           </div>)}
           {count > 0 && <div className="subtotal"><span>{labels.subtotal}</span><strong>{formatPrice(reservation?.subtotalPaise ?? subtotal, language)}</strong></div>}
-          {stageCheckoutOpen === false && <div className="checkout-actions">
-            <p role="status">{labels.checkoutPaused}</p>
+          {stageAvailability && stageAvailability.status !== "open" && <div className="checkout-actions">
+            <p role="status">{stageAvailability.status === "scheduled" ? <>
+              {labels.checkoutOpens} <time dateTime={stageAvailability.opensAt}>
+                {new Intl.DateTimeFormat(language === "ta" ? "ta-IN" : "en-IN", {
+                  timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short"
+                }).format(new Date(stageAvailability.opensAt))} IST
+              </time>
+            </> : closedMessages[stageAvailability.status]}</p>
             <button type="button" className="quiet" onClick={() => void refreshCheckoutAvailability()}>{labels.checkCheckoutAvailability}</button>
           </div>}
           {checkout.status === "held" ? <div className="checkout-actions">

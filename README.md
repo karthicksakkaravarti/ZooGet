@@ -127,6 +127,16 @@ Verify a fresh stock hold and a new payment start are declined. An unpaid hold c
 
 When conditions permit, use **Reopen checkout** with a reason. The hub and its delivery area must be enabled. Refresh the storefront and verify ordering is available again.
 
+### Staging checkout windows and capacity
+
+Apply `20261210002100_staging_checkout_windows.sql` and `20261210002200_staging_checkout_window_admin.sql`. In [Hub Operations](https://zoo-get.vercel.app/operations), a city-center admin can schedule an interval in IST with an accepted-order limit and a reason. Confirm the approved rehearsal hours and limit before enabling enforcement. Staging starts with enforcement disabled and an empty schedule.
+
+Enable enforcement before an upcoming window after earlier unassigned holds have drained. New checkout opens at the window start and stops at its end or when the limit is reached. The manual checkout pause still controls new intake. Hub Operations shows current and upcoming windows with accepted and held counts. Use the audit history to verify scheduling, cancellation of a future window, and enforcement changes.
+
+A stock hold reserves one place in its original window. Releasing an unpaid hold or safely reaching its expiry frees that place. A confirmed order counts once in the original window, including after delivery or cancellation. Starting a new payment requires a valid hold in an open window. An already-bound payment can still confirm through the existing capture path after the window closes.
+
+For the capacity rehearsal, use two synthetic buyers with separate one-unit products and one slot in a disposable database. Verify that one request wins the slot, an exact retry returns the same hold, and a release gives the slot back. Test the window cutoff with a bound payment and verify that repeated capture produces one order. Keep the configured staging policy disabled until hub staff approve rehearsal values.
+
 ### Recovery rehearsals
 
 - Restore a synthetic PostgreSQL backup into a fresh, restricted database with the required roles, Auth functions, and extensions. Back up the application schemas with `pg_dump -Fc` and restore with `pg_restore --exit-on-error --single-transaction`. Preserve the target's initialized `public` schema and apply the archived grants. Verify effective permissions, stock, accepted orders, support history, and owner access. Commit a test write after exporting the backup snapshot and confirm it stays outside the recovered data point. Record restore and verification times. [PostgreSQL restore](https://www.postgresql.org/docs/17/app-pgrestore.html) [Supabase backup and restore](https://supabase.com/docs/guides/platform/backups)

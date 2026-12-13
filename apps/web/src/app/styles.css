@@ -123,6 +123,13 @@ dialog::backdrop { background: rgb(11 34 69 / 55%); }
 .operation-overview-worker dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 14px; margin: 0; }
 .operation-overview-worker dt { color: var(--muted); font-size: 13px; }
 .operation-overview-worker dd { margin: 4px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.checkout-windows { width: 100%; }
+.checkout-window-form { display: grid; }
+.checkout-window-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 10px; }
+.checkout-window-fields input { width: 100%; min-width: 0; }
+.checkout-window-counts { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 0; }
+.checkout-window-counts dt { color: var(--muted); font-size: 13px; }
+.checkout-window-counts dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .operation-overview-queues { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 12px; width: 100%; margin: 0; padding: 0; list-style: none; }
 .operation-overview-queue { display: grid; grid-template-rows: minmax(44px, auto) 1fr; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .operation-overview-queue h4 { display: flex; align-items: center; margin: 0; font-size: 15px; }

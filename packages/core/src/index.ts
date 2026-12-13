@@ -84,6 +84,12 @@ const checkoutControlErrors = [
   "forbidden", "invalid_request", "request_conflict", "stale_checkout_control",
   "service_area_unavailable", "checkout_state_unchanged", "wrong_environment"
 ] as const;
+const checkoutWindowStatuses = ["open", "paused", "scheduled", "at_capacity", "closed", "delivery_unavailable"] as const;
+const checkoutWindowActions = ["schedule", "cancel", "enable", "disable"] as const;
+const checkoutWindowErrors = [
+  "forbidden", "invalid_request", "request_conflict", "stale_capacity_policy", "window_overlap",
+  "window_started", "window_not_found", "capacity_unchanged", "window_required", "legacy_holds_active"
+] as const;
 const itemRefundReasons = ["missing", "damaged"] as const;
 const itemRefundErrors = [
   "forbidden", "unauthorized", "item_refund_disabled", "not_refundable", "refund_not_found",
@@ -137,6 +143,44 @@ export class CheckoutControlError extends Error {
   constructor(code: CheckoutControlErrorCode) {
     super(code);
     this.name = "CheckoutControlError";
+    this.code = code;
+  }
+}
+
+export type CheckoutWindowStatus = (typeof checkoutWindowStatuses)[number];
+export type CheckoutWindowAvailability =
+  | { status: "scheduled"; opensAt: string }
+  | { status: Exclude<CheckoutWindowStatus, "scheduled">; opensAt: null };
+export type CheckoutWindow = {
+  windowId: string;
+  startsAt: string;
+  endsAt: string;
+  orderLimit: number;
+  acceptedCount: number;
+  heldCount: number;
+  canCancel: boolean;
+};
+export type HubCheckoutWindows = {
+  observedAt: string;
+  revision: string;
+  enforcementEnabled: boolean;
+  availability: CheckoutWindowAvailability;
+  windows: CheckoutWindow[];
+  history: { eventId: string; action: (typeof checkoutWindowActions)[number]; reason: string; changedAt: string }[];
+};
+export type CheckoutWindowRequest = { expectedRevision: string; requestId: string; reason: string } & (
+  | { action: "schedule"; startsAt: string; endsAt: string; orderLimit: number }
+  | { action: "cancel"; windowId: string }
+  | { action: "enable" | "disable" }
+);
+export type CheckoutWindowErrorCode = (typeof checkoutWindowErrors)[number] | "unknown";
+
+export class CheckoutWindowError extends Error {
+  readonly code: CheckoutWindowErrorCode;
+
+  constructor(code: CheckoutWindowErrorCode) {
+    super(code);
+    this.name = "CheckoutWindowError";
     this.code = code;
   }
 }
@@ -650,6 +694,57 @@ function isTimestamp(value: unknown): value is string {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
 
+function isMissingRpc(status: number, data: unknown) {
+  return status === 404 && isRecord(data) && data.code === "PGRST202";
+}
+
+function parseCheckoutWindowAvailability(data: unknown): CheckoutWindowAvailability {
+  if (!isRecord(data) || !isMember(data.status, checkoutWindowStatuses)) throw new CheckoutWindowError("unknown");
+  const { status, opens_at } = data;
+  if (status === "scheduled") {
+    if (!isTimestamp(opens_at)) throw new CheckoutWindowError("unknown");
+    return { status, opensAt: opens_at };
+  }
+  if (opens_at !== null) throw new CheckoutWindowError("unknown");
+  return { status, opensAt: null };
+}
+
+function parseHubCheckoutWindows(data: unknown): HubCheckoutWindows {
+  if (!isRecord(data)) throw new CheckoutWindowError("unknown");
+  const { observed_at, revision, enforcement_enabled, availability, windows, history } = data;
+  if (!isTimestamp(observed_at) || typeof revision !== "string" || !uuid.test(revision) ||
+      typeof enforcement_enabled !== "boolean" || !Array.isArray(windows) || windows.length > 50 || !Array.isArray(history)) {
+    throw new CheckoutWindowError("unknown");
+  }
+  const parsedWindows = windows.map(row => {
+    if (!isRecord(row)) throw new CheckoutWindowError("unknown");
+    const { window_id, starts_at, ends_at, order_limit, accepted_count, held_count, can_cancel } = row;
+    if (typeof window_id !== "string" || !uuid.test(window_id) || !isTimestamp(starts_at) || !isTimestamp(ends_at) ||
+        Date.parse(starts_at) >= Date.parse(ends_at) || !isCount(order_limit) || order_limit < 1 ||
+        order_limit > 2147483647 || !isCount(accepted_count) || !isCount(held_count) || typeof can_cancel !== "boolean") {
+      throw new CheckoutWindowError("unknown");
+    }
+    return { windowId: window_id, startsAt: starts_at, endsAt: ends_at, orderLimit: order_limit,
+      acceptedCount: accepted_count, heldCount: held_count, canCancel: can_cancel };
+  });
+  const parsedHistory = history.map(row => {
+    if (!isRecord(row)) throw new CheckoutWindowError("unknown");
+    const { event_id, action, reason, changed_at } = row;
+    const length = typeof reason === "string" ? [...reason].length : 0;
+    if (typeof event_id !== "string" || !uuid.test(event_id) || !isMember(action, checkoutWindowActions) ||
+        typeof reason !== "string" || length < 3 || length > 160 || !isTimestamp(changed_at)) {
+      throw new CheckoutWindowError("unknown");
+    }
+    return { eventId: event_id, action, reason, changedAt: changed_at };
+  });
+  if (new Set(parsedWindows.map(({ windowId }) => windowId)).size !== parsedWindows.length ||
+      new Set(parsedHistory.map(({ eventId }) => eventId)).size !== parsedHistory.length) {
+    throw new CheckoutWindowError("unknown");
+  }
+  return { observedAt: observed_at, revision, enforcementEnabled: enforcement_enabled,
+    availability: parseCheckoutWindowAvailability(availability), windows: parsedWindows, history: parsedHistory };
+}
+
 function parseCaptureWorkerOverview(data: unknown, observedAt: string): CaptureWorkerOverview {
   if (!isRecord(data)) throw new Error("Invalid capture worker overview");
   const { pending_count, due_count, needs_review_count, oldest_pending_at, scheduler_state, last_successful_run_at } = data;
@@ -1059,6 +1154,27 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
     }
   }
 
+  async function checkoutWindowsRpc(name: string, params: Record<string, unknown>, accessToken: string) {
+    if (!accessToken || base !== stagingProjectUrl) throw new CheckoutWindowError("forbidden");
+    try {
+      const { ok, data } = await postJson(`/rest/v1/rpc/${name}`, { p_hub_slug: cityCenterHubSlug, ...params }, accessToken);
+      if (ok) return parseHubCheckoutWindows(data);
+      if (isRecord(data) && data.code === "42501") throw new CheckoutWindowError("forbidden");
+      throw new CheckoutWindowError(isRecord(data) && data.code === "P0001" &&
+        isMember(data.message, checkoutWindowErrors) ? data.message : "unknown");
+    } catch (error) {
+      if (error instanceof CheckoutWindowError) throw error;
+      throw new CheckoutWindowError("unknown");
+    }
+  }
+
+  async function getCheckoutAvailability() {
+    if (base !== stagingProjectUrl) throw new CheckoutControlError("wrong_environment");
+    const { ok, data } = await postJson("/rest/v1/rpc/storefront_checkout_status_v1", { p_hub_slug: cityCenterHubSlug });
+    if (!ok || typeof data !== "boolean") throw new CheckoutControlError("unknown");
+    return data;
+  }
+
   return {
     async getCatalog() {
       const rows = await rpc("storefront_catalog_v1", { p_hub_slug: cityCenterHubSlug });
@@ -1352,7 +1468,7 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
       const args = { p_hub_slug: cityCenterHubSlug };
       const current = await postJson("/rest/v1/rpc/hub_operations_overview_v2", args, accessToken);
       if (current.ok) return parseOperationsOverview(current.data, true);
-      if (current.status !== 404 || !isRecord(current.data) || current.data.code !== "PGRST202") {
+      if (!isMissingRpc(current.status, current.data)) {
         throw new Error("Operations overview request failed");
       }
       const legacy = await postJson("/rest/v1/rpc/hub_operations_overview_v1", args, accessToken);
@@ -1366,12 +1482,29 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
       }, accessToken);
     },
 
-    async getCheckoutAvailability() {
-      if (base !== stagingProjectUrl) throw new CheckoutControlError("wrong_environment");
-      const { ok, data } = await postJson("/rest/v1/rpc/storefront_checkout_status_v1", { p_hub_slug: cityCenterHubSlug });
-      if (!ok || typeof data !== "boolean") throw new CheckoutControlError("unknown");
-      return data;
+    getHubCheckoutWindows(accessToken: string) {
+      return checkoutWindowsRpc("hub_checkout_windows_v1", {}, accessToken);
     },
+
+    updateHubCheckoutWindows(request: CheckoutWindowRequest, accessToken: string) {
+      return checkoutWindowsRpc("hub_update_checkout_windows_v1", {
+        p_action: request.action, p_expected_revision: request.expectedRevision, p_request_id: request.requestId,
+        p_reason: request.reason.trim(), p_starts_at: request.action === "schedule" ? request.startsAt : null,
+        p_ends_at: request.action === "schedule" ? request.endsAt : null,
+        p_order_limit: request.action === "schedule" ? request.orderLimit : null,
+        p_window_id: request.action === "cancel" ? request.windowId : null
+      }, accessToken);
+    },
+
+    async getCheckoutWindowAvailability(): Promise<CheckoutWindowAvailability> {
+      if (base !== stagingProjectUrl) throw new CheckoutWindowError("forbidden");
+      const snapshot = await postJson("/rest/v1/rpc/storefront_checkout_window_status_v1", { p_hub_slug: cityCenterHubSlug });
+      if (snapshot.ok) return parseCheckoutWindowAvailability(snapshot.data);
+      if (!isMissingRpc(snapshot.status, snapshot.data)) throw new CheckoutWindowError("unknown");
+      return { status: await getCheckoutAvailability() ? "open" : "paused", opensAt: null };
+    },
+
+    getCheckoutAvailability,
 
     async advanceFulfillment(request: FulfillmentRequest, accessToken: string) {
       const rows = await fulfillmentRpc("advance_order_fulfillment_v1", {

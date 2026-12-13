@@ -4,16 +4,17 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   CheckoutControlError, type CheckoutControlRequest, type createStorefrontClient, type HubCheckoutControl, type Language
 } from "@zooget/core";
+import { CheckoutWindows } from "./operation-checkout-windows";
 
 export const checkoutControlCopy = {
   en: {
     title: "Checkout controls",
-    open: "Checkout is open", paused: "Checkout is paused", areaUnavailable: "Delivery area unavailable",
+    open: "Manual checkout enabled", paused: "Checkout is paused", areaUnavailable: "Delivery area unavailable",
     unknownState: "Waiting for checkout status", reviewPause: "Pause new checkout", reviewReopen: "Reopen checkout",
     confirmPause: "Confirm pause", confirmReopen: "Confirm reopen", cancel: "Cancel", reason: "Reason",
     reasonHint: "Enter 3–160 characters for the audit history.",
     pauseEffect: "Customers can release unpaid holds, or the holds will expire at the original time. Existing Razorpay payment sessions and accepted orders can continue. New holds and payment starts will be blocked.",
-    reopenEffect: "Customers will be able to reserve stock and start a payment again.",
+    reopenEffect: "New checkout will follow delivery coverage and any enforced ordering windows.",
     reopenUnavailable: "Enable the hub and an active delivery area before reopening checkout.",
     loading: "Loading checkout status…", saving: "Saving checkout change…", updated: "Checkout change confirmed.",
     refresh: "Refresh checkout status", retry: "Retry update", loadError: "Checkout status could not be loaded.",
@@ -32,12 +33,12 @@ export const checkoutControlCopy = {
   },
   ta: {
     title: "ஆர்டர் கட்டுப்பாடுகள்",
-    open: "ஆர்டர்கள் ஏற்கப்படுகின்றன", paused: "ஆர்டர்கள் தற்காலிகமாக நிறுத்தப்பட்டுள்ளன", areaUnavailable: "விநியோகப் பகுதி கிடைக்கவில்லை",
+    open: "கைமுறை ஆர்டர் அனுமதி உள்ளது", paused: "ஆர்டர்கள் தற்காலிகமாக நிறுத்தப்பட்டுள்ளன", areaUnavailable: "விநியோகப் பகுதி கிடைக்கவில்லை",
     unknownState: "ஆர்டர் நிலைக்காகக் காத்திருக்கிறது", reviewPause: "புதிய ஆர்டர்களை நிறுத்து", reviewReopen: "ஆர்டர்களை மீண்டும் அனுமதி",
     confirmPause: "நிறுத்தத்தை உறுதிசெய்", confirmReopen: "மீண்டும் திறப்பதை உறுதிசெய்", cancel: "ரத்து செய்", reason: "காரணம்",
     reasonHint: "தணிக்கைப் பதிவிற்கு 3–160 எழுத்துகளை உள்ளிடவும்.",
     pauseEffect: "பணம் செலுத்தாத இருப்பு ஒதுக்கீடுகளை வாடிக்கையாளர்கள் விடுவிக்கலாம். இல்லையெனில் அவை முதலில் நிர்ணயிக்கப்பட்ட நேரத்தில் காலாவதியாகும். ஏற்கனவே தொடங்கிய Razorpay கட்டணங்களும் ஏற்றுக்கொண்ட ஆர்டர்களும் தொடரலாம். புதிய இருப்பு ஒதுக்கீடுகளும் கட்டணத் தொடக்கங்களும் தடுக்கப்படும்.",
-    reopenEffect: "வாடிக்கையாளர்கள் மீண்டும் இருப்பை ஒதுக்கி, கட்டணம் செலுத்தத் தொடங்கலாம்.",
+    reopenEffect: "புதிய ஆர்டர்கள் விநியோகப் பகுதியையும் அமலில் உள்ள ஆர்டர் நேரங்களையும் பின்பற்றும்.",
     reopenUnavailable: "ஆர்டர்களை மீண்டும் அனுமதிப்பதற்கு முன் மையத்தையும் ஒரு விநியோகப் பகுதியையும் செயல்படுத்தவும்.",
     loading: "ஆர்டர் நிலை ஏற்றப்படுகிறது…", saving: "ஆர்டர் நிலை மாற்றம் சேமிக்கப்படுகிறது…", updated: "ஆர்டர் நிலை மாற்றம் உறுதிசெய்யப்பட்டது.",
     refresh: "ஆர்டர் நிலையைப் புதுப்பி", retry: "மாற்றத்தை மீண்டும் முயல்", loadError: "ஆர்டர் நிலையை ஏற்ற முடியவில்லை.",
@@ -145,8 +146,7 @@ export function CheckoutControls({ storefront, accessToken, language }: {
     {snapshot.state === "failed" && <p className="error" role="alert">{labels.loadError}</p>}
     {notice === "updated" && <p role="status">{labels.updated}</p>}
     {notice && notice !== "updated" && <p className="error" role="alert">{labels.errors[notice]}</p>}
-    {control && <>
-      <div className="operation-list">
+    {control && <div className="operation-list">
         <section className="operation-card">
           <div className="operation-card-heading">
             <h2>{pending ? labels.unknownState : control.checkoutEnabled ?
@@ -181,8 +181,9 @@ export function CheckoutControls({ storefront, accessToken, language }: {
             </form>
           </>}
         </section>
-      </div>
-      <section className="operation-list" aria-labelledby="checkout-control-history">
+    </div>}
+    <CheckoutWindows storefront={storefront} accessToken={accessToken} language={language} manualRevision={control?.revision} />
+    {control && <section className="operation-list" aria-labelledby="checkout-control-history">
         <h2 id="checkout-control-history">{labels.history}</h2>
         {control.history.length ? <ol className="operation-refund-history checkout-control-history">
           {control.history.map(event => <li key={event.eventId}>
@@ -193,7 +194,6 @@ export function CheckoutControls({ storefront, accessToken, language }: {
             <p>{event.reason}</p>
           </li>)}
         </ol> : <p>{labels.empty}</p>}
-      </section>
-    </>}
+    </section>}
   </section>;
 }
