@@ -13,6 +13,7 @@ import { Account } from "./account";
 import { Brand } from "./brand";
 import { OrderHistory } from "./order-history";
 import { SandboxPayment } from "./sandbox-payment";
+import { readStagingStorefrontReset, stagingAccountDeletionConfig } from "./staging-account-deletion";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
@@ -91,6 +92,16 @@ export default function Storefront() {
   }, []);
 
   useEffect(() => { document.documentElement.lang = language; }, [language]);
+
+  useEffect(() => {
+    if (!stagingAccountDeletionConfig) return;
+    const initialReset = readStagingStorefrontReset();
+    const refreshAfterDeletion = () => {
+      if (readStagingStorefrontReset() !== initialReset) window.location.reload();
+    };
+    window.addEventListener("pageshow", refreshAfterDeletion);
+    return () => window.removeEventListener("pageshow", refreshAfterDeletion);
+  }, []);
 
   useEffect(() => {
     if (!isZooGetStaging) return;
@@ -256,7 +267,11 @@ export default function Storefront() {
           <button className="quiet language" lang={language === "en" ? "ta" : "en"}
             onClick={() => setLanguage(language === "en" ? "ta" : "en")}>{language === "en" ? "தமிழ்" : "English"}</button>
           {authClient && <Account labels={labels} client={authClient} signedIn={Boolean(session)} checkoutLocked={checkoutLocked}
-            stagingEmail={allowCustomerEmail ? labels.stagingCustomerEmail : undefined} />}
+            stagingEmail={allowCustomerEmail ? labels.stagingCustomerEmail : undefined}
+            settings={stagingAccountDeletionConfig ? {
+              title: labels.accountSettings.title, deleteLabel: labels.accountSettings.deleteLabel,
+              deleteHref: language === "ta" ? "/account/delete#ta" : "/account/delete"
+            } : undefined} />}
           {storefront && session && <OrderHistory key={session.user.id} language={language} getOrders={getOrders}
             getDeliveryPin={getDeliveryPin} orderRevision={orderRevision}
             aftercare={isZooGetStaging ? { getReceipt, openSupport } : undefined} />}

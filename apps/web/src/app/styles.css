@@ -88,6 +88,18 @@ dialog { max-width: min(400px, calc(100% - 32px)); width: 100%; padding: 22px; b
 dialog::backdrop { background: rgb(11 34 69 / 55%); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; gap: 12px; }
 .account-form, .account-form label { display: grid; gap: 10px; }
+.account-actions { display: grid; gap: 10px; }
+.account-actions .quiet { text-align: center; }
+.operations.account-deletion { width: min(510px, calc(100% - 40px)); margin-inline: auto; }
+.account-deletion > p { line-height: 1.55; }
+.operation-card.account-deletion-card { gap: 14px; margin-block: 20px 14px; padding: clamp(16px, 4vw, 26px); }
+.account-deletion-card .account-form { gap: 14px; }
+.account-deletion-card .account-form input { width: 100%; min-width: 0; }
+.account-deletion-card label.account-deletion-confirm { grid-template-columns: auto 1fr; align-items: center; min-height: 44px; cursor: pointer; }
+.account-deletion-card .account-deletion-confirm input { width: 20px; min-height: 0; height: 20px; margin: 0; accent-color: var(--navy); }
+.account-deletion-note { color: var(--muted); font-size: 14px; line-height: 1.5; }
+.account-deletion-success { font-size: 19px; font-weight: 750; }
+.account-deletion-back { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; text-decoration: underline; }
 .error { color: #8c302c; font-size: 14px; }
 .order-id { overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
 .order-list, .order-list ul { padding: 0; margin: 0; list-style: none; }

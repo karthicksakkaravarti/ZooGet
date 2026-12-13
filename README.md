@@ -137,6 +137,16 @@ A stock hold reserves one place in its original window. Releasing an unpaid hold
 
 For the capacity rehearsal, use two synthetic buyers with separate one-unit products and one slot in a disposable database. Verify that one request wins the slot, an exact retry returns the same hold, and a release gives the slot back. Test the window cutoff with a bound payment and verify that repeated capture produces one order. Keep the configured staging policy disabled until hub staff approve rehearsal values.
 
+### Staging account deletion rehearsal
+
+Apply `20261210002300_staging_account_deletion.sql` and deploy `staging-account-deletion` to the ZooGet staging project. Set `ZOOGET_ENABLE_STAGING_ACCOUNT_DELETION=1` there and use the staging storefront with customer email sign-in enabled. [ZooGet account deletion](https://zoo-get.vercel.app/account/delete)
+
+Create a fresh confirmed password account with an address in the form `zooget-deletion-<16–32 lowercase hex characters>@example.com`. Set `zooget_deletion_rehearsal` to `true` in Auth application metadata and have the database operator insert its user UUID into `zooget_private.staging_account_deletion_testers`. Keep the fixture separate from staff and checkout testers. Use a new disposable account for each test.
+
+Open **Delete account** from the customer Account panel or go directly to the page. Sign in again with the disposable account and explicitly confirm deletion. If the response is interrupted, **Check deletion status** uses the same receipt to confirm whether deletion committed, including after a reload in the same tab. Verify that password sign-in and refresh fail for the old account and that its Auth identities, sessions, and any eligible transient holds and address snapshots were removed. The successful receipt contains a request ID, a proof hash, and the time. Staging rejects accounts with operational or payment records attached to their holds and accounts that own Storage data.
+
+Before inviting paid customers, approve the privacy notice, data retention and deletion procedure, and handling of pending orders, refunds, and disputes. Verify the native apps' in-app entry points and the external web path with the approved customer flow. [Supabase Auth user management](https://supabase.com/docs/guides/auth/managing-user-data) · [Apple account deletion](https://developer.apple.com/help/app-review/guideline-reference/5-1-1-account-deletion) · [Google Play account deletion](https://support.google.com/googleplay/android-developer/answer/13327111)
+
 ### Recovery rehearsals
 
 - Restore a synthetic PostgreSQL backup into a fresh, restricted database with the required roles, Auth functions, and extensions. Back up the application schemas with `pg_dump -Fc` and restore with `pg_restore --exit-on-error --single-transaction`. Preserve the target's initialized `public` schema and apply the archived grants. Verify effective permissions, stock, accepted orders, support history, and owner access. Commit a test write after exporting the backup snapshot and confirm it stays outside the recovered data point. Record restore and verification times. [PostgreSQL restore](https://www.postgresql.org/docs/17/app-pgrestore.html) [Supabase backup and restore](https://supabase.com/docs/guides/platform/backups)

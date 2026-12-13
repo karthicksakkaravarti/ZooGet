@@ -90,6 +90,10 @@ const checkoutWindowErrors = [
   "forbidden", "invalid_request", "request_conflict", "stale_capacity_policy", "window_overlap",
   "window_started", "window_not_found", "capacity_unchanged", "window_required", "legacy_holds_active"
 ] as const;
+const accountDeletionErrors = [
+  "account_unavailable", "recent_sign_in_required", "account_in_use", "request_conflict",
+  "invalid_request", "unauthorized", "unavailable"
+] as const;
 const itemRefundReasons = ["missing", "damaged"] as const;
 const itemRefundErrors = [
   "forbidden", "unauthorized", "item_refund_disabled", "not_refundable", "refund_not_found",
@@ -121,6 +125,19 @@ export type ItemRefundErrorCode = (typeof itemRefundErrors)[number] | "unknown";
 export type CaptureRefundErrorCode = (typeof captureRefundErrors)[number] | "unknown";
 export type StockDiscrepancyErrorCode = (typeof stockDiscrepancyErrors)[number] | "unknown";
 export type ProductRecallErrorCode = (typeof productRecallErrors)[number] | "unknown";
+
+export type StagingAccountDeletionReceipt = { requestId: string; receiptSecret: string };
+export type AccountDeletionErrorCode = (typeof accountDeletionErrors)[number] | "unknown";
+
+export class AccountDeletionError extends Error {
+  readonly code: AccountDeletionErrorCode;
+
+  constructor(code: AccountDeletionErrorCode) {
+    super(code);
+    this.name = "AccountDeletionError";
+    this.code = code;
+  }
+}
 
 export type CheckoutControlRequest = {
   checkoutEnabled: boolean;
@@ -1035,6 +1052,33 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
     }
   }
 
+  async function accountDeletionRequest(
+    action: "delete" | "status",
+    { requestId, receiptSecret }: StagingAccountDeletionReceipt,
+    accessToken?: string
+  ) {
+    if (base !== stagingProjectUrl) throw new AccountDeletionError("unavailable");
+    if (!uuid.test(requestId) || !/^[0-9a-f]{64}$/.test(receiptSecret)) {
+      throw new AccountDeletionError("invalid_request");
+    }
+    if (action === "delete" && !accessToken) throw new AccountDeletionError("unauthorized");
+    try {
+      const { ok, status, data } = await postJson("/functions/v1/staging-account-deletion", {
+        action, request_id: requestId, receipt_secret: receiptSecret
+      }, accessToken, 30_000);
+      if (ok && isRecord(data) && data.status === "deleted") return "deleted" as const;
+      if (action === "status" && status === 404 && isRecord(data) && data.error === "receipt_unavailable") {
+        return "receipt_unavailable" as const;
+      }
+      throw new AccountDeletionError(!ok && isRecord(data) && isMember(data.error, accountDeletionErrors)
+        ? data.error
+        : "unknown");
+    } catch (error) {
+      if (error instanceof AccountDeletionError) throw error;
+      throw new AccountDeletionError("unknown");
+    }
+  }
+
   async function fulfillmentRpc(name: string, params: Record<string, unknown>, accessToken: string) {
     if (!accessToken) throw new FulfillmentError("forbidden");
     try {
@@ -1176,6 +1220,14 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
   }
 
   return {
+    async deleteStagingAccount(receipt: StagingAccountDeletionReceipt, accessToken: string) {
+      await accountDeletionRequest("delete", receipt, accessToken);
+    },
+
+    async getStagingAccountDeletionStatus(receipt: StagingAccountDeletionReceipt) {
+      return accountDeletionRequest("status", receipt);
+    },
+
     async getCatalog() {
       const rows = await rpc("storefront_catalog_v1", { p_hub_slug: cityCenterHubSlug });
       if (!Array.isArray(rows)) throw new Error("Invalid catalog response");

@@ -5,9 +5,10 @@ import { copy } from "./copy";
 
 type Labels = (typeof copy)[Language];
 
-export function Account({ labels, client, signedIn, checkoutLocked = false, allowSignup = true, stagingEmail }: {
+export function Account({ labels, client, signedIn, checkoutLocked = false, allowSignup = true, stagingEmail, settings }: {
   labels: Labels; client: SupabaseClient; signedIn: boolean; checkoutLocked?: boolean; allowSignup?: boolean;
   stagingEmail?: { email: string; password: string; retry: string };
+  settings?: { title: string; deleteLabel: string; deleteHref: string };
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [phone, setPhone] = useState("");
@@ -15,6 +16,7 @@ export function Account({ labels, client, signedIn, checkoutLocked = false, allo
   const [submittedPhone, setSubmittedPhone] = useState("");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<"badPhone" | "authError">();
+  const showSettings = signedIn && settings;
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -75,19 +77,26 @@ export function Account({ labels, client, signedIn, checkoutLocked = false, allo
       dialog.current?.showModal();
       return;
     }
+    if (showSettings) dialog.current?.close();
   }
 
   return <>
-    {signedIn ? <button className="quiet" onClick={signOut} disabled={checkoutLocked}>{labels.signOut}</button>
+    {showSettings ? <button className="quiet" disabled={checkoutLocked}
+      onClick={() => dialog.current?.showModal()}>{showSettings.title}</button>
+      : signedIn ? <button className="quiet" onClick={signOut} disabled={checkoutLocked}>{labels.signOut}</button>
       : <button className="quiet" onClick={() => dialog.current?.showModal()}>{labels.signIn}</button>}
     <dialog ref={dialog} aria-labelledby="account-heading" onClose={event => {
       if (stagingEmail) event.currentTarget.querySelector("form")?.reset();
     }}>
       <div className="dialog-head">
-        <h2 id="account-heading">{labels.signIn}</h2>
+        <h2 id="account-heading">{showSettings ? showSettings.title : labels.signIn}</h2>
         <button className="quiet" onClick={() => dialog.current?.close()}>{labels.close}</button>
       </div>
-      <form onSubmit={submit} className="account-form">
+      {showSettings ? <div className="account-actions">
+        <a className="quiet" href={showSettings.deleteHref}>{showSettings.deleteLabel}</a>
+        <button className="quiet" onClick={signOut} disabled={checkoutLocked}>{labels.signOut}</button>
+        {error && <p role="alert" className="error">{labels[error]}</p>}
+      </div> : <form onSubmit={submit} className="account-form">
         {stagingEmail ? <>
           <label>{stagingEmail.email}
             <input type="email" name="email" autoComplete="username" required maxLength={254} />
@@ -111,7 +120,7 @@ export function Account({ labels, client, signedIn, checkoutLocked = false, allo
         <button className="primary" disabled={working} type="submit">
           {working ? labels.working : stagingEmail ? labels.signIn : submittedPhone ? labels.verifyCode : labels.sendCode}
         </button>
-      </form>
+      </form>}
     </dialog>
   </>;
 }
