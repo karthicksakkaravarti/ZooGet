@@ -135,6 +135,12 @@ When conditions permit, use **Reopen checkout** with a reason. The hub and its d
 
 For the paid pilot, confirm managed backup retention and the recovery target with the rollout owners. Run a separate restored-project drill and measure recovery time and the recovery point in that environment.
 
+### Weak connection rehearsal
+
+Use a dedicated staging buyer and a single-unit test SKU. In a mobile-sized browser, allow the stock hold request to commit and interrupt its response before the customer receives it. Select **Retry** and compare both requests and the returned hold and expiry. Verify that exactly one unit remains reserved and that checkout has created zero payments or orders.
+
+Select **Release hold** and check that the unit returns to the shopper catalog. Verify the hold is released and the stock count is intact, then hide the test SKU.
+
 ### Catalog and delivery area
 
 Apply the migrations in order through `20261210000400_admin_catalog_delivery.sql`. In Supabase Authentication, create a dedicated staff user. An authorized project operator grants that confirmed user's UUID the `admin` role for `ramanathapuram-city-center` in `zooget_private.hub_staff_memberships`. That role can manage the catalog and delivery area. Assign picker, dispatcher, or rider access separately when the same staff member needs it.
