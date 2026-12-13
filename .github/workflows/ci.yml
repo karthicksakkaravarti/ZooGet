@@ -42,3 +42,93 @@ jobs:
         run: supabase db start
       - name: Run pgTAP tests
         run: supabase test db
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Run Android unit tests and assemble the unsigned bundle
+        env:
+          ZOOGET_RUN_STAGING_SMOKE: "0"
+        run: |
+          test -s "${ANDROID_HOME:?Missing Android SDK}/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          JAVA_HOME="${JAVA_HOME_17_X64:?Missing runner JDK 17}" \
+            ./gradlew --no-daemon :app:testDebugUnitTest :app:bundleRelease
+      - name: Verify the Android release bundle
+        run: |
+          bundle=app/build/outputs/bundle/release/app-release.aab
+          bundletool="$RUNNER_TEMP/bundletool-all-1.18.3.jar"
+          manifest="$RUNNER_TEMP/zooget-android-manifest.xml"
+          curl --fail --silent --show-error --location --retry 2 --connect-timeout 10 --max-time 60 \
+            --output "$bundletool" \
+            https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          printf '%s  %s\n' 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29' "$bundletool" | sha256sum --check
+          "$JAVA_HOME_17_X64/bin/java" -jar "$bundletool" validate --bundle="$bundle"
+          "$JAVA_HOME_17_X64/bin/java" -jar "$bundletool" dump manifest --bundle="$bundle" --module=base > "$manifest"
+          python3 - "$bundle" "$manifest" <<'PY'
+          import re
+          import sys
+          import xml.etree.ElementTree as ET
+          import zipfile
+          from pathlib import Path
+
+          bundle_path, manifest_path = sys.argv[1:]
+          signing_file = re.compile(r"^META-INF/(?:[^/]+\.(?:SF|RSA|DSA|EC)|SIG-[^/]+)$", re.IGNORECASE)
+          with zipfile.ZipFile(bundle_path) as bundle:
+              if any(signing_file.fullmatch(name) for name in bundle.namelist()):
+                  raise SystemExit("Expected an unsigned Android release bundle")
+
+          manifest = ET.parse(manifest_path).getroot()
+          sdk = manifest.find("uses-sdk")
+          application = manifest.find("application")
+          if manifest.tag != "manifest" or sdk is None or application is None:
+              raise SystemExit("Release bundle is missing required manifest elements")
+
+          android = "{http://schemas.android.com/apk/res/android}"
+          checked = {
+              "package": manifest.get("package"),
+              "minSdkVersion": sdk.get(android + "minSdkVersion"),
+              "targetSdkVersion": sdk.get(android + "targetSdkVersion"),
+              "debuggable": application.get(android + "debuggable", "false"),
+          }
+          expected = {
+              "package": "app.zooget.customer",
+              "minSdkVersion": "26",
+              "targetSdkVersion": "36",
+              "debuggable": "false",
+          }
+          for name, value in expected.items():
+              if checked[name] != value:
+                  raise SystemExit(f"Expected {name}={value}, got {checked[name]}")
+
+          version_code = manifest.get(android + "versionCode", "")
+          version_name = manifest.get(android + "versionName", "").strip()
+          if not version_code.isdecimal() or int(version_code) < 1 or not version_name:
+              raise SystemExit("Expected a positive version code and a release version name")
+
+          for name, value in {**checked, "versionCode": version_code, "versionName": version_name}.items():
+              print(f"{name}={value}")
+          print("signing=unsigned")
+
+          executed = skipped = failures = errors = 0
+          for report in Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"):
+              suite = ET.parse(report).getroot()
+              total, omitted, failed, errored = (int(suite.attrib[key]) for key in ("tests", "skipped", "failures", "errors"))
+              if suite.tag != "testsuite" or min(total, omitted, failed, errored) < 0 or omitted > total:
+                  raise SystemExit("Invalid Android JVM test totals")
+              executed += total - omitted
+              skipped += omitted
+              failures += failed
+              errors += errored
+          if executed == 0 or failures or errors:
+              raise SystemExit(f"Android JVM tests executed={executed} skipped={skipped} failures={failures} errors={errors}")
+          print(f"Android JVM tests executed={executed} skipped={skipped}")
+          PY

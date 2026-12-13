@@ -43,6 +43,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 For staging, pass `ZOOGET_SUPABASE_URL` and `ZOOGET_SUPABASE_PUBLISHABLE_KEY` as Xcode build settings for iOS or export them as environment variables before running Gradle for Android. Supply both together. The native apps use the existing city-center catalog and coverage RPCs.
 
+## Android release bundle checks in CI
+
+The Android CI job runs the JVM tests and builds an unsigned app bundle with JDK 17 and Android SDK 36. It verifies the package `app.zooget.customer`, minimum API 26, target API 36, release version, and non-debuggable manifest with Bundletool. The CI log shows the manifest values and how many tests ran or were skipped. The job disables staging smoke tests and keeps the unsigned bundle on the runner. Play signing, distribution, and physical-device testing are separate release steps.
+
 ## Verify staging connectivity
 
 On the development Mac, `.env.zooget-staging` holds the local publishable client settings and is ignored by Git. Run the Android client against staging from the repository root.
