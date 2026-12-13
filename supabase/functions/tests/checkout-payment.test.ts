@@ -18,7 +18,6 @@ const values: Record<string, string> = {
   SUPABASE_SERVICE_ROLE_KEY: 'local-fixture-service-role', RAZORPAY_TEST_KEY_ID: 'rzp_test_fixture',
   RAZORPAY_TEST_KEY_SECRET: 'checkout-fixture-secret', RAZORPAY_TEST_WEBHOOK_SECRET: 'webhook-fixture-secret'
 };
-const config = paymentConfig((key) => values[key]);
 type TelemetrySink = NonNullable<Parameters<typeof checkoutPaymentHandler>[2]>;
 type Measurement = Parameters<TelemetrySink>[0];
 type MeasurementSummary = Omit<Measurement, 'event' | 'duration_ms'>;
@@ -51,7 +50,8 @@ function payment(captured: boolean, paidAmount = amount) {
   };
 }
 
-function fixture(observe?: TelemetrySink) {
+function fixture(observe?: TelemetrySink, overrides: Record<string, string> = {}, enqueue?: () => Response) {
+  const settings = paymentConfig(key => overrides[key] ?? values[key]);
   let created = false;
   let bound = false;
   let settled = false;
@@ -99,6 +99,13 @@ function fixture(observe?: TelemetrySink) {
           if (!bound) return Response.json([]);
           settled = true;
           return Response.json(result());
+        case 'enqueue_staging_razorpay_capture_v1':
+          assert.equal(init?.method, 'POST');
+          assert.equal(headers.get('apikey'), values.SUPABASE_SERVICE_ROLE_KEY);
+          assert.deepEqual(body, { p_provider_order_id: providerOrder, p_provider_payment_id: providerPayment,
+            p_amount_paise: amount, p_currency: 'INR' });
+          assert.ok(enqueue, 'Unexpected enqueue request');
+          return enqueue();
         default: throw new Error('Unexpected database RPC');
       }
     }
@@ -125,7 +132,7 @@ function fixture(observe?: TelemetrySink) {
   };
 
   return {
-    handle: checkoutPaymentHandler(config, fetcher, observe), webhook: razorpayWebhookHandler(config, fetcher, observe),
+    handle: checkoutPaymentHandler(settings, fetcher, observe), webhook: razorpayWebhookHandler(settings, fetcher, observe),
     setCapture: (value: boolean, valuePaise = amount) => { captured = value; paidAmount = valuePaise; },
     loseProviderResponse: () => { loseCreateResponse = true; },
     failProvider: (error: Error) => { providerError = error; },
@@ -147,7 +154,7 @@ test('the Razorpay handlers require the staging project, the opt-in, and test cr
     { RAZORPAY_TEST_KEY_ID: 'rzp_live_fixture' },
     { RAZORPAY_TEST_WEBHOOK_SECRET: '' }
   ]) {
-    const configured = { ...values, ...override };
+    const configured = { ...values, ZOOGET_ENABLE_RAZORPAY_WEBHOOK_QUEUE: '1', ...override };
     const closed = paymentConfig((name) => configured[name]);
     assert.equal(closed, null);
     const response = await checkoutPaymentHandler(closed)(checkoutRequest('start'));
@@ -367,4 +374,113 @@ test('OPTIONS and other non-POST requests produce no telemetry', async () => {
     assert.equal((await f.webhook(request())).status, 405);
   }
   assert.deepEqual(measurements, []);
+});
+
+const queueEnabled = { ZOOGET_ENABLE_RAZORPAY_WEBHOOK_QUEUE: '1' };
+
+test('a lost response after enqueue requests a retry and the replay acknowledges the same capture', async context => {
+  const now = Date.UTC(2026, 11, 12, 9);
+  context.mock.timers.enable({ apis: ['Date'], now });
+  const raw = eventBody({ created_at: Math.floor(now / 1000) - 42 });
+  const measurements: Measurement[] = [];
+  let requests = 0;
+  let durableReceipts = 0;
+  const f = fixture(measurement => measurements.push(measurement), queueEnabled, () => {
+    requests++;
+    if (durableReceipts === 0) {
+      durableReceipts++;
+      throw new TypeError('Response lost after committing the durable receipt');
+    }
+    return Response.json('queued');
+  });
+
+  const badSignature = await f.webhook(signedWebhook(raw, '0'.repeat(64)));
+  assert.equal(badSignature.status, 401);
+  assert.equal(requests, 0);
+  assertSingleMeasurement(measurements, {
+    endpoint: 'razorpay-webhook', action: 'unknown', outcome: 'signature_rejected', http_status: 401
+  });
+
+  const interrupted = await f.webhook(signedWebhook(raw));
+  assert.equal(interrupted.status, 503);
+  assert.deepEqual(await interrupted.json(), { code: 'payment_pending' });
+  assert.equal(durableReceipts, 1);
+  assertSingleMeasurement(measurements, {
+    endpoint: 'razorpay-webhook', action: 'capture', outcome: 'dependency_failure', http_status: 503
+  });
+
+  const replay = await f.webhook(signedWebhook(raw));
+  assert.equal(replay.status, 200);
+  assert.deepEqual(await replay.json(), { received: true });
+  assert.equal(requests, 2);
+  assert.equal(durableReceipts, 1);
+  assert.equal(f.counts().captureCount, 0, 'Queued webhooks do not call direct settlement');
+  assertSingleMeasurement(measurements, {
+    endpoint: 'razorpay-webhook', action: 'capture', outcome: 'queued', http_status: 200, event_age_seconds: 42
+  });
+});
+
+test('queued webhooks acknowledge only the permitted scalar receipt outcomes', async context => {
+  const now = Date.UTC(2026, 11, 12, 9);
+  context.mock.timers.enable({ apis: ['Date'], now });
+  const raw = eventBody({ created_at: Math.floor(now / 1000) - 26 });
+  const measurements: Measurement[] = [];
+  const outcomes = ['acknowledged', 'refund_required', 'needs_review', 'unmatched'] as const;
+  let index = 0;
+  const f = fixture(measurement => measurements.push(measurement), queueEnabled, () => Response.json(outcomes[index++]));
+
+  for (const outcome of outcomes) {
+    const response = await f.webhook(signedWebhook(raw));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { received: true });
+    assertSingleMeasurement(measurements, {
+      endpoint: 'razorpay-webhook', action: 'capture', outcome, http_status: 200,
+      ...(outcome === 'unmatched' ? {} : { event_age_seconds: 26 })
+    });
+  }
+  assert.equal(f.counts().captureCount, 0);
+});
+
+test('queued receipt mismatches are rejected and invalid database results stay retryable', async () => {
+  const measurements: Measurement[] = [];
+  const failures = [
+    { reply: Response.json({ code: 'P0001', message: 'payment_mismatch' }, { status: 400 }), status: 409,
+      code: 'payment_mismatch', outcome: 'integrity_failure' },
+    { reply: Response.json({ code: 'P0001', message: 'forbidden' }, { status: 403 }), status: 503,
+      code: 'payment_pending', outcome: 'dependency_failure' },
+    { reply: Response.json(['queued']), status: 503, code: 'payment_pending', outcome: 'dependency_failure' },
+    { reply: Response.json({ status: 'queued' }), status: 503, code: 'payment_pending', outcome: 'dependency_failure' },
+    { reply: Response.json('arbitrary private database value'), status: 503,
+      code: 'payment_pending', outcome: 'dependency_failure' }
+  ] as const;
+  let index = 0;
+  const f = fixture(measurement => measurements.push(measurement), queueEnabled, () => failures[index++].reply);
+
+  for (const { status, code, outcome } of failures) {
+    const response = await f.webhook(signedWebhook(eventBody()));
+    assert.equal(response.status, status);
+    assert.deepEqual(await response.json(), { code });
+    assertSingleMeasurement(measurements, {
+      endpoint: 'razorpay-webhook', action: 'capture', outcome, http_status: status
+    });
+  }
+  assert.equal(f.counts().captureCount, 0);
+});
+
+test('only the exact queue opt-in changes webhook behavior and checkout still settles directly', async () => {
+  for (const value of ['', '0', 'true', ' 1']) {
+    const f = fixture(undefined, { ZOOGET_ENABLE_RAZORPAY_WEBHOOK_QUEUE: value });
+    assert.equal((await f.handle(checkoutRequest('start'))).status, 200);
+    assert.equal((await f.webhook(signedWebhook(eventBody()))).status, 200);
+    assert.equal(f.counts().captureCount, 1);
+    assert.equal(f.counts().settled, true);
+  }
+
+  const f = fixture(undefined, queueEnabled);
+  assert.equal((await f.handle(checkoutRequest('start'))).status, 200);
+  f.setCapture(true);
+  const checkoutStatus = await f.handle(checkoutRequest('status'));
+  assert.equal(checkoutStatus.status, 200);
+  assert.equal((await checkoutStatus.json()).status, 'confirmed');
+  assert.equal(f.counts().captureCount, 1);
 });

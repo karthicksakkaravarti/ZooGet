@@ -12,6 +12,7 @@ type PaymentConfig = {
   anonKey: string;
   serviceRoleKey: string;
   razorpay: RazorpayConfig;
+  enqueueWebhookCaptures: boolean;
 };
 
 type PaymentStatus = 'pending' | 'confirmed' | 'refund_required';
@@ -40,7 +41,10 @@ export function paymentConfig(env: (key: string) => string | undefined): Payment
   const webhookSecret = env('RAZORPAY_TEST_WEBHOOK_SECRET')?.trim();
   if (databaseUrl !== zooGetStagingOrigin || env('ZOOGET_ENABLE_RAZORPAY_TEST_PAYMENTS') !== '1' ||
       !anonKey || !serviceRoleKey || !keyId || !testKeyId.test(keyId) || !keySecret || !webhookSecret) return null;
-  return { databaseUrl, anonKey, serviceRoleKey, razorpay: { keyId, keySecret, webhookSecret } };
+  return {
+    databaseUrl, anonKey, serviceRoleKey, razorpay: { keyId, keySecret, webhookSecret },
+    enqueueWebhookCaptures: env('ZOOGET_ENABLE_RAZORPAY_WEBHOOK_QUEUE') === '1'
+  };
 }
 
 function parseAttempt(data: unknown): Attempt | null {
@@ -61,8 +65,8 @@ function parseAttempt(data: unknown): Attempt | null {
 }
 
 function checkoutDatabase(config: PaymentConfig, fetcher: typeof fetch) {
-  async function rpc(name: string, body: Record<string, unknown>) {
-    const { response, data } = await fetchJson(fetcher, `${config.databaseUrl}/rest/v1/rpc/${name}`, {
+  function postRpc(name: string, body: Record<string, unknown>) {
+    return fetchJson(fetcher, `${config.databaseUrl}/rest/v1/rpc/${name}`, {
       method: 'POST',
       headers: {
         apikey: config.serviceRoleKey,
@@ -71,6 +75,10 @@ function checkoutDatabase(config: PaymentConfig, fetcher: typeof fetch) {
       },
       body: JSON.stringify(body)
     });
+  }
+
+  async function rpc(name: string, body: Record<string, unknown>) {
+    const { response, data } = await postRpc(name, body);
     if (!response.ok) {
       const error = data && typeof data === 'object' ? data as Record<string, unknown> : {};
       if (error.code === 'P0001' && error.message === 'forbidden') throw new PaymentFault(403, 'forbidden');
@@ -86,6 +94,13 @@ function checkoutDatabase(config: PaymentConfig, fetcher: typeof fetch) {
     return parseAttempt(data);
   }
 
+  function captureParams(payment: VerifiedPayment) {
+    return {
+      p_provider_order_id: payment.orderId, p_provider_payment_id: payment.id,
+      p_amount_paise: payment.amountPaise, p_currency: payment.currency
+    };
+  }
+
   return {
     attempt: (userId: string, reservationId: string, prepare = false) => rpc('staging_razorpay_checkout_attempt_v1', {
       p_user_id: userId, p_reservation_id: reservationId, p_prepare: prepare
@@ -94,10 +109,20 @@ function checkoutDatabase(config: PaymentConfig, fetcher: typeof fetch) {
       p_user_id: userId, p_reservation_id: attempt.reservationId, p_provider_order_id: id,
       p_amount_paise: attempt.amountPaise, p_currency: 'INR'
     }),
-    recordCapture: (payment: VerifiedPayment) => rpc('record_staging_razorpay_capture_v1', {
-      p_provider_order_id: payment.orderId, p_provider_payment_id: payment.id,
-      p_amount_paise: payment.amountPaise, p_currency: payment.currency
-    })
+    recordCapture: (payment: VerifiedPayment) => rpc('record_staging_razorpay_capture_v1', captureParams(payment)),
+    async enqueueCapture(payment: VerifiedPayment) {
+      const { response, data } = await postRpc('enqueue_staging_razorpay_capture_v1', captureParams(payment));
+      if (!response.ok) {
+        const error = data && typeof data === 'object' ? data as Record<string, unknown> : {};
+        if (error.code === 'P0001' && error.message === 'payment_mismatch') {
+          throw new PaymentFault(409, 'payment_mismatch');
+        }
+        throw new PaymentFault(503, 'payment_pending');
+      }
+      if (data !== 'queued' && data !== 'acknowledged' && data !== 'refund_required' &&
+          data !== 'needs_review' && data !== 'unmatched') throw new PaymentFault(503, 'payment_pending');
+      return data;
+    }
   };
 }
 
@@ -216,7 +241,12 @@ export function razorpayWebhookHandler(
       // ZooGet hands the browser an order only after binding it. A capture replay for
       // a bound order is deduplicated by the payment ID in the database.
       phase = 'dependency';
-      const attempt = await checkoutDatabase(config, fetcher).recordCapture(payment);
+      const database = checkoutDatabase(config, fetcher);
+      if (config.enqueueWebhookCaptures) {
+        const outcome = await database.enqueueCapture(payment);
+        return measure(json({ received: true }), operation, outcome, event.created_at);
+      }
+      const attempt = await database.recordCapture(payment);
       if (!attempt) return measure(json({ received: true }), operation, 'unmatched');
 
       const outcome = attempt.status === 'refund_required' ? 'refund_required' : 'acknowledged';

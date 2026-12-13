@@ -167,6 +167,31 @@ In the ZooGet staging project's [Logs Explorer](https://supabase.com/dashboard/p
 
 Review dependency, unexpected, and integrity failures separately from normal pending payments, expected customer denials, checkout pauses, and refund review. A signed capture with no matching ZooGet binding is recorded separately from an acknowledged ZooGet capture. Correlate changes with total observed requests for that action and time window. The structured event contains only the operational fields above. Background queue lag and delivery SLA breaches require their own measurements.
 
+### Staging Razorpay capture queue
+
+Apply `20261210001900_staging_razorpay_webhook_inbox.sql` and deploy `razorpay-webhook` to ZooGet staging. The inbox persists the verified capture binding and a private logged Supabase Queue message in one transaction. A repeated capture uses its original receipt. The worker applies the same inventory and payment transition used by checkout status. [Supabase Queues](https://supabase.com/docs/guides/queues) [Razorpay webhook retries](https://razorpay.com/docs/webhooks/best-practices)
+
+In the staging database, enable Supabase Cron and register the worker as the database owner. Verify a successful run in Cron before setting `ZOOGET_ENABLE_RAZORPAY_WEBHOOK_QUEUE=1` on staging. [Supabase Cron](https://supabase.com/docs/guides/cron)
+
+```sql
+select cron.schedule(
+  'zooget-staging-razorpay-capture',
+  '15 seconds',
+  $$select zooget_private.process_staging_razorpay_webhook_queue_v1(10)$$
+);
+```
+
+Check pending count, oldest pending receipt, and cases needing review in a privileged SQL session. Investigate terminal cases against the Razorpay Test Mode ledger before taking further action.
+
+```sql
+select count(*) filter (where state = 'queued') as pending,
+  min(received_at) filter (where state = 'queued') as oldest_pending_receipt,
+  count(*) filter (where state = 'needs_review') as needs_review
+from zooget_private.staging_razorpay_webhook_inbox;
+```
+
+Rehearse a signed Test Mode capture with the browser payment status check held until the scheduled worker settles it. Verify one order, one capture, and one stock deduction. A rollback can set the flag to `0` to resume direct webhook processing. Keep the worker running until pending receipts have drained. Include the inbox and logged queue in the same recovery snapshot, then verify their state against the payment ledger before reenabling intake.
+
 ### Catalog and delivery area
 
 Apply the migrations in order through `20261210000400_admin_catalog_delivery.sql`. In Supabase Authentication, create a dedicated staff user. An authorized project operator grants that confirmed user's UUID the `admin` role for `ramanathapuram-city-center` in `zooget_private.hub_staff_memberships`. That role can manage the catalog and delivery area. Assign picker, dispatcher, or rider access separately when the same staff member needs it.

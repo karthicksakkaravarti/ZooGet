@@ -4,7 +4,7 @@ type PaymentEndpoint = 'checkout-payment' | 'razorpay-webhook';
 export type PaymentAction = 'start' | 'confirm' | 'status' | 'capture' | 'other' | 'unknown';
 type PaymentOutcome = 'pending' | 'confirmed' | 'refund_required' | 'expected_denial' | 'checkout_paused' |
   'configuration_disabled' | 'dependency_failure' | 'unexpected_failure' | 'integrity_failure' |
-  'signature_rejected' | 'ignored' | 'unmatched' | 'acknowledged';
+  'signature_rejected' | 'ignored' | 'unmatched' | 'acknowledged' | 'queued' | 'needs_review';
 
 export type PaymentMeasurement = {
   event: 'zooget_payment_operation';
@@ -33,7 +33,7 @@ export function measurePaymentOperation(endpoint: PaymentEndpoint, sink?: Paymen
       duration_ms: Math.max(0, Math.round(performance.now() - startedAt))
     };
     if (endpoint === 'razorpay-webhook' && action === 'capture' &&
-        (outcome === 'acknowledged' || outcome === 'refund_required') &&
+        (outcome === 'acknowledged' || outcome === 'refund_required' || outcome === 'queued' || outcome === 'needs_review') &&
         typeof eventCreatedAt === 'number' && Number.isSafeInteger(eventCreatedAt) && eventCreatedAt > 0) {
       const age = arrivalSeconds - eventCreatedAt;
       if (age >= 0 && age <= maximumEventAgeSeconds) measurement.event_age_seconds = age;
