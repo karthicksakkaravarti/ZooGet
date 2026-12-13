@@ -57,8 +57,8 @@ select pg_temp.deletion_test_session(n), pg_temp.deletion_test_user(n),
   case when n = 5 then now() - interval '6 minutes' else now() end, now(),
   case when n = 13 then now() - interval '1 second' end
 from generate_series(1, 18) n;
-insert into auth.mfa_amr_claims (session_id, created_at, updated_at, authentication_method)
-select pg_temp.deletion_test_session(n), now(), now(), case when n = 12 then 'otp' else 'password' end
+insert into auth.mfa_amr_claims (id, session_id, created_at, updated_at, authentication_method)
+select gen_random_uuid(), pg_temp.deletion_test_session(n), now(), now(), case when n = 12 then 'otp' else 'password' end
 from generate_series(1, 18) n;
 
 insert into zooget_private.staging_account_deletion_testers (user_id)
