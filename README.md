@@ -190,7 +190,17 @@ select count(*) filter (where state = 'queued') as pending,
 from zooget_private.staging_razorpay_webhook_inbox;
 ```
 
-Rehearse a signed Test Mode capture with the browser payment status check held until the scheduled worker settles it. Verify one order, one capture, and one stock deduction. A rollback can set the flag to `0` to resume direct webhook processing. Keep the worker running until pending receipts have drained. Include the inbox and logged queue in the same recovery snapshot, then verify their state against the payment ledger before reenabling intake.
+Rehearse a signed Test Mode capture with the browser payment status check held until the scheduled worker settles it. Verify one order, one capture, and one stock deduction. A rollback can set the flag to `0` to resume direct webhook processing. Keep the worker running until pending receipts have drained.
+
+#### Logical recovery for the capture queue
+
+PGMQ 1.5.1 queue data needs an explicit export alongside the application `pg_dump`. Start a repeatable-read, read-only transaction and export its snapshot with `pg_export_snapshot()`. Pass that snapshot to `pg_dump --snapshot` for the application backup, including the inbox. In a separate read-only transaction, import the same snapshot before extracting the PGMQ rows. Keep the exporting transaction open through both reads. Store both queue exports with the application backup. [PostgreSQL synchronized snapshots](https://www.postgresql.org/docs/17/app-pgdump.html) [Extension configuration tables](https://www.postgresql.org/docs/17/extend-extensions.html#EXTEND-EXTENSIONS-CONFIG-TABLES)
+
+Use `COPY` with explicit columns for the two logged tables. `pgmq.q_zooget_staging_razorpay_capture` has `msg_id, read_ct, enqueued_at, vt, message, headers`. `pgmq.a_zooget_staging_razorpay_capture` adds `archived_at` after `enqueued_at`. Use matching PostgreSQL and PGMQ versions when transferring binary files.
+
+On a fresh restricted target, recreate the logged queue prerequisites and grants from the start of the inbox migration. Restore the application archive, preserving the initialized `public` schema as described above. Copy both exports into the empty queue tables as the database owner. Reseed `pgmq.q_zooget_staging_razorpay_capture_msg_id_seq` using the greatest retained `msg_id` across both tables. With no retained rows, use `setval` with value `1` and `is_called` false. With retained rows, set `is_called` true so the next message receives the next ID.
+
+Reconcile pending and archived messages against the restored inbox and payment ledger before restarting intake. Verify that the restored worker settles each pending capture once, replays preserve the ledger and stock, and the next queued message receives an unused ID.
 
 ### Catalog and delivery area
 
