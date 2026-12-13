@@ -56,6 +56,7 @@ const orderStatuses = ["confirmed", "picking", "packed", "out_for_delivery", "de
 const operationsOverviewQueueKeys = [
   "confirmed", "picking", "packed", "out_for_delivery", "stock_discrepancies", "payment_review", "order_support"
 ] as const;
+const captureWorkerSchedulerStates = ["active", "paused", "not_registered", "unavailable"] as const;
 const hubRoles = ["picker", "dispatcher", "rider"] as const;
 const fulfillmentActions = ["start_picking", "pack", "assign_rider", "dispatch", "deliver"] as const;
 const cancellationRefundStatuses = ["pending", "processed", "failed", "not_required"] as const;
@@ -92,10 +93,19 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 export type OrderStatus = (typeof orderStatuses)[number];
 export type OperationsOverviewQueueKey = (typeof operationsOverviewQueueKeys)[number];
+export type CaptureWorkerOverview = {
+  pendingCount: number;
+  dueCount: number;
+  needsReviewCount: number;
+  oldestPendingAt: string | null;
+  schedulerState: (typeof captureWorkerSchedulerStates)[number];
+  lastSuccessfulRunAt: string | null;
+};
 export type HubOperationsOverview = {
   observedAt: string;
   orderingOpen: boolean;
   queues: { key: OperationsOverviewQueueKey; count: number; oldestAt: string | null }[];
+  captureWorker?: CaptureWorkerOverview;
 };
 export type HubRole = (typeof hubRoles)[number];
 export type FulfillmentAction = (typeof fulfillmentActions)[number];
@@ -640,7 +650,26 @@ function isTimestamp(value: unknown): value is string {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
 
-function parseOperationsOverview(data: unknown): HubOperationsOverview {
+function parseCaptureWorkerOverview(data: unknown, observedAt: string): CaptureWorkerOverview {
+  if (!isRecord(data)) throw new Error("Invalid capture worker overview");
+  const { pending_count, due_count, needs_review_count, oldest_pending_at, scheduler_state, last_successful_run_at } = data;
+  if (!isCount(pending_count) || !isCount(due_count) || due_count > pending_count || !isCount(needs_review_count) ||
+      !isMember(scheduler_state, captureWorkerSchedulerStates) ||
+      (pending_count === 0 ? oldest_pending_at !== null : !isTimestamp(oldest_pending_at)) ||
+      (last_successful_run_at !== null && (
+        scheduler_state === "unavailable" || scheduler_state === "not_registered" ||
+        !isTimestamp(last_successful_run_at) || Date.parse(last_successful_run_at) > Date.parse(observedAt)
+      ))) {
+    throw new Error("Invalid capture worker overview");
+  }
+  return {
+    pendingCount: pending_count, dueCount: due_count, needsReviewCount: needs_review_count,
+    oldestPendingAt: typeof oldest_pending_at === "string" ? oldest_pending_at : null,
+    schedulerState: scheduler_state, lastSuccessfulRunAt: last_successful_run_at
+  };
+}
+
+function parseOperationsOverview(data: unknown, hasCaptureWorker: boolean): HubOperationsOverview {
   if (!isRecord(data)) throw new Error("Invalid operations overview");
   const { observed_at, ordering_open, queues } = data;
   if (!isTimestamp(observed_at) || typeof ordering_open !== "boolean" ||
@@ -655,7 +684,10 @@ function parseOperationsOverview(data: unknown): HubOperationsOverview {
     }
     return { key, count: row.count, oldestAt: typeof row.oldest_at === "string" ? row.oldest_at : null };
   });
-  return { observedAt: observed_at, orderingOpen: ordering_open, queues: rows };
+  return {
+    observedAt: observed_at, orderingOpen: ordering_open, queues: rows,
+    ...(hasCaptureWorker && { captureWorker: parseCaptureWorkerOverview(data.capture_worker, observed_at) })
+  };
 }
 
 function parseCheckoutControl(data: unknown): HubCheckoutControl {
@@ -869,7 +901,7 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
         signal: controller.signal
       });
       const data: unknown = await response.json().catch(() => null);
-      return { ok: response.ok, data };
+      return { ok: response.ok, status: response.status, data };
     } finally {
       clearTimeout(timeout);
     }
@@ -1317,11 +1349,15 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
 
     async getHubOperationsOverview(accessToken: string): Promise<HubOperationsOverview> {
       if (!accessToken || base !== stagingProjectUrl) throw new Error("Operations overview unavailable");
-      const { ok, data } = await postJson("/rest/v1/rpc/hub_operations_overview_v1", {
-        p_hub_slug: cityCenterHubSlug
-      }, accessToken);
-      if (!ok) throw new Error("Operations overview request failed");
-      return parseOperationsOverview(data);
+      const args = { p_hub_slug: cityCenterHubSlug };
+      const current = await postJson("/rest/v1/rpc/hub_operations_overview_v2", args, accessToken);
+      if (current.ok) return parseOperationsOverview(current.data, true);
+      if (current.status !== 404 || !isRecord(current.data) || current.data.code !== "PGRST202") {
+        throw new Error("Operations overview request failed");
+      }
+      const legacy = await postJson("/rest/v1/rpc/hub_operations_overview_v1", args, accessToken);
+      if (!legacy.ok) throw new Error("Operations overview request failed");
+      return parseOperationsOverview(legacy.data, false);
     },
 
     setHubCheckoutControl({ checkoutEnabled, expectedRevision, requestId, reason }: CheckoutControlRequest, accessToken: string) {

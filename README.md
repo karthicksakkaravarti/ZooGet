@@ -181,7 +181,9 @@ select cron.schedule(
 );
 ```
 
-Check pending count, oldest pending receipt, and cases needing review in a privileged SQL session. Investigate terminal cases against the Razorpay Test Mode ledger before taking further action.
+Apply `20261210002000_staging_capture_worker_overview.sql` and deploy the staging web app. In [Hub Operations](https://zoo-get.vercel.app/operations), open **Operations overview** as a city-center admin. **Capture worker** shows pending captures, how many are due, the oldest pending receipt, and the number of cases needing review. It also shows the registered schedule state and the most recent successful scheduled run in the available Cron history. Refresh the overview to check a new snapshot. Investigate terminal cases against the Razorpay Test Mode ledger before taking further action.
+
+Operators can verify the dashboard counts in a privileged SQL session.
 
 ```sql
 select count(*) filter (where state = 'queued') as pending,

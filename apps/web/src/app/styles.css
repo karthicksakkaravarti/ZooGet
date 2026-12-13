@@ -119,6 +119,10 @@ dialog::backdrop { background: rgb(11 34 69 / 55%); }
 .operation-overview-status h3 { color: var(--muted); font-size: 14px; }
 .operation-overview-status strong { display: block; margin-top: 4px; font-size: 20px; }
 .operation-overview-observed { margin-top: 6px; color: var(--muted); font-size: 13px; }
+.operation-overview-worker { width: 100%; }
+.operation-overview-worker dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 14px; margin: 0; }
+.operation-overview-worker dt { color: var(--muted); font-size: 13px; }
+.operation-overview-worker dd { margin: 4px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .operation-overview-queues { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 12px; width: 100%; margin: 0; padding: 0; list-style: none; }
 .operation-overview-queue { display: grid; grid-template-rows: minmax(44px, auto) 1fr; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .operation-overview-queue h4 { display: flex; align-items: center; margin: 0; font-size: 15px; }
