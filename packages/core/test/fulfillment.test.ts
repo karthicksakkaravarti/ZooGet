@@ -13,6 +13,11 @@ const items = [{ product_id: "20000000-0000-4000-8000-000000000001", name_en: "P
   quantity: 2, unit_price_paise: 8_100 }];
 const row = { order_id: id, status: "out_for_delivery", created_at: time, updated_at: time, subtotal_paise: 16_200,
   items, rider_id: rider, latitude: 9.37, longitude: 78.83, allowed_actions: ["deliver"] };
+const stagingUrl = "https://ylmsejecbgavymaqscjt.supabase.co";
+const stagingStore = createStorefrontClient({ url: stagingUrl, publishableKey: "sb_publishable_fixture" });
+const newRider = "50000000-0000-4000-8000-000000000002";
+const replacement = { orderId: id, expectedRiderId: rider, newRiderId: newRider, requestId, reason: "  Partner unavailable  " };
+const reassignResult = { order_id: id, status: "out_for_delivery", updated_at: time, rider_id: newRider };
 
 test("staff dashboard reads the city-center queue and uses only server-provided actions and route", async (context) => {
   const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json({ roles: ["rider"], riders: [], orders: [row] }));
@@ -102,6 +107,49 @@ test("delivery reuses the caller request id and handles a committed PIN error as
   assert.equal(url, "https://example.invalid/rest/v1/rpc/advance_order_fulfillment_v1");
   assert.deepEqual(JSON.parse(String(init.body)), { p_order_id: id, p_action: "deliver", p_request_id: requestId,
     p_rider_id: null, p_delivery_pin: "001234" });
+});
+
+test("dispatcher replacement can retry the identical staged request after an uncertain result", async context => {
+  let interrupted = true;
+  const fetcher = context.mock.method(globalThis, "fetch", async () => {
+    if (interrupted) {
+      interrupted = false;
+      throw new TypeError("Connection lost");
+    }
+    return Response.json(reassignResult);
+  });
+  await assert.rejects(stagingStore.reassignStagingDelivery(replacement, accessToken), { code: "unknown" });
+  assert.deepEqual(await stagingStore.reassignStagingDelivery(replacement, accessToken), {
+    id, status: "out_for_delivery", updatedAt: time, riderId: newRider
+  });
+  const [[endpoint, first], [, second]] = fetcher.mock.calls.map(call => call.arguments as unknown as [string, RequestInit]);
+  assert.equal(endpoint, stagingUrl + "/rest/v1/rpc/reassign_staging_delivery_v1");
+  assert.equal(new Headers(first.headers).get("authorization"), `Bearer ${accessToken}`);
+  assert.deepEqual(JSON.parse(String(first.body)), {
+    p_order_id: id, p_expected_rider_id: rider, p_new_rider_id: newRider,
+    p_request_id: requestId, p_reason: "Partner unavailable"
+  });
+  assert.equal(second.body, first.body);
+});
+
+test("dispatcher replacement validates scope, reason and the returned assignment", async context => {
+  const replies = [
+    Response.json({ code: "P0001", message: "stale_transition" }, { status: 400 }),
+    Response.json({ ...reassignResult, rider_id: rider }),
+    Response.json([reassignResult])
+  ];
+  const fetcher = context.mock.method(globalThis, "fetch", async () => replies.shift());
+  await assert.rejects(store.reassignStagingDelivery(replacement, accessToken), { code: "forbidden" });
+  await assert.rejects(stagingStore.reassignStagingDelivery(replacement, ""), { code: "forbidden" });
+  await assert.rejects(stagingStore.reassignStagingDelivery({ ...replacement, reason: "ab" }, accessToken), { code: "invalid_request" });
+  await assert.rejects(stagingStore.reassignStagingDelivery({ ...replacement, reason: "å".repeat(161) }, accessToken),
+    { code: "invalid_request" });
+  await assert.rejects(stagingStore.reassignStagingDelivery({ ...replacement, newRiderId: rider }, accessToken),
+    { code: "invalid_rider" });
+  assert.equal(fetcher.mock.callCount(), 0);
+  await assert.rejects(stagingStore.reassignStagingDelivery(replacement, accessToken), { code: "stale_transition" });
+  await assert.rejects(stagingStore.reassignStagingDelivery(replacement, accessToken), { code: "unknown" });
+  await assert.rejects(stagingStore.reassignStagingDelivery(replacement, accessToken), { code: "unknown" });
 });
 
 test("customer order history accepts tracking states without embedding the delivery PIN", async (context) => {

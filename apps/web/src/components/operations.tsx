@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import {
   createStorefrontClient, formatPrice, FulfillmentError, ProductRecallError, StockDiscrepancyError,
-  type FulfillmentAction, type FulfillmentErrorCode, type FulfillmentOrder, type FulfillmentRequest,
+  type DeliveryReassignmentRequest, type FulfillmentAction, type FulfillmentErrorCode, type FulfillmentOrder, type FulfillmentRequest,
   type HubFulfillment, type Language, type PickedLotConfirmation, type StockDiscrepancyRequest
 } from "@zooget/core";
 import { Account } from "./account";
@@ -17,6 +17,7 @@ import { ItemRefundWorkspace, itemRefundCopy } from "./operation-item-refunds";
 import { OperationsOverview, operationsOverviewCopy } from "./operation-overview";
 import { PaymentReview, paymentReviewCopy } from "./operation-payment-review";
 import { PaymentReconciliationPanel, paymentReconciliationCopy } from "./operation-payment-reconciliation";
+import { RiderReplacement, riderReplacementCopy } from "./operation-rider-replacement";
 import { OrderSupportQueue } from "./operation-order-support";
 import { orderAftercareCopy } from "./order-aftercare";
 import { ConfirmPickedLot, ProductRecalls, productRecallCopy } from "./operation-product-recalls";
@@ -64,9 +65,9 @@ const workspaceCopy = {
 };
 
 type Queue = { status: "loading" | "error" | "forbidden" } | { status: "ready"; data: HubFulfillment };
-type QueueRequest = FulfillmentRequest | StockDiscrepancyRequest | PickedLotConfirmation;
+type QueueRequest = FulfillmentRequest | StockDiscrepancyRequest | PickedLotConfirmation | DeliveryReassignmentRequest;
 type UpdateStatus =
-  | { state: "saving" | "updated" | "delivered" | "reported" | "lot-confirmed" }
+  | { state: "saving" | "updated" | "delivered" | "reported" | "lot-confirmed" | "reassigned" }
   | { state: "fulfillment-error"; code: FulfillmentErrorCode }
   | { state: "report-error"; code: StockDiscrepancyError["code"] }
   | { state: "lot-error"; code: ProductRecallError["code"] };
@@ -78,7 +79,7 @@ function routeUrl(latitude: number | null, longitude: number | null) {
   return `https://www.google.com/maps/dir/?${params}`;
 }
 
-function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction, onReport, onConfirmLot }: {
+function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction, onReport, onConfirmLot, onReplace }: {
   order: FulfillmentOrder;
   riders: HubFulfillment["riders"];
   language: Language;
@@ -87,6 +88,7 @@ function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction
   onAction: (action: FulfillmentAction, details?: Pick<FulfillmentRequest, "riderId" | "deliveryPin">) => void;
   onReport?: (productId: string, missingUnits: number) => void;
   onConfirmLot?: (productId: string, lotCode: string) => void;
+  onReplace?: (riderId: string, reason: string) => void;
 }) {
   const labels = copy[language];
   const staff = labels.fulfillment;
@@ -165,6 +167,8 @@ function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction
         return <button key={action} className="primary" onClick={() => onAction(action)} disabled={blocked}>{staff.actions[action]}</button>;
       })}
     </div>}
+    {onReplace && <RiderReplacement riders={riders.filter(rider => rider.id !== order.riderId)}
+      language={language} blocked={blocked} onReplace={onReplace} />}
     {onReport && <StockDiscrepancyReport order={order} language={language} blocked={blocked} onReport={onReport} />}
   </li>;
 }
@@ -228,13 +232,16 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
     pending.current = request;
     setUpdate({ state: "saving" });
     try {
-      let state: "reported" | "delivered" | "updated" | "lot-confirmed";
+      let state: "reported" | "delivered" | "updated" | "lot-confirmed" | "reassigned";
       if ("lotCode" in request) {
         await storefront.confirmPickedLot(request, accessToken);
         state = "lot-confirmed";
       } else if ("missingUnits" in request) {
         const result = await storefront.reportStockDiscrepancy(request, accessToken);
         state = result.status === "open" ? "reported" : "updated";
+      } else if ("newRiderId" in request) {
+        await storefront.reassignStagingDelivery(request, accessToken);
+        state = "reassigned";
       } else {
         const result = await storefront.advanceFulfillment(request, accessToken);
         state = result.status === "delivered" ? "delivered" : "updated";
@@ -286,6 +293,11 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
     void send({ orderId: order.id, productId, lotCode });
   }
 
+  function replaceRider(order: FulfillmentOrder, newRiderId: string, reason: string) {
+    if (pending.current || working.current || !order.riderId) return;
+    void send({ orderId: order.id, expectedRiderId: order.riderId, newRiderId, reason, requestId: crypto.randomUUID() });
+  }
+
   const busy = update?.state === "saving";
   const retryable = (update?.state === "fulfillment-error" || update?.state === "report-error" ||
     update?.state === "lot-error") && update.code === "unknown";
@@ -299,6 +311,7 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
     {update?.state === "delivered" && <p role="status">{workspace.deliveryConfirmed}</p>}
     {update?.state === "reported" && <p role="status">{stock.reported}</p>}
     {update?.state === "lot-confirmed" && <p role="status">{recall.pickSaved}</p>}
+    {update?.state === "reassigned" && <p role="status">{riderReplacementCopy[language].confirmed}</p>}
     {update?.state === "fulfillment-error" && <p className="error" role="alert">{staff.errors[update.code]}</p>}
     {update?.state === "report-error" && <p className="error" role="alert">{stock.errors[update.code]}</p>}
     {update?.state === "lot-error" && <p className="error" role="alert">{recall.errors[update.code]}</p>}
@@ -315,7 +328,11 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
         onReport={isStaging && !partnerId && !order.recallHold && order.canReportStockDiscrepancy
           ? (productId, missingUnits) => report(order, productId, missingUnits) : undefined}
         onConfirmLot={isStaging && !partnerId && !order.recallHold && order.status === "picking" && queue.data.roles.includes("picker")
-          ? (productId, lotCode) => confirmLot(order, productId, lotCode) : undefined} />)}
+          ? (productId, lotCode) => confirmLot(order, productId, lotCode) : undefined}
+        onReplace={isStaging && !partnerId && queue.data.roles.includes("dispatcher") && order.isTestOrder &&
+          order.status === "out_for_delivery" && order.riderId && !order.recallHold &&
+          queue.data.riders.some(rider => rider.id !== order.riderId)
+          ? (riderId, reason) => replaceRider(order, riderId, reason) : undefined} />)}
     </ol> : <p role="status">{partnerId ? workspace.partnerEmpty : staff.empty}</p>)}
   </section>;
 }

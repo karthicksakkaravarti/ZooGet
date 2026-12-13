@@ -362,6 +362,14 @@ export type FulfillmentRequest = {
   deliveryPin?: string;
 };
 
+export type DeliveryReassignmentRequest = {
+  orderId: string;
+  expectedRiderId: string;
+  newRiderId: string;
+  requestId: string;
+  reason: string;
+};
+
 const knownCheckoutErrors = [
   "checkout_closed", "outside_zone", "invalid_basket", "stock_unavailable",
   "request_conflict", "reservation_expired", "hold_exists"
@@ -1343,6 +1351,24 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
         throw new FulfillmentError(isMember(row.error_code, fulfillmentErrors) ? row.error_code : "unknown");
       }
       return parseFulfillmentUpdate(row);
+    },
+
+    async reassignStagingDelivery(request: DeliveryReassignmentRequest, accessToken: string) {
+      if (!accessToken || base !== stagingProjectUrl) throw new FulfillmentError("forbidden");
+      const reason = request.reason.trim();
+      const reasonLength = [...reason].length;
+      if (![request.orderId, request.expectedRiderId, request.newRiderId, request.requestId].every(value => uuid.test(value)) ||
+          reasonLength < 3 || reasonLength > 160) throw new FulfillmentError("invalid_request");
+      if (request.expectedRiderId === request.newRiderId) throw new FulfillmentError("invalid_rider");
+      const data = await fulfillmentRpc("reassign_staging_delivery_v1", {
+        p_order_id: request.orderId, p_expected_rider_id: request.expectedRiderId, p_new_rider_id: request.newRiderId,
+        p_request_id: request.requestId, p_reason: reason
+      }, accessToken);
+      const updated = parseFulfillmentUpdate(data);
+      if (updated.id !== request.orderId || updated.status !== "out_for_delivery" || updated.riderId !== request.newRiderId) {
+        throw new FulfillmentError("unknown");
+      }
+      return updated;
     },
 
     async getDeliveryPin(orderId: string, accessToken: string) {

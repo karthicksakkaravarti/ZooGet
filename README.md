@@ -155,6 +155,12 @@ Apply `20261210001700_staging_operations_overview.sql` to ZooGet staging. In [Hu
 
 Use **Refresh overview** to request a new snapshot. Open the linked staff sections to work individual cases. At launch readiness review, verify that the view matches the ledgers and test the separate checkout, webhook, worker, and delivery alerts with their on-call owners.
 
+### Replace a staging delivery partner after dispatch
+
+Apply `20261210001800_staging_delivery_reassignment.sql` to ZooGet staging. Use an **Out for delivery** test order at the Ramanathapuram city-center hub. The dispatcher should verify who has the parcel and arrange its transfer before selecting **Replace delivery partner** in [Hub Operations](https://zoo-get.vercel.app/operations). Select another active partner for the hub and record the reason.
+
+The order stays **Out for delivery** and keeps its original address, payment, and stock effect. The previous partner loses the assignment. The replacement refreshes their deliveries. Ask the customer to hide any displayed delivery PIN and select **Show delivery PIN** again. The new partner confirms the handoff with the refreshed PIN. Verify that the customer sees **Delivered** and that only one reassignment was recorded when a request is retried.
+
 ### Catalog and delivery area
 
 Apply the migrations in order through `20261210000400_admin_catalog_delivery.sql`. In Supabase Authentication, create a dedicated staff user. An authorized project operator grants that confirmed user's UUID the `admin` role for `ramanathapuram-city-center` in `zooget_private.hub_staff_memberships`. That role can manage the catalog and delivery area. Assign picker, dispatcher, or rider access separately when the same staff member needs it.
