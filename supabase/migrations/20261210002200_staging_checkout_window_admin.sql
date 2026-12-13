@@ -96,6 +96,11 @@ declare
 begin
   perform zooget_private.lock_admin_membership(p_hub_slug);
 
+  -- The activation check must see legacy holds committed while this action waits for the hub lock.
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise feature_not_supported using message = 'Checkout window updates require READ COMMITTED isolation';
+  end if;
+
   if p_expected_revision is null or p_request_id is null
     or (char_length(v_reason) between 3 and 160 and v_reason !~ '[[:cntrl:]]') is not true
     or (case p_action
