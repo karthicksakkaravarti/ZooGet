@@ -17,6 +17,11 @@ select ok(not has_function_privilege('authenticated', 'zooget_private.confirm_pi
   and not has_function_privilege('authenticated', 'zooget_private.start_product_recall_v1(uuid,text)', 'EXECUTE')
   and not has_function_privilege('authenticated', 'zooget_private.receive_inventory_lot_v1(text,uuid,text,text,integer)', 'EXECUTE'),
   'Staff cannot bypass the environment gates through private functions');
+select ok(has_function_privilege('authenticated', 'public.reassign_pilot_delivery_v1(uuid,uuid,uuid,uuid,text)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.reassign_pilot_delivery_v1(uuid,uuid,uuid,uuid,text)', 'EXECUTE')
+  and not has_function_privilege('service_role', 'public.reassign_pilot_delivery_v1(uuid,uuid,uuid,uuid,text)', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'zooget_private.reassign_delivery(uuid,uuid,uuid,uuid,text,boolean)', 'EXECUTE'),
+  'Only authenticated callers can use the environment-gated replacement route');
 
 create function pg_temp.paid_lot_actor(n integer)
 returns uuid language sql immutable as $$
@@ -39,11 +44,19 @@ insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, activ
   ('ramanathapuram-city-center', pg_temp.paid_lot_actor(3), 'dispatcher', true, null),
   ('ramanathapuram-city-center', pg_temp.paid_lot_actor(4), 'rider', true, 'QA lot rider'),
   ('ramanathapuram-city-center', pg_temp.paid_lot_actor(5), 'picker', false, null),
+  ('ramanathapuram-city-center', pg_temp.paid_lot_actor(5), 'dispatcher', false, null),
+  ('ramanathapuram-city-center', pg_temp.paid_lot_actor(5), 'rider', false, 'Inactive QA rider'),
   ('ramanathapuram-city-center', pg_temp.paid_lot_actor(7), 'rider', true, 'Other QA lot rider'),
   ('other-paid-lot-hub', pg_temp.paid_lot_actor(6), 'admin', true, null),
-  ('other-paid-lot-hub', pg_temp.paid_lot_actor(6), 'picker', true, null);
+  ('other-paid-lot-hub', pg_temp.paid_lot_actor(6), 'picker', true, null),
+  ('other-paid-lot-hub', pg_temp.paid_lot_actor(6), 'dispatcher', true, null),
+  ('other-paid-lot-hub', pg_temp.paid_lot_actor(6), 'rider', true, 'Other hub QA rider');
 
 set local role authenticated;
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select throws_ok($$select public.reassign_pilot_delivery_v1(gen_random_uuid(), pg_temp.paid_lot_actor(4),
+  pg_temp.paid_lot_actor(7), gen_random_uuid(), 'Vehicle unavailable')$$,
+  'P0001', 'fulfillment_disabled', 'An authenticated dispatcher cannot use the paid route in staging');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(2)::text, true);
 select is((select count(*) from public.hub_recall_lots_v1('ramanathapuram-city-center')), 0::bigint,
   'The existing lot list is available on staging');
@@ -93,9 +106,11 @@ create temporary table paid_lot_purchases (
   label text primary key, reservation_id uuid not null, amount bigint not null, order_id uuid
 );
 create temporary table paid_lot_handoff (label text primary key, pin text not null);
+create temporary table paid_lot_replacement (label text primary key, value jsonb not null);
 grant select, insert, update on paid_lot_receipt to authenticated;
 grant select on paid_lot_purchases to authenticated;
 grant select, insert on paid_lot_handoff to authenticated;
+grant select, insert on paid_lot_replacement to authenticated;
 
 create function pg_temp.receive_paid_lot(p_units integer default 10)
 returns jsonb language sql as $$
@@ -110,6 +125,41 @@ returns text language sql as $$
   select f.status from paid_lot_purchases o
   cross join lateral public.advance_order_fulfillment_v1(o.order_id, p_action, gen_random_uuid(), p_rider, p_pin) f
   where o.label = p_label
+$$;
+
+create function pg_temp.replace_paid_lot_rider(
+  p_label text, p_previous integer, p_replacement integer, p_reason text default 'Vehicle unavailable',
+  p_request uuid default 'c3615000-0000-4000-8000-000000000001'
+)
+returns jsonb language sql as $$
+  select public.reassign_pilot_delivery_v1(o.order_id, pg_temp.paid_lot_actor(p_previous),
+    pg_temp.paid_lot_actor(p_replacement), p_request, p_reason)
+  from paid_lot_purchases o where o.label = p_label
+$$;
+
+create function pg_temp.paid_lot_delivery_evidence(p_label text)
+returns jsonb language sql stable as $$
+  select jsonb_build_object(
+    'order', to_jsonb(o) - 'rider_id' - 'fulfillment_updated_at',
+    'reservation', to_jsonb(r),
+    'address', to_jsonb(a),
+    'quote', to_jsonb(q),
+    'payment', to_jsonb(p),
+    'captures', (select jsonb_agg(to_jsonb(c) order by c.provider_payment_id)
+      from zooget_private.checkout_captures c where c.reservation_id = r.id),
+    'capture_receipts', (select jsonb_agg(to_jsonb(c) order by c.provider_payment_id)
+      from zooget_private.pilot_razorpay_capture_receipts c where c.reservation_id = r.id),
+    'lots', (select jsonb_agg(to_jsonb(l) order by l.product_id)
+      from zooget_private.order_inventory_lots l where l.order_id = o.id),
+    'stock', (select to_jsonb(c) from zooget_private.hub_catalog c
+      where c.hub_slug = o.hub_slug and c.product_id = pg_temp.paid_lot_product())
+  )
+  from paid_lot_purchases f join zooget_private.checkout_orders o on o.id = f.order_id
+  join zooget_private.checkout_reservations r on r.id = o.reservation_id
+  join zooget_private.checkout_delivery_addresses a on a.reservation_id = r.id
+  join zooget_private.checkout_payments p on p.reservation_id = r.id
+  join zooget_private.pilot_checkout_quotes q on q.quote_id = p.pilot_quote_id
+  where f.label = p_label
 $$;
 
 create function pg_temp.confirm_paid_lot(p_label text, p_code text default 'A-10')
@@ -240,14 +290,107 @@ select ok(payload->'roles' = '["rider"]'::jsonb and payload->'riders' = '[]'::js
   and not (payload->'orders'->0 ?| array['pin', 'delivery_pin', 'access_token', 'provider_payment_id']),
   'The assigned rider receives their verified paid order and route without a roster, lot data, or delivery PIN')
 from queue;
+reset role;
+
+update zooget_private.pilot_checkout_policy set intake_enabled = false;
+update zooget_private.hubs set checkout_enabled = false where slug = 'ramanathapuram-city-center';
+update zooget_private.pilot_checkout_invites set revoked_at = statement_timestamp();
+update zooget_private.order_delivery_challenges set failed_attempts = 5, window_started_at = clock_timestamp()
+where order_id = (select order_id from paid_lot_purchases where label = 'Delivered');
+insert into paid_lot_replacement values ('evidence', pg_temp.paid_lot_delivery_evidence('Delivered'));
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(4)::text, true);
+select throws_ok($$select pg_temp.replace_paid_lot_rider('Delivered', 4, 7)$$,
+  'P0001', 'forbidden', 'A paid order rider cannot replace themselves');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(2)::text, true);
+select throws_ok($$select pg_temp.replace_paid_lot_rider('Delivered', 4, 7)$$,
+  'P0001', 'forbidden', 'A pilot admin needs dispatcher membership to replace a rider');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(5)::text, true);
+select throws_ok($$select pg_temp.replace_paid_lot_rider('Delivered', 4, 7)$$,
+  'P0001', 'forbidden', 'An inactive dispatcher cannot replace a rider');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(6)::text, true);
+select throws_ok($$select pg_temp.replace_paid_lot_rider('Delivered', 4, 7)$$,
+  'P0001', 'forbidden', 'A different hub dispatcher cannot replace a city-center rider');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select throws_ok($$select public.reassign_staging_delivery_v1(
+  (select order_id from paid_lot_purchases where label = 'Delivered'), pg_temp.paid_lot_actor(4),
+  pg_temp.paid_lot_actor(7), gen_random_uuid(), 'Vehicle unavailable')$$,
+  'P0001', 'forbidden', 'The staging route rejects a verified paid pilot delivery');
+select throws_ok($$select pg_temp.replace_paid_lot_rider('Delivered', 4, 4)$$,
+  'P0001', 'invalid_rider', 'The replacement must be a different rider');
+select throws_ok($$select pg_temp.replace_paid_lot_rider('Delivered', 4, 5)$$,
+  'P0001', 'invalid_rider', 'The replacement rider must be active');
+select throws_ok($$select pg_temp.replace_paid_lot_rider('Delivered', 4, 6)$$,
+  'P0001', 'invalid_rider', 'The replacement rider must belong to the city-center hub');
+
+insert into paid_lot_replacement values ('response',
+  pg_temp.replace_paid_lot_rider('Delivered', 4, 7, '  Vehicle unavailable  '));
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(1)::text, true);
+insert into paid_lot_handoff
+select 'Delivered rotated', public.get_order_delivery_pin_v1(order_id) from paid_lot_purchases where label = 'Delivered';
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select is(pg_temp.replace_paid_lot_rider('Delivered', 4, 7),
+  (select value from paid_lot_replacement where label = 'response'), 'An identical retry returns the original replacement');
+select throws_ok($$select pg_temp.replace_paid_lot_rider('Delivered', 4, 7, 'Different reason')$$,
+  'P0001', 'request_conflict', 'A reused replacement request rejects a different reason');
+select throws_ok($$select pg_temp.replace_paid_lot_rider('Delivered', 4, 5)$$,
+  'P0001', 'request_conflict', 'A reused replacement request rejects a different rider');
+select throws_ok($$select pg_temp.replace_paid_lot_rider('Delivered', 4, 7, p_request => gen_random_uuid())$$,
+  'P0001', 'stale_transition', 'A new request rejects a stale rider expectation');
+reset role;
+
+select is((select value from paid_lot_replacement where label = 'response'), (
+  select jsonb_build_object('order_id', o.id, 'status', o.status, 'updated_at', o.fulfillment_updated_at, 'rider_id', o.rider_id)
+  from zooget_private.checkout_orders o join paid_lot_purchases f on f.order_id = o.id
+  where f.label = 'Delivered' and o.status = 'out_for_delivery' and o.rider_id = pg_temp.paid_lot_actor(7)
+), 'The paused pilot replaces its assigned rider and returns only the four delivery fields');
+select is(pg_temp.paid_lot_delivery_evidence('Delivered'), (select value from paid_lot_replacement where label = 'evidence'),
+  'Replacement preserves paid quote, capture, stock, location, delivery address, and order status');
+select ok((select c.pin ~ '^[0-9]{6}$' and c.pin <> (select pin from paid_lot_handoff where label = 'Delivered')
+    and c.pin = (select pin from paid_lot_handoff where label = 'Delivered rotated')
+    and c.failed_attempts = 0 and c.window_started_at is null
+  from zooget_private.order_delivery_challenges c join paid_lot_purchases f on f.order_id = c.order_id
+  where f.label = 'Delivered'), 'Replacement rotates the customer PIN once and clears the prior lockout');
+select is((select count(*) from zooget_private.delivery_reassignment_requests), 1::bigint,
+  'Only the committed replacement appends an audit record');
+select ok((select actor_id = pg_temp.paid_lot_actor(3) and previous_rider_id = pg_temp.paid_lot_actor(4)
+    and new_rider_id = pg_temp.paid_lot_actor(7) and reason = 'Vehicle unavailable'
+  from zooget_private.delivery_reassignment_requests r join paid_lot_purchases f on f.order_id = r.order_id
+  where f.label = 'Delivered'), 'The paid replacement records the dispatcher, both riders, and the trimmed reason');
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(4)::text, true);
+select is(public.hub_pilot_fulfillment_v1('ramanathapuram-city-center')->'orders', '[]'::jsonb,
+  'The prior rider loses access to the reassigned route');
+select throws_ok($$select pg_temp.paid_lot_action('Delivered', 'deliver', null,
+  (select pin from paid_lot_handoff where label = 'Delivered rotated'))$$,
+  'P0001', 'forbidden', 'The prior rider cannot complete delivery with the rotated PIN');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(7)::text, true);
+select ok(public.hub_pilot_fulfillment_v1('ramanathapuram-city-center')->'orders' @> jsonb_build_array(jsonb_build_object(
+  'order_id', (select order_id from paid_lot_purchases where label = 'Delivered'),
+  'rider_id', pg_temp.paid_lot_actor(7), 'status', 'out_for_delivery', 'allowed_actions', '["deliver"]'::jsonb,
+  'latitude', 9.5, 'longitude', 78.5,
+  'delivery_address', jsonb_build_object('address_line', 'Fixture private address', 'landmark', 'Fixture private landmark')
+)), 'The replacement rider receives the existing delivery route and handoff action');
+select is((select error_code from public.advance_order_fulfillment_v1(
+  (select order_id from paid_lot_purchases where label = 'Delivered'), 'deliver', gen_random_uuid(), null,
+  (select pin from paid_lot_handoff where label = 'Delivered'))), 'pin_invalid',
+  'The replacement rider cannot complete delivery using the retired PIN');
 select is(pg_temp.paid_lot_action('Delivered', 'deliver', null,
-  (select pin from paid_lot_handoff where label = 'Delivered')), 'delivered',
-  'The rider confirms delivery of the paid order with the customer PIN');
+  (select pin from paid_lot_handoff where label = 'Delivered rotated')), 'delivered',
+  'The replacement rider confirms delivery with the rotated customer PIN');
 
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select is(pg_temp.replace_paid_lot_rider('Delivered', 4, 7),
+  (select value from paid_lot_replacement where label = 'response'), 'A delivered order replays its committed replacement');
 select is(pg_temp.paid_lot_action('Active', 'start_picking'), 'picking', 'The recall fixture reaches picking');
 select is(pg_temp.paid_lot_action('Evidence', 'start_picking'), 'picking', 'The evidence fixture reaches picking');
 reset role;
+select ok((select o.status = 'delivered' and c.order_id is null
+  from paid_lot_purchases f join zooget_private.checkout_orders o on o.id = f.order_id
+  left join zooget_private.order_delivery_challenges c on c.order_id = o.id where f.label = 'Delivered'),
+  'A terminal replacement retry keeps the order delivered and its PIN retired');
 
 update zooget_private.order_inventory_lots set quantity = 2
 where order_id = (select order_id from paid_lot_purchases where label = 'Evidence');
@@ -269,9 +412,30 @@ update zooget_private.checkout_reservations r set items = o.items
 from zooget_private.checkout_orders o join paid_lot_purchases f on f.order_id = o.id
 where f.label = 'Evidence' and r.id = o.reservation_id;
 
-update zooget_private.pilot_checkout_policy set intake_enabled = false;
-update zooget_private.hubs set checkout_enabled = false where slug = 'ramanathapuram-city-center';
-update zooget_private.pilot_checkout_invites set revoked_at = statement_timestamp();
+select is(public.pilot_receive_razorpay_capture_v1('order_PaidLotLate', 'pay_PaidLotReview', amount + 1, 'INR'),
+  'needs_review', 'An amount mismatch creates review evidence without confirming payment')
+from paid_lot_purchases where label = 'Late';
+-- Simulate a stray fulfillment row on a bound quote whose payment is in review.
+with stray_order as (
+  insert into zooget_private.checkout_orders (reservation_id, hub_slug, subtotal_paise, items, created_at, status, rider_id)
+  select r.id, r.hub_slug, r.subtotal_paise, r.items, clock_timestamp(), 'out_for_delivery', pg_temp.paid_lot_actor(4)
+  from paid_lot_purchases f join zooget_private.checkout_reservations r on r.id = f.reservation_id where f.label = 'Late'
+  returning id, reservation_id
+)
+insert into paid_lot_purchases (label, reservation_id, amount, order_id)
+select 'Review', o.reservation_id, f.amount, o.id from stray_order o join paid_lot_purchases f
+  on f.reservation_id = o.reservation_id and f.label = 'Late';
+insert into zooget_private.order_delivery_challenges (order_id, pin)
+select order_id, '456789' from paid_lot_purchases where label = 'Review';
+set local role authenticated;
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select throws_ok($$select pg_temp.replace_paid_lot_rider('Review', 4, 7)$$,
+  'P0001', 'forbidden', 'A bound quote with a payment in review cannot be reassigned');
+reset role;
+delete from zooget_private.order_inventory_lots where order_id = (select order_id from paid_lot_purchases where label = 'Review');
+delete from zooget_private.checkout_orders where id = (select order_id from paid_lot_purchases where label = 'Review');
+delete from paid_lot_purchases where label = 'Review';
+
 set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
 select ok(pg_temp.confirm_paid_lot('Active'), 'Pausing intake and revoking the buyer invite preserves paid fulfillment');
@@ -342,6 +506,8 @@ select throws_ok($$select pg_temp.confirm_paid_lot('Active')$$, 'P0001', 'produc
   'Prior verification cannot bypass a later recall');
 select throws_ok($$select pg_temp.paid_lot_action('Active', 'pack')$$, 'P0001', 'product_recall_hold',
   'The server prevents packing an affected order after recall');
+select throws_ok($$select pg_temp.replace_paid_lot_rider('Evidence', 4, 7)$$,
+  'P0001', 'product_recall_hold', 'A dispatched paid order stays with its existing rider during a recall hold');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(1)::text, true);
 select is(pg_temp.paid_lot_buyer_receipt('Active')->>'fulfillment_notice', 'recall_hold',
   'An exact recalled lot creates a buyer-visible recall hold');

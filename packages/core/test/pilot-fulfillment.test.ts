@@ -40,13 +40,54 @@ test("paid stock operations require only the explicitly approved hosted project 
     createStorefrontClient({ url: project, publishableKey, pilotFulfillmentProjectUrl: staging }),
     createStorefrontClient({ url: project, publishableKey: "non-publishable-key", pilotFulfillmentProjectUrl: project })
   ];
+  const replacement = { orderId: ids.order, expectedRiderId: ids.product, newRiderId: ids.case,
+    requestId: ids.request, reason: "Parcel transferred" };
   for (const client of unapprovedClients) {
     await assert.rejects(client.getHubPilotFulfillment(token), { code: "fulfillment_disabled" });
+    await assert.rejects(client.reassignPilotDelivery(replacement, token), { code: "fulfillment_disabled" });
     await assert.rejects(client.getHubStockDiscrepancies(token), { code: "wrong_environment" });
     await assert.rejects(client.getHubRecallLots(token), { code: "wrong_environment" });
   }
+  const stagingClient = createStorefrontClient({ url: staging, publishableKey, pilotFulfillmentProjectUrl: staging });
+  await assert.rejects(stagingClient.reassignPilotDelivery(replacement, token), { code: "fulfillment_disabled" });
   await assert.rejects(pilot.getHubPilotFulfillment(""), { code: "forbidden" });
+  await assert.rejects(pilot.reassignPilotDelivery(replacement, ""), { code: "forbidden" });
   assert.equal(fetcher.mock.callCount(), 0);
+});
+
+test("paid rider replacement preserves the request on retry and only accepts the expected assignment", async context => {
+  const expectedRiderId = "72000000-0000-4000-8000-000000000001";
+  const newRiderId = "72000000-0000-4000-8000-000000000002";
+  const request = { orderId: ids.order, expectedRiderId, newRiderId, requestId: ids.request, reason: " Parcel transferred " };
+  const updated = { order_id: ids.order, status: "out_for_delivery", updated_at: time, rider_id: newRiderId };
+  const replies = [
+    () => { throw new TypeError("Connection interrupted"); },
+    () => Response.json(updated),
+    () => Response.json({ ...updated, rider_id: expectedRiderId }),
+    () => Response.json({ code: "P0001", message: "product_recall_hold" }, { status: 400 }),
+    () => Response.json({ code: "P0001", message: "request_conflict" }, { status: 400 })
+  ];
+  const fetcher = context.mock.method(globalThis, "fetch", async () => replies.shift()?.());
+  await assert.rejects(pilot.reassignPilotDelivery({ ...request, newRiderId: expectedRiderId }, token), { code: "invalid_rider" });
+  await assert.rejects(pilot.reassignPilotDelivery({ ...request, reason: "Two\nlines" }, token), { code: "invalid_request" });
+  await assert.rejects(pilot.reassignStagingDelivery(request, token), { code: "forbidden" });
+  assert.equal(fetcher.mock.callCount(), 0);
+  await assert.rejects(pilot.reassignPilotDelivery(request, token), { code: "unknown" });
+  assert.deepEqual(await pilot.reassignPilotDelivery(request, token), {
+    id: ids.order, status: "out_for_delivery", updatedAt: time, riderId: newRiderId
+  });
+  await assert.rejects(pilot.reassignPilotDelivery(request, token), { code: "unknown" });
+  await assert.rejects(pilot.reassignPilotDelivery(request, token), { code: "product_recall_hold" });
+  await assert.rejects(pilot.reassignPilotDelivery(request, token), { code: "request_conflict" });
+  const calls = fetcher.mock.calls.map(call => call.arguments as unknown as [string, RequestInit]);
+  assert.equal(calls.length, 5);
+  for (const [url, req] of calls) {
+    assert.equal(url, project + "/rest/v1/rpc/reassign_pilot_delivery_v1");
+    assert.equal(req.redirect, "error");
+    assert.equal(new Headers(req.headers).get("Authorization"), `Bearer ${token}`);
+    assert.deepEqual(JSON.parse(String(req.body)), { p_order_id: ids.order, p_expected_rider_id: expectedRiderId,
+      p_new_rider_id: newRiderId, p_request_id: ids.request, p_reason: "Parcel transferred" });
+  }
 });
 
 test("paid queue validates the paid marker and suppresses packing or stock actions when held", async context => {

@@ -192,7 +192,7 @@ function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction
         return <button key={action} className="primary" onClick={() => onAction(action)} disabled={blocked}>{staff.actions[action]}</button>;
       })}
     </div>}
-    {onReplace && <RiderReplacement riders={riders.filter(rider => rider.id !== order.riderId)}
+    {onReplace && <RiderReplacement key={order.riderId} riders={riders.filter(rider => rider.id !== order.riderId)}
       language={language} blocked={blocked} onReplace={onReplace} />}
     {onReport && <StockDiscrepancyReport order={order} language={language} blocked={blocked} onReport={onReport} />}
   </li>;
@@ -268,7 +268,8 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId, paidPi
         const result = await storefront.reportStockDiscrepancy(request, accessToken);
         state = result.status === "open" ? "reported" : "updated";
       } else if ("newRiderId" in request) {
-        await storefront.reassignStagingDelivery(request, accessToken);
+        if (paidPilot) await storefront.reassignPilotDelivery(request, accessToken);
+        else await storefront.reassignStagingDelivery(request, accessToken);
         state = "reassigned";
       } else {
         const result = await storefront.advanceFulfillment(request, accessToken);
@@ -296,7 +297,7 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId, paidPi
         const code = error instanceof FulfillmentError ? error.code : "unknown";
         if (code !== "unknown") pending.current = undefined;
         setUpdate({ state: "fulfillment-error", code });
-        if (code === "stale_transition" || code === "invalid_action" || code === "invalid_rider" ||
+        if (code === "fulfillment_disabled" || code === "stale_transition" || code === "invalid_action" || code === "invalid_rider" ||
             code === "forbidden" || code === "request_conflict" || code === "stock_discrepancy_open" ||
             code === "product_recall_hold" || code === "lot_confirmation_required") await loadQueue();
       }
@@ -322,8 +323,15 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId, paidPi
     void send({ orderId: order.id, productId, lotCode });
   }
 
+  function canReplaceRider(order: FulfillmentOrder) {
+    return !partnerId && queue.status === "ready" && queue.data.roles.includes("dispatcher") &&
+      (paidPilot ? order.isPaidPilotOrder === true && !order.isTestOrder : isStaging && order.isTestOrder) &&
+      order.status === "out_for_delivery" && Boolean(order.riderId) && !order.recallHold &&
+      queue.data.riders.some(rider => rider.id !== order.riderId);
+  }
+
   function replaceRider(order: FulfillmentOrder, newRiderId: string, reason: string) {
-    if (pending.current || working.current || !order.riderId) return;
+    if (pending.current || working.current || !order.riderId || newRiderId === order.riderId || !canReplaceRider(order)) return;
     void send({ orderId: order.id, expectedRiderId: order.riderId, newRiderId, reason, requestId: crypto.randomUUID() });
   }
 
@@ -362,10 +370,7 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId, paidPi
             ? (productId, missingUnits) => report(order, productId, missingUnits) : undefined}
           onConfirmLot={showPickControls && (!paidPilot || !order.stockDiscrepancy)
             ? (productId, lotCode) => confirmLot(order, productId, lotCode) : undefined}
-          onReplace={isStaging && !partnerId && queue.data.roles.includes("dispatcher") && order.isTestOrder &&
-            order.status === "out_for_delivery" && order.riderId && !order.recallHold &&
-            queue.data.riders.some(rider => rider.id !== order.riderId)
-            ? (riderId, reason) => replaceRider(order, riderId, reason) : undefined} />;
+          onReplace={canReplaceRider(order) ? (riderId, reason) => replaceRider(order, riderId, reason) : undefined} />;
       })}
     </ol> : <p role="status">{partnerId ? workspace.partnerEmpty : staff.empty}</p>)}
   </section>;

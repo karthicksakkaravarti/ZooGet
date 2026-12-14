@@ -282,6 +282,14 @@ Apply `20261210001800_staging_delivery_reassignment.sql` to ZooGet staging. Use 
 
 The order stays **Out for delivery** and keeps its original address, payment, and stock effect. The previous partner loses the assignment. The replacement refreshes their deliveries. Ask the customer to hide any displayed delivery PIN and select **Show delivery PIN** again. The new partner confirms the handoff with the refreshed PIN. Verify that the customer sees **Delivered** and that only one reassignment was recorded when a request is retried.
 
+### Replace a paid pilot delivery partner after dispatch
+
+Apply `20261210003900_production_pilot_delivery_reassignment.sql` with the other tracked migrations. The **Replace delivery partner** action is available to an active dispatcher in the approved paid pilot queue when a verified paid order is **Out for delivery** and an alternate active rider is available for the hub. Dispatchers can recover an existing paid delivery during a pause in checkout intake.
+
+1. Verify parcel custody and complete the physical transfer. In Hub Operations, choose the replacement rider and enter a brief operational reason.
+2. If the request times out, use the displayed retry. ZooGet reuses its request ID and reloads the assignment. The order keeps its delivery address, captured payment, stock effect and original delivery deadline.
+3. Have both riders refresh their queues. The old rider should lose the assignment and the replacement should see it. Ask the customer to reopen **Show delivery PIN** and share the new PIN at handoff. Verify **Delivered** after the new rider confirms it. Use the recall workflow for orders on recall hold.
+
 ### Staging payment monitoring
 
 In the ZooGet staging project's [Logs Explorer](https://supabase.com/dashboard/project/ylmsejecbgavymaqscjt/logs/explorer), filter Edge Function logs for `zooget_payment_operation` over a bounded time range. Each handled checkout or Razorpay webhook POST emits its endpoint, action, outcome, response status, and elapsed milliseconds. When a matched signed capture includes a valid provider event timestamp, the log also includes its age in seconds at handler entry. Payment requests and webhook retries each count as an observation. [Supabase log queries](https://supabase.com/docs/guides/observability/advanced-log-filtering)
