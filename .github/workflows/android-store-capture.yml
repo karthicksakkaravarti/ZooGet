@@ -34,8 +34,14 @@ jobs:
           system_image="system-images;android-35;google_apis;x86_64"
           timeout 300 "$sdkmanager_path" --sdk_root="$ANDROID_HOME" --install emulator "$system_image"
           "$ANDROID_HOME/emulator/emulator" -accel-check
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/zooget-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'ANDROID_AVD_HOME=%s\n' "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           printf 'no\n' | "$(dirname "$sdkmanager_path")/avdmanager" create avd \
-            --name ZooGet_Store_Asset --package "$system_image" --device pixel_6
+            --name ZooGet_Store_Asset --package "$system_image" --device pixel_6 \
+            --path "$ANDROID_AVD_HOME/ZooGet_Store_Asset.avd"
+          test -f "$ANDROID_AVD_HOME/ZooGet_Store_Asset.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx ZooGet_Store_Asset
           printf '%s/platform-tools\n' "$ANDROID_HOME" >> "$GITHUB_PATH"
           if ! command -v magick && ! command -v convert; then
             sudo apt-get update -qq
@@ -62,6 +68,7 @@ jobs:
           output="$RUNNER_TEMP/android-store-captures"
           apk="apps/android/app/build/outputs/apk/debug/app-debug.apk"
           emulator_log="$RUNNER_TEMP/emulator.log"
+          adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd ZooGet_Store_Asset -port 5554 -no-snapshot \
             -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > "$emulator_log" 2>&1 &
           emulator_pid=$!
@@ -70,15 +77,23 @@ jobs:
             if [ "$result" -ne 0 ]; then
               tail -80 "$emulator_log"
               mkdir -p "$RUNNER_TEMP/android-capture-debug"
-              adb -s "$serial" exec-out screencap -p > "$RUNNER_TEMP/android-capture-debug/last-screen.png" || true
+              if adb -s "$serial" exec-out screencap -p > "$RUNNER_TEMP/android-capture-debug/last-screen.png"; then
+                adb -s "$serial" exec-out cat /sdcard/zooget-store-ui.xml > "$RUNNER_TEMP/android-capture-debug/last-ui.xml" || true
+              fi
+              if [ -d "$output" ]; then
+                cp -R "$output" "$RUNNER_TEMP/android-capture-debug/confirmed-frames"
+              fi
             fi
             adb -s "$serial" emu kill || kill "$emulator_pid" || true
             exit "$result"
           }
           trap cleanup EXIT
-          timeout 120 adb -s "$serial" wait-for-device
-          for attempt in $(seq 1 60); do
-            if [ "$(adb -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then
+          for attempt in $(seq 1 150); do
+            if ! kill -0 "$emulator_pid"; then
+              printf 'Emulator exited before Android boot completed\n' >&2
+              exit 1
+            fi
+            if [ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
               break
             fi
             sleep 2

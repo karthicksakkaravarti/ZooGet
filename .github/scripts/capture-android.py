@@ -25,7 +25,7 @@ class Emulator:
         if not re.fullmatch(r"emulator-[0-9]+", serial):
             raise ValueError("Pass a disposable emulator serial, such as emulator-5556")
         self.command = (adb, "-s", serial)
-        if self.shell("getprop", "ro.kernel.qemu").strip() != b"1":
+        if all(self.shell("getprop", prop).strip() != b"1" for prop in ("ro.kernel.qemu", "ro.boot.qemu")):
             raise ValueError("The selected device is not an Android emulator")
 
     def shell(self, *args):
