@@ -58,6 +58,14 @@ With a signed-in customer, a verified location, and an enabled checkout hub, the
 
 From a fresh local environment, run `supabase db start` and `supabase test db` to repeat the database CI job. [Supabase CI testing](https://supabase.com/docs/guides/deployment/ci/testing)
 
+### Invite-only production pilot checkout
+
+Apply `20261210002600_production_pilot_checkout.sql` with the other tracked migrations. Before connecting a production storefront, the database owner must run `select zooget_private.designate_production_pilot();` on the approved production project. Designation requires a closed hub and a fresh checkout database. Keep the staging project undesignated for Sandbox and Razorpay Test Mode rehearsals. The designation stays in place during a pause or recovery.
+
+Start with intake closed. After the rollout owners approve the Ramanathapuram city-center polygon, schedule, and capacity, the database owner pins the enabled zone ID and its `admin_revision`, and the enabled checkout window policy's `revision`, in `zooget_private.pilot_checkout_policy`. The owner records invited Auth user IDs and their validity periods in `zooget_private.pilot_checkout_invites`. PostgreSQL checks the confirmed phone in the Auth account and requires a current invite, the approved polygon, and an active window with capacity for a new hold. Payment start and first binding also require the order's saved v2 delivery address. Shoppers and staff have no direct roster or approval access.
+
+Keep intake closed until the production payment, refund, settlement and device gates pass. To pause intake, use the hub checkout control or set `intake_enabled` to false. To remove access for one shopper, revoke that invite. Geometry or schedule changes require pinning the new reviewed revisions before new intake can continue. Order history and reconciliation of previously bound payments remain available during a pause. Designation and the approvals require database-owner access. [Production Launch Plan](https://docs.google.com/document/d/1LbPPzfyb2v15VhQVaIOLhBge5ILud7MMc_Oveg0q5aI/edit)
+
 ### Sandbox checkout and orders
 
 Apply the migrations through `20261210000700_staging_razorpay_checkout.sql` and deploy `checkout-payment` and `razorpay-webhook` to the ZooGet staging project. In the Razorpay dashboard's **Test Mode**, generate the API key and create a webhook for `payment.captured` at `https://ylmsejecbgavymaqscjt.supabase.co/functions/v1/razorpay-webhook`. Use a separate signing secret for the webhook. Verify that test payments are captured automatically.
