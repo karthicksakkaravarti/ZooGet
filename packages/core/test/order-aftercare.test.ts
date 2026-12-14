@@ -68,3 +68,17 @@ test("optional staging aftercare lists cancelled orders without changing the leg
   assert.equal(calledUrl, url + "/rest/v1/rpc/customer_orders_v4");
   await assert.rejects(store.getOrders(token), { code: "unknown" });
 });
+
+test("address-aware aftercare keeps cancelled orders and requires a valid address snapshot", async context => {
+  const order = { ...receipt, reservation_id: requestId };
+  const replies = [[{ ...order, delivery_address: { address_line: "12 Main Road", landmark: "Market" } }],
+    [{ ...order, delivery_address: { address_line: "12 Main Road", landmark: "\u007f" } }]];
+  const fetcher = context.mock.method(globalThis, "fetch", async () => Response.json(replies.shift()));
+  const [result] = await store.getAftercareOrdersWithAddress(token);
+  assert.equal(result.status, "cancelled");
+  assert.deepEqual(result.deliveryAddress, { addressLine: "12 Main Road", landmark: "Market" });
+  await assert.rejects(store.getAftercareOrdersWithAddress(token), { name: "OrderAftercareError", code: "unknown" });
+  const [calledUrl, init] = fetcher.mock.calls[0].arguments as unknown as [string, RequestInit];
+  assert.equal(calledUrl, url + "/rest/v1/rpc/customer_orders_v4");
+  assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${token}`);
+});

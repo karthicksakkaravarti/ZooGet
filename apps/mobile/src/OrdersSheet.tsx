@@ -1,15 +1,17 @@
-import { formatPrice, type AftercareOrder, type Language } from '@zooget/core';
+import { formatPrice, type AftercareOrder, type DeliveryAddress, type Language } from '@zooget/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { copy } from './copy';
+import { checkoutCopy } from './checkoutCopy';
 import { OrderAftercareDetails } from './OrderAftercareDetails';
 import { services } from './services';
 import { colors, common } from './theme';
 
 type Props = { language: Language; accessToken: string; onClose: () => void };
-type Result = { kind: 'loading' | 'error' } | { kind: 'ready'; orders: AftercareOrder[] };
+type Order = AftercareOrder & { deliveryAddress?: DeliveryAddress | null };
+type Result = { kind: 'loading' | 'error' } | { kind: 'ready'; orders: Order[] };
 type PinDisplay = { kind: 'loading' | 'unavailable' | 'error' } | { kind: 'revealed'; code: string };
 type PinRecord = { orderId: string; accessToken: string; display: PinDisplay };
 
@@ -51,7 +53,9 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
     if (services.kind !== 'connected') return;
 
     let active = true;
-    const request = services.isStaging
+    const request = services.deliveryAddressEnabled
+      ? services.storefront.getAftercareOrdersWithAddress(accessToken)
+      : services.isStaging
       ? services.storefront.getAftercareOrders(accessToken)
       : services.storefront.getOrders(accessToken);
     request.then(
@@ -157,7 +161,7 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
 }
 
 type OrderCardProps = {
-  order: AftercareOrder;
+  order: Order;
   language: Language;
   pin?: PinDisplay;
   onShowPin: () => void;
@@ -167,15 +171,22 @@ type OrderCardProps = {
 
 function OrderCard({ order, language, pin, onShowPin, onHidePin, onOpenAftercare }: OrderCardProps) {
   const t = copy[language];
+  const checkout = checkoutCopy[language];
   const pinLoading = pin?.kind === 'loading';
   return (
     <View style={styles.card}>
       <View style={styles.row}>
         <Text accessibilityRole="header" style={common.body}>
-          {dateFormats[language].format(new Date(order.createdAt))}
+          {t.aftercare.order} #{order.id.slice(0, 8).toUpperCase()}
         </Text>
         <Text style={styles.status}>{t.orderStatus[order.status]}</Text>
       </View>
+      <Text style={common.muted}>{dateFormats[language].format(new Date(order.createdAt))}</Text>
+      {order.deliveryAddress && <View style={styles.address}>
+        <Text style={common.muted}>{checkout.address}</Text>
+        <Text style={common.body}>{order.deliveryAddress.addressLine}</Text>
+        <Text style={common.muted}>{checkout.landmarkValue} · {order.deliveryAddress.landmark}</Text>
+      </View>}
       {order.items.map((item) => (
         <View key={item.productId} style={styles.row}>
           <Text style={styles.productName}>{language === 'ta' ? item.nameTa : item.nameEn}</Text>
@@ -225,6 +236,7 @@ function OrderCard({ order, language, pin, onShowPin, onHidePin, onOpenAftercare
 }
 
 const styles = StyleSheet.create({
+  address: { gap: 4, paddingVertical: 6 },
   header: { gap: 0, paddingBottom: 0 },
   refresh: { alignSelf: 'flex-start' },
   list: { paddingTop: 8 },

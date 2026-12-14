@@ -1,24 +1,26 @@
 {
   "expo": {
-    "name": "ZooGet",
+    "name": "ZooGet Expo",
     "slug": "zooget",
     "version": "0.1.0",
-    "scheme": "zooget",
+    "scheme": "zooget-expo",
     "platforms": ["ios", "android"],
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.zooget.customer"
+      "bundleIdentifier": "app.zooget.customer.expo"
     },
     "android": {
-      "package": "app.zooget.customer",
+      "package": "app.zooget.customer.expo",
+      "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0B2245"
       }
     },
     "plugins": [
+      "./plugins/withRazorpay.cjs",
       [
         "expo-location",
         {

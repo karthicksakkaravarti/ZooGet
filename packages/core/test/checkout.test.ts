@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CheckoutError, createStorefrontClient, type CheckoutRequest } from "../src/index.ts";
+import { CheckoutError, createStorefrontClient, normalizeDeliveryAddress, type CheckoutRequest } from "../src/index.ts";
 
 const storefront = createStorefrontClient({ url: "https://example.invalid/", publishableKey: "sb_publishable_test" });
 const accessToken = "test-authenticated-token";
@@ -27,6 +27,9 @@ const authenticatedHeaders = {
   "Content-Type": "application/json",
   Authorization: `Bearer ${accessToken}`
 };
+
+const deliveryAddress = { addressLine: "12 பயனர் தெரு", landmark: "மணி மண்டபம்" };
+const deliveryAddressWire = { address_line: deliveryAddress.addressLine, landmark: deliveryAddress.landmark };
 
 test("checkout reserves through the authenticated RPC and uses the authoritative quote", async (context) => {
   const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json([reservation]));
@@ -73,6 +76,50 @@ test("a caller retry preserves the exact basket and idempotency key after a netw
   const [[, first], [, second]] = fetchMock.mock.calls.map((call) => call.arguments as unknown as [string, RequestInit]);
   assert.equal(first.body, second.body);
   assert.equal(JSON.parse(String(second.body)).p_request_id, request.requestId);
+});
+
+test("addressed checkout reserves the verified pin and normalized address through v2", async (context) => {
+  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json([{
+    ...reservation, delivery_address: deliveryAddressWire
+  }]));
+  const input = { ...request, deliveryAddress: { addressLine: `\u3000${deliveryAddress.addressLine}\u00a0`, landmark: deliveryAddress.landmark } };
+  const hold = await storefront.reserveCheckoutWithAddress(input, accessToken);
+  assert.equal(hold.id, reservation.reservation_id);
+  assert.equal(hold.subtotalPaise, reservation.subtotal_paise);
+  assert.deepEqual(hold.deliveryAddress, deliveryAddress);
+  const [endpoint, options] = fetchMock.mock.calls[0].arguments as unknown as [string, RequestInit];
+  assert.equal(endpoint, "https://example.invalid/rest/v1/rpc/reserve_checkout_v2");
+  assert.deepEqual(options.headers, authenticatedHeaders);
+  assert.deepEqual(JSON.parse(String(options.body)), {
+    p_latitude: request.latitude, p_longitude: request.longitude, p_request_id: request.requestId,
+    p_items: request.items.map(({ productId, quantity }) => ({ product_id: productId, quantity })),
+    p_address_line: deliveryAddress.addressLine, p_landmark: deliveryAddress.landmark
+  });
+});
+
+test("addressed checkout rejects invalid input and mismatched server snapshots", async (context) => {
+  const point = "🏠";
+  assert.ok(normalizeDeliveryAddress(point.repeat(160), point.repeat(120)));
+  assert.equal(normalizeDeliveryAddress(point.repeat(161), "Near temple"), null);
+  assert.equal(normalizeDeliveryAddress("12 Main Road", "\ud800"), null);
+  assert.equal(normalizeDeliveryAddress("12 Main Road", "\u00a0\u3000"), null);
+
+  const replies = [
+    { ...reservation, delivery_address: null },
+    { ...reservation, delivery_address: { ...deliveryAddressWire, address_line: "13 Old Road" } },
+    { ...reservation, delivery_address: deliveryAddressWire,
+      items: reservation.items.map((line, index) => index === 0 ? { ...line, product_id: request.requestId } : line) }
+  ];
+  const fetcher = context.mock.method(globalThis, "fetch", async () => Response.json([replies.shift()]));
+  await assert.rejects(storefront.reserveCheckoutWithAddress({
+    ...request, deliveryAddress: { ...deliveryAddress, landmark: "Near\nTemple" }
+  }, accessToken), { name: "CheckoutError", code: "unknown" });
+  assert.equal(fetcher.mock.callCount(), 0);
+  for (let index = 0; index < 3; index += 1) {
+    await assert.rejects(storefront.reserveCheckoutWithAddress({ ...request, deliveryAddress }, accessToken),
+      { name: "CheckoutError", code: "unknown" });
+  }
+  assert.equal(fetcher.mock.callCount(), 3);
 });
 
 test("checkout rejects inconsistent or malformed reservation lines", async (context) => {
@@ -179,6 +226,25 @@ test("customer orders use the authenticated RPC and parse the stored confirmed s
   assert.equal(actual.items[0].unitPricePaise, 7900);
   const [endpoint, options] = fetchMock.mock.calls[0].arguments as unknown as [string, RequestInit];
   assert.equal(endpoint, "https://example.invalid/rest/v1/rpc/customer_orders_v2");
+  assert.deepEqual(options.headers, authenticatedHeaders);
+  assert.deepEqual(JSON.parse(String(options.body)), {});
+});
+
+test("address-aware history preserves legacy orders with no address and exposes verified snapshots", async context => {
+  const order = {
+    order_id: "40000000-0000-4000-8000-000000000001", reservation_id: reservation.reservation_id, status: "confirmed",
+    subtotal_paise: reservation.subtotal_paise, created_at: "2026-12-10T10:00:00.000Z", items: reservation.items
+  };
+  const replies = [[
+    { ...order, delivery_address: deliveryAddressWire },
+    { ...order, order_id: "40000000-0000-4000-8000-000000000002", delivery_address: null }
+  ], [order]];
+  const fetcher = context.mock.method(globalThis, "fetch", async () => Response.json(replies.shift()));
+  const orders = await storefront.getOrdersWithAddress(accessToken);
+  assert.deepEqual(orders.map(item => item.deliveryAddress), [deliveryAddress, null]);
+  await assert.rejects(storefront.getOrdersWithAddress(accessToken), { name: "CheckoutError", code: "unknown" });
+  const [endpoint, options] = fetcher.mock.calls[0].arguments as unknown as [string, RequestInit];
+  assert.equal(endpoint, "https://example.invalid/rest/v1/rpc/customer_orders_v3");
   assert.deepEqual(options.headers, authenticatedHeaders);
   assert.deepEqual(JSON.parse(String(options.body)), {});
 });

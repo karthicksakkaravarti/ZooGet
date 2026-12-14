@@ -7,7 +7,7 @@ ZooGet has five client targets. The native builds are being evaluated alongside 
 | iOS customer | SwiftUI in `apps/ios` | iPhone simulator and internal TestFlight |
 | iOS delivery partner | SwiftUI in `apps/ios` | iPhone simulator and internal TestFlight |
 | Android customer | Kotlin and Jetpack Compose in `apps/android` | Android emulator for QA and Google Play internal testing for distribution |
-| Cross-platform customer | React Native and Expo in `apps/mobile` | Expo Go for comparison |
+| Cross-platform customer | React Native and Expo in `apps/mobile` | Custom Expo comparison build on Android emulator. iPhone distribution uses internal TestFlight. |
 | Web storefront and staff dashboard | Next.js in `apps/web` | Vercel, with staff operations at `/operations` |
 
 ## Pilot phases
@@ -42,6 +42,16 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 For staging, pass `ZOOGET_SUPABASE_URL` and `ZOOGET_SUPABASE_PUBLISHABLE_KEY` as Xcode build settings for iOS or export them as environment variables before running Gradle for Android. Supply both together. The native apps use the existing city-center catalog and coverage RPCs.
+
+## Verify Expo checkout and payment recovery
+
+Use the **ZooGet Expo** comparison app with bundle ID `app.zooget.customer.expo`. For Android, use Node 24, the Android SDK and NDK versions declared by React Native, and the existing emulator. Set the exact staging Supabase URL and publishable key in `apps/mobile/.env.local`. Enable `EXPO_PUBLIC_ENABLE_STAGING_EMAIL_SIGN_IN=1`, `EXPO_PUBLIC_ENABLE_DELIVERY_ADDRESS=1`, and `EXPO_PUBLIC_ENABLE_STAGING_RAZORPAY_CHECKOUT=1`. From `apps/mobile`, run `pnpm exec expo run:android` to generate and launch the custom build. This build includes the native Razorpay module. [Expo development builds](https://docs.expo.dev/develop/development-builds/introduction/) [Razorpay React Native SDK](https://github.com/razorpay/react-native-razorpay)
+
+1. Sign in as an enrolled staging customer, use the precise drop-off location in Ramanathapuram city center, and confirm the house number, street, and landmark in **Basket**. Add a stocked fixture and select **Hold these items**. Verify the quoted total and address.
+2. Select **Pay in Test Mode**. Close the app while the Razorpay checkout is open. Reopen ZooGet Expo, open **Basket**, and select **Check payment status**, then **Resume test payment**. Verify the same staged reservation and Razorpay order. The account session is stored in SecureStore. The saved checkout holds the original reservation, amount, expiry, and item quantities.
+3. Use the official Razorpay test card and select **Success** on the demo bank page. Verify one test capture, one order, one stock deduction, and a ₹0 real charge. In **Orders** and Hub Operations, match the order reference and original address. [Razorpay test payment details](https://razorpay.com/docs/payments/payments/test-card-details)
+
+Configure a separate App Store Connect record and internal TestFlight group before distributing the Expo comparison on an iPhone. Physical UPI app handoff remains part of an approved rollout rehearsal.
 
 ## Android release bundle checks in CI
 

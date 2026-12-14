@@ -4,6 +4,8 @@ node_modules/
 out/
 dist/
 .expo/
+/apps/mobile/android/
+/apps/mobile/ios/
 .vercel/
 coverage/
 next-env.d.ts

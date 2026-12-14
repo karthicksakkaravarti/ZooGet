@@ -36,6 +36,10 @@ export type CheckoutReservation = {
   items: { productId: string; nameEn: string; nameTa: string; quantity: number; unitPricePaise: number }[];
 };
 
+export type DeliveryAddress = { addressLine: string; landmark: string };
+export type CheckoutRequestWithAddress = CheckoutRequest & { deliveryAddress: DeliveryAddress };
+export type CheckoutReservationWithAddress = CheckoutReservation & { deliveryAddress: DeliveryAddress };
+
 export type CheckoutPayment = {
   reservationId: string;
   status: "pending" | "confirmed" | "refund_required";
@@ -430,6 +434,8 @@ export type CustomerOrder = {
   items: CheckoutReservation["items"];
 };
 export type AftercareOrder = Omit<CustomerOrder, "status"> & { status: OrderStatus | "cancelled" };
+export type CustomerOrderWithAddress = CustomerOrder & { deliveryAddress: DeliveryAddress | null };
+export type AftercareOrderWithAddress = AftercareOrder & { deliveryAddress: DeliveryAddress | null };
 
 export type FulfillmentUpdate = { id: string; status: OrderStatus; updatedAt: string; riderId: string | null };
 
@@ -445,7 +451,7 @@ export type FulfillmentOrder = FulfillmentUpdate & {
   riderName: string | null;
   latitude: number | null;
   longitude: number | null;
-  deliveryAddress: { addressLine: string; landmark: string } | null;
+  deliveryAddress: DeliveryAddress | null;
   allowedActions: FulfillmentAction[];
 };
 
@@ -561,10 +567,13 @@ function parseProduct(row: unknown): CatalogProduct {
   return { id, slug, nameEn: name_en, nameTa: name_ta, packSize: pack_size, pricePaise: price_paise, category };
 }
 
-function parseReservation(data: unknown): CheckoutReservation {
+function reservationRow(data: unknown): Record<string, unknown> {
   const row = Array.isArray(data) && data.length === 1 ? data[0] : undefined;
   if (!isRecord(row)) throw new CheckoutError("unknown");
+  return row;
+}
 
+function parseReservation(row: Record<string, unknown>): CheckoutReservation {
   const { reservation_id, expires_at, subtotal_paise, items } = row;
   if (typeof reservation_id !== "string" || !reservation_id || typeof expires_at !== "string" ||
       !Number.isFinite(Date.parse(expires_at)) || typeof subtotal_paise !== "number" ||
@@ -572,6 +581,15 @@ function parseReservation(data: unknown): CheckoutReservation {
     throw new CheckoutError("unknown");
   }
   return { id: reservation_id, expiresAt: expires_at, subtotalPaise: subtotal_paise, items: parseCheckoutItems(items, subtotal_paise) };
+}
+
+function reservationParameters(request: CheckoutRequest) {
+  return {
+    p_latitude: request.latitude,
+    p_longitude: request.longitude,
+    p_items: request.items.map(({ productId, quantity }) => ({ product_id: productId, quantity })),
+    p_request_id: request.requestId
+  };
 }
 
 function parseCheckoutItems(items: unknown, subtotalPaise: number): CheckoutReservation["items"] {
@@ -651,13 +669,52 @@ function parseFulfillmentUpdate(data: unknown): FulfillmentUpdate {
   return { id: order_id, status, updatedAt: updated_at, riderId: rider_id };
 }
 
-function parseDeliveryAddress(value: unknown): FulfillmentOrder["deliveryAddress"] {
+// Match the whitespace and character limits enforced by reserve_checkout_v2.
+const deliveryAddressOuterSpaces = /^[ \u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]+|[ \u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]+$/gu;
+const invalidDeliveryAddressCharacters = /[\u0000-\u001f\u007f-\u009f\u2028-\u2029\ud800-\udfff]/u;
+
+function normalizeAddressLine(value: string, maxCharacters: number): string | null {
+  if (invalidDeliveryAddressCharacters.test(value)) return null;
+  const trimmed = value.replace(deliveryAddressOuterSpaces, "");
+  return trimmed && Array.from(trimmed).length <= maxCharacters ? trimmed : null;
+}
+
+export function normalizeDeliveryAddress(addressLine: string, landmark: string): DeliveryAddress | null {
+  const line = normalizeAddressLine(addressLine, 160);
+  const nearby = normalizeAddressLine(landmark, 120);
+  return line && nearby ? { addressLine: line, landmark: nearby } : null;
+}
+
+function readDeliveryAddress(value: unknown, invalid: () => Error): DeliveryAddress | null {
   if (value == null) return null;
-  if (!isRecord(value) || typeof value.address_line !== "string" || !value.address_line.trim() ||
-      typeof value.landmark !== "string" || !value.landmark.trim()) {
-    throw new FulfillmentError("unknown");
+  if (!isRecord(value) || typeof value.address_line !== "string" || typeof value.landmark !== "string") {
+    throw invalid();
   }
   return { addressLine: value.address_line, landmark: value.landmark };
+}
+
+function parseDeliveryAddress(value: unknown): DeliveryAddress | null {
+  const address = readDeliveryAddress(value, () => new FulfillmentError("unknown"));
+  if (address && (!address.addressLine.trim() || !address.landmark.trim())) throw new FulfillmentError("unknown");
+  return address;
+}
+
+function parseCheckoutDeliveryAddress(row: unknown): DeliveryAddress | null {
+  if (!isRecord(row) || !Object.hasOwn(row, "delivery_address")) throw new CheckoutError("unknown");
+  const address = readDeliveryAddress(row.delivery_address, () => new CheckoutError("unknown"));
+  if (!address) return null;
+  const normalized = normalizeDeliveryAddress(address.addressLine, address.landmark);
+  if (!normalized || normalized.addressLine !== address.addressLine || normalized.landmark !== address.landmark) {
+    throw new CheckoutError("unknown");
+  }
+  return address;
+}
+
+function parseAddressedOrders<Order extends CustomerOrder | AftercareOrder>(rows: unknown, parseOrder: (row: unknown) => Order) {
+  if (!Array.isArray(rows) || rows.length > 25) throw new CheckoutError("unknown");
+  const orders = rows.map(row => ({ ...parseOrder(row), deliveryAddress: parseCheckoutDeliveryAddress(row) }));
+  if (new Set(orders.map(order => order.id)).size !== orders.length) throw new CheckoutError("unknown");
+  return orders;
 }
 
 function parseTraceLots(data: unknown, items: CheckoutReservation["items"]): FulfillmentLot[] {
@@ -1346,13 +1403,26 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
     },
 
     async reserveCheckout(request: CheckoutRequest, accessToken: string) {
-      const data = await checkoutRpc("reserve_checkout_v1", {
-        p_latitude: request.latitude,
-        p_longitude: request.longitude,
-        p_items: request.items.map(({ productId, quantity }) => ({ product_id: productId, quantity })),
-        p_request_id: request.requestId
-      }, accessToken);
-      return parseReservation(data);
+      const data = await checkoutRpc("reserve_checkout_v1", reservationParameters(request), accessToken);
+      return parseReservation(reservationRow(data));
+    },
+
+    async reserveCheckoutWithAddress(request: CheckoutRequestWithAddress, accessToken: string): Promise<CheckoutReservationWithAddress> {
+      const address = normalizeDeliveryAddress(request.deliveryAddress.addressLine, request.deliveryAddress.landmark);
+      if (!address) throw new CheckoutError("unknown");
+      const row = reservationRow(await checkoutRpc("reserve_checkout_v2", {
+        ...reservationParameters(request), p_address_line: address.addressLine, p_landmark: address.landmark
+      }, accessToken));
+
+      const reservation = parseReservation(row);
+      const deliveryAddress = parseCheckoutDeliveryAddress(row);
+      const quantities = new Map(request.items.map(({ productId, quantity }) => [productId, quantity]));
+      if (!deliveryAddress || deliveryAddress.addressLine !== address.addressLine || deliveryAddress.landmark !== address.landmark ||
+          request.items.length !== quantities.size || reservation.items.length !== quantities.size ||
+          reservation.items.some(({ productId, quantity }) => quantities.get(productId) !== quantity)) {
+        throw new CheckoutError("unknown");
+      }
+      return { ...reservation, deliveryAddress };
     },
 
     async releaseCheckout(reservationId: string, accessToken: string) {
@@ -1377,6 +1447,11 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
       const rows = await checkoutRpc("customer_orders_v2", {}, accessToken);
       if (!Array.isArray(rows) || rows.length > 25) throw new CheckoutError("unknown");
       return rows.map(parseCustomerOrder);
+    },
+
+    async getOrdersWithAddress(accessToken: string): Promise<CustomerOrderWithAddress[]> {
+      const rows = await checkoutRpc("customer_orders_v3", {}, accessToken);
+      return parseAddressedOrders(rows, parseCustomerOrder);
     },
 
     async getHubFulfillment(accessToken: string) {
@@ -1565,6 +1640,15 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
       const rows = await orderAftercareRpc("customer_orders_v4", {}, accessToken);
       if (!Array.isArray(rows)) throw new OrderAftercareError("unknown");
       return rows.map(parseAftercareOrder);
+    },
+
+    async getAftercareOrdersWithAddress(accessToken: string): Promise<AftercareOrderWithAddress[]> {
+      const rows = await orderAftercareRpc("customer_orders_v4", {}, accessToken);
+      try {
+        return parseAddressedOrders(rows, parseAftercareOrder);
+      } catch {
+        throw new OrderAftercareError("unknown");
+      }
     },
 
     async getOrderReceipt(orderId: string, accessToken: string): Promise<OrderReceipt | null> {

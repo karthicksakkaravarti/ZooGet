@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
-import { CheckoutError, type CheckoutRequest, type CheckoutReservation } from '@zooget/core';
+import { CheckoutError, type CheckoutRequest, type CheckoutReservation, type DeliveryAddress } from '@zooget/core';
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -8,11 +8,13 @@ import { services } from './services';
 
 export type VerifiedLocation = Pick<CheckoutRequest, 'latitude' | 'longitude'>;
 type Notice = Exclude<CheckoutError['code'], 'unknown'> | 'released';
+type ReservationRequest = CheckoutRequest & { deliveryAddress?: DeliveryAddress };
+type Reservation = CheckoutReservation & { deliveryAddress?: DeliveryAddress };
 type State =
   | { kind: 'idle'; notice?: Notice }
-  | { kind: 'reserving' | 'retry'; attempt: CheckoutRequest }
-  | { kind: 'held'; reservation: CheckoutReservation; releaseFailed?: boolean }
-  | { kind: 'releasing'; reservation: CheckoutReservation };
+  | { kind: 'reserving' | 'retry'; attempt: ReservationRequest }
+  | { kind: 'held'; reservation: Reservation; releaseFailed?: boolean }
+  | { kind: 'releasing'; reservation: Reservation };
 
 const idle: State = { kind: 'idle' };
 
@@ -20,15 +22,16 @@ export function useBasketReservation(
   session: Session | null,
   verifiedLocation: VerifiedLocation | null,
   items: CheckoutRequest['items'],
+  deliveryAddress: DeliveryAddress | null,
 ) {
   const [record, setRecord] = useState<{ owner: string; state: State } | null>(null);
   const inFlight = useRef(false);
   const owner = session?.user.id;
   const state = record && record.owner === owner ? record.state : idle;
   const reservation = state.kind === 'held' || state.kind === 'releasing' ? state.reservation : null;
-  const canReserve = Boolean(
-    services.kind === 'connected' && session && (state.kind === 'retry' || (verifiedLocation && items.length)),
-  );
+  const canCreateHold = Boolean(verifiedLocation && items.length &&
+    (services.kind !== 'connected' || !services.deliveryAddressEnabled || deliveryAddress));
+  const canReserve = Boolean(services.kind === 'connected' && session && (state.kind === 'retry' || canCreateHold));
 
   useEffect(() => {
     if (!reservation || state.kind !== 'held') return;
@@ -58,8 +61,8 @@ export function useBasketReservation(
     if (services.kind !== 'connected' || !session || inFlight.current) return;
     if (state.kind !== 'idle' && state.kind !== 'retry') return;
 
-    const attempt = state.kind === 'retry' ? state.attempt : verifiedLocation && items.length > 0
-      ? { ...verifiedLocation, items, requestId: randomUUID() }
+    const attempt: ReservationRequest | null = state.kind === 'retry' ? state.attempt : verifiedLocation && canCreateHold
+      ? { ...verifiedLocation, items, requestId: randomUUID(), ...(deliveryAddress ? { deliveryAddress } : {}) }
       : null;
     if (!attempt) return;
 
@@ -67,7 +70,9 @@ export function useBasketReservation(
     inFlight.current = true;
     setRecord({ owner, state: { kind: 'reserving', attempt } });
     try {
-      const reservation = await services.storefront.reserveCheckout(attempt, session.access_token);
+      const reservation = attempt.deliveryAddress
+        ? await services.storefront.reserveCheckoutWithAddress({ ...attempt, deliveryAddress: attempt.deliveryAddress }, session.access_token)
+        : await services.storefront.reserveCheckout(attempt, session.access_token);
       setRecord({ owner, state: { kind: 'held', reservation } });
     } catch (error) {
       if (error instanceof CheckoutError && error.code !== 'unknown') {
@@ -102,5 +107,16 @@ export function useBasketReservation(
     }
   }
 
-  return { state, reservation, locked: state.kind !== 'idle', canReserve, reserve, release };
+  function complete(reservationId: string) {
+    setRecord((previous) => {
+      if (!previous || previous.owner !== owner) return previous;
+      if (previous.state.kind === 'idle' ||
+          (previous.state.kind === 'held' && previous.state.reservation.id === reservationId)) {
+        return { owner: previous.owner, state: idle };
+      }
+      return previous;
+    });
+  }
+
+  return { state, reservation, locked: state.kind !== 'idle', canReserve, reserve, release, complete };
 }

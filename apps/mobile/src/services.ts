@@ -3,6 +3,9 @@ import 'react-native-url-polyfill/auto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createStorefrontClient } from '@zooget/core';
 
+import { isStagingEmailSignInEnabled, isStagingSupabaseProject } from './customerAuth';
+import { customerAuthStorage } from './customerAuthStorage';
+
 type Services =
   | { kind: 'preview' }
   | { kind: 'unavailable' }
@@ -11,6 +14,9 @@ type Services =
       auth: SupabaseClient['auth'];
       storefront: ReturnType<typeof createStorefrontClient>;
       isStaging: boolean;
+      stagingEmailSignIn: boolean;
+      deliveryAddressEnabled: boolean;
+      stagingRazorpayCheckoutEnabled: boolean;
     };
 
 function configureServices(): Services {
@@ -21,19 +27,23 @@ function configureServices(): Services {
   if (!url || !publishableKey) return { kind: 'unavailable' };
 
   try {
+    const isStaging = isStagingSupabaseProject(url);
+    const stagingEmailSignIn = isStagingEmailSignInEnabled(url, process.env.EXPO_PUBLIC_ENABLE_STAGING_EMAIL_SIGN_IN === '1');
+    const deliveryAddressEnabled = isStaging && process.env.EXPO_PUBLIC_ENABLE_DELIVERY_ADDRESS === '1';
     const storefront = createStorefrontClient({ url, publishableKey });
     const { auth } = createClient(url, publishableKey, {
       auth: {
         autoRefreshToken: true,
         detectSessionInUrl: false,
-        // The prototype keeps session tokens in memory between foreground events.
-        persistSession: false,
+        storage: customerAuthStorage,
+        persistSession: Boolean(customerAuthStorage),
       },
     });
 
     return {
-      kind: 'connected', auth, storefront,
-      isStaging: url.replace(/\/+$/, '') === 'https://ylmsejecbgavymaqscjt.supabase.co',
+      kind: 'connected', auth, storefront, isStaging, stagingEmailSignIn, deliveryAddressEnabled,
+      stagingRazorpayCheckoutEnabled: deliveryAddressEnabled && stagingEmailSignIn &&
+        process.env.EXPO_PUBLIC_ENABLE_STAGING_RAZORPAY_CHECKOUT === '1',
     };
   } catch {
     return { kind: 'unavailable' };
