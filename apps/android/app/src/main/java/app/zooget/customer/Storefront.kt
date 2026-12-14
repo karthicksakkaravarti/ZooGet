@@ -31,6 +31,8 @@ data class Product(
     val packSize: String,
     val pricePaise: Int,
     val category: Category,
+    val imageUrl: URI? = null,
+    val sampleImage: Int? = null,
 ) {
     fun name(language: Language): String = if (language == Language.Tamil) {
         nameTa.ifBlank { nameEn }
@@ -46,13 +48,75 @@ val sampleCatalog = listOf(
     Product("bananas", "Robusta bananas", "பச்சை வாழைப்பழம்", "6 pcs", 4800, Category.Produce),
     Product("dishwashing-bar", "Dishwashing bar", "பாத்திரம் தேய்க்கும் சோப்பு", "200 g", 2500, Category.Household),
     Product("handwash", "Handwash refill", "கை கழுவும் திரவம்", "200 mL", 4900, Category.Household),
+).map { product -> product.copy(sampleImage = bundledProductArtwork(product.id)) }
+
+private fun bundledProductArtwork(slug: String): Int? = when (slug) {
+    "tomato", "tomatoes" -> R.drawable.product_tomato
+    "staging-carrot-500g" -> R.drawable.product_carrot
+    "staging-ponni-rice-1kg", "ponni-rice" -> R.drawable.product_ponni_rice
+    "staging-dishwashing-bar-200g", "dishwashing-bar" -> R.drawable.product_dishwashing_bar
+    else -> null
+}
+
+// Match the public photo URL format accepted by the catalog editor.
+private val catalogImagePattern = Regex(
+    """https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}/(?:[A-Za-z0-9._~!$&'()*+,;=:@/-]|%[A-Fa-f0-9]{2})+""",
 )
+private val internalDomainSuffixes = setOf("local", "localhost", "internal")
+
+private fun catalogImageUrl(value: String): URI? {
+    if (value.length > 512 || !catalogImagePattern.matches(value)) return null
+    val url = runCatching { URI(value) }.getOrNull() ?: return null
+    val suffix = url.host?.substringAfterLast('.')?.lowercase(Locale.ROOT) ?: return null
+    return url.takeUnless { suffix in internalDomainSuffixes }
+}
+
+internal suspend fun readStorefrontCatalog(
+    accessToken: String?,
+    useBundledArt: Boolean,
+    post: suspend (String, JSONObject, String?) -> StorefrontReply,
+): List<Product> {
+    val parameters = JSONObject().put("p_hub_slug", PilotHub)
+    val versioned = post("storefront_catalog_v2", parameters, accessToken)
+    // Only an absent RPC authorizes the legacy request. Permission and service failures stay failures.
+    val reply = if (versioned.status == 404 &&
+        runCatching { JSONObject(versioned.body).optString("code") }.getOrNull() == "PGRST202"
+    ) {
+        post("storefront_catalog_v1", parameters, accessToken)
+    } else {
+        versioned
+    }
+    check(reply.status in 200..299) { "Storefront request failed" }
+    val rows = JSONArray(reply.body)
+    val products = List(rows.length()) { index ->
+        val row = rows.getJSONObject(index)
+        val category = Category.entries.singleOrNull { it.slug == row.opt("category") }
+            ?: error("Unknown product category")
+        val price = row.opt("price_paise") as? Int ?: error("Invalid product price")
+        require(price > 0)
+        val id = row.requiredText("id")
+        val slug = row.opt("slug") as? String ?: id
+        Product(
+            id = id,
+            nameEn = row.requiredText("name_en"),
+            nameTa = row.requiredText("name_ta"),
+            packSize = row.requiredText("pack_size"),
+            pricePaise = price,
+            category = category,
+            imageUrl = (row.opt("image_url") as? String)?.let(::catalogImageUrl),
+            sampleImage = if (useBundledArt) bundledProductArtwork(slug) else null,
+        )
+    }
+    require(products.map { it.id }.toSet().size == products.size)
+    return products
+}
 
 fun visibleProducts(products: List<Product>, category: Category?, query: String): List<Product> {
     val term = query.trim()
     return products.filter { product ->
         (category == null || product.category == category) &&
-            (product.nameEn.contains(term, ignoreCase = true) || product.nameTa.contains(term))
+            (product.nameEn.contains(term, ignoreCase = true) || product.nameTa.contains(term) ||
+                product.packSize.contains(term, ignoreCase = true))
     }
 }
 
@@ -139,26 +203,8 @@ sealed interface Storefront {
             return PilotRazorpayPaymentClient(::postPilotRazorpayPayment)
         }
 
-        internal suspend fun catalog(accessToken: String?): List<Product> {
-            val rows = rpc("storefront_catalog_v1", JSONObject().put("p_hub_slug", PilotHub), accessToken)
-            val products = List(rows.length()) { index ->
-                val row = rows.getJSONObject(index)
-                val category = Category.entries.singleOrNull { it.slug == row.opt("category") }
-                    ?: error("Unknown product category")
-                val price = row.opt("price_paise") as? Int ?: error("Invalid product price")
-                require(price > 0)
-                Product(
-                    id = row.requiredText("id"),
-                    nameEn = row.requiredText("name_en"),
-                    nameTa = row.requiredText("name_ta"),
-                    packSize = row.requiredText("pack_size"),
-                    pricePaise = price,
-                    category = category,
-                )
-            }
-            require(products.map { it.id }.toSet().size == products.size)
-            return products
-        }
+        internal suspend fun catalog(accessToken: String?): List<Product> =
+            readStorefrontCatalog(accessToken, useBundledArt = isZooGetStagingOrigin(base), post = ::postRpc)
 
         internal suspend fun serviceable(latitude: Double, longitude: Double, accessToken: String?): Boolean {
             if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return false

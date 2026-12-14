@@ -1,0 +1,120 @@
+name: Android store capture
+
+on:
+  push:
+    branches:
+      - codex/android-store-capture
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-store-capture
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ZOOGET_ANDROID_USE_CENTRAL_MIRROR: "1"
+      ZOOGET_SUPABASE_URL: ""
+      ZOOGET_SUPABASE_PUBLISHABLE_KEY: ""
+      ZOOGET_PILOT_QUOTE_SUPABASE_URL: ""
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare the isolated Android 35 emulator
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdkmanager_path=$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' -print -quit)
+          test -x "$sdkmanager_path"
+          system_image="system-images;android-35;google_apis;x86_64"
+          timeout 300 "$sdkmanager_path" --sdk_root="$ANDROID_HOME" --install emulator "$system_image"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/zooget-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'ANDROID_AVD_HOME=%s\n' "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          printf 'no\n' | "$(dirname "$sdkmanager_path")/avdmanager" create avd \
+            --name ZooGet_Store_Asset --package "$system_image" --device pixel_6 \
+            --path "$ANDROID_AVD_HOME/ZooGet_Store_Asset.avd"
+          test -f "$ANDROID_AVD_HOME/ZooGet_Store_Asset.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx ZooGet_Store_Asset
+          printf '%s/platform-tools\n' "$ANDROID_HOME" >> "$GITHUB_PATH"
+          if ! command -v magick && ! command -v convert; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends imagemagick
+          fi
+      - name: Build the customer app with offline sample data
+        working-directory: apps/android
+        run: |
+          JAVA_HOME="${JAVA_HOME_17_X64:?Missing runner JDK 17}" \
+            ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path('app/build/generated/source/buildConfig/debug/app/zooget/customer/BuildConfig.java')
+          config = path.read_text()
+          for key in ('SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'PILOT_QUOTE_SUPABASE_URL'):
+              if f'String {key} = "";' not in config:
+                  raise SystemExit(f'Expected empty {key} for screenshot capture')
+          PY
+      - name: Verify bilingual storefront, basket and order tracking
+        shell: bash
+        run: |
+          serial=emulator-5554
+          output="$RUNNER_TEMP/android-store-captures"
+          apk="apps/android/app/build/outputs/apk/debug/app-debug.apk"
+          emulator_log="$RUNNER_TEMP/emulator.log"
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd ZooGet_Store_Asset -port 5554 -no-snapshot \
+            -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > "$emulator_log" 2>&1 &
+          emulator_pid=$!
+          cleanup() {
+            result=$?
+            if [ "$result" -ne 0 ]; then
+              tail -80 "$emulator_log"
+              mkdir -p "$RUNNER_TEMP/android-capture-debug"
+              if adb -s "$serial" exec-out screencap -p > "$RUNNER_TEMP/android-capture-debug/last-screen.png"; then
+                adb -s "$serial" exec-out cat /sdcard/zooget-store-ui.xml > "$RUNNER_TEMP/android-capture-debug/last-ui.xml" || true
+              fi
+              if [ -d "$output" ]; then
+                cp -R "$output" "$RUNNER_TEMP/android-capture-debug/confirmed-frames"
+              fi
+            fi
+            adb -s "$serial" emu kill || kill "$emulator_pid" || true
+            exit "$result"
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 150); do
+            if ! kill -0 "$emulator_pid"; then
+              printf 'Emulator exited before Android boot completed\n' >&2
+              exit 1
+            fi
+            if [ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+              break
+            fi
+            sleep 2
+          done
+          apk_digest=$(sha256sum "$apk" | cut -d ' ' -f 1)
+          python3 .github/scripts/capture-android.py --serial "$serial" --apk "$apk" \
+            --sha256 "$apk_digest" --output "$output"
+          printf 'Source commit %s\nAPK SHA-256 %s\n' "$GITHUB_SHA" "$apk_digest" > "$output/provenance.txt"
+          printf 'Android source tree %s\n' "$(git rev-parse HEAD:apps/android)" >> "$output/provenance.txt"
+          printf 'Device API %s\n' "$(adb -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')" >> "$output/provenance.txt"
+          printf 'Offline in-app catalog and order fixtures\n1080 × 1920 original Android frame, 24-bit PNG export\n' >> "$output/provenance.txt"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: zooget-android-preview-screens
+          path: ${{ runner.temp }}/android-store-captures/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: failure()
+        with:
+          name: zooget-android-capture-debug
+          path: ${{ runner.temp }}/android-capture-debug/
+          if-no-files-found: ignore
+          retention-days: 1
