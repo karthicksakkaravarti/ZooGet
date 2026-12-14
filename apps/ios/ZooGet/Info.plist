@@ -48,6 +48,8 @@
 	<string>$(ZOOGET_ENABLE_DELIVERY_ADDRESS)</string>
 	<key>ZooGetPilotQuoteProjectURL</key>
 	<string>$(ZOOGET_PILOT_QUOTE_SUPABASE_URL)</string>
+	<key>ZooGetRazorpayPilotCheckout</key>
+	<string>$(ZOOGET_ENABLE_RAZORPAY_PILOT_CHECKOUT)</string>
 	<key>ZooGetStagingAccountDeletion</key>
 	<string>$(ZOOGET_ENABLE_STAGING_ACCOUNT_DELETION)</string>
 	<key>ZooGetStagingEmailSignIn</key>

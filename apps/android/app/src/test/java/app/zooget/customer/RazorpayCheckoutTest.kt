@@ -194,7 +194,8 @@ class RazorpayCheckoutTest {
             coroutineScope = scope,
             ownerId = { currentOwner },
             activeCredential = { CheckoutCredential(currentOwner, "fixture-$currentOwner") },
-            saveAttempt = { owner, attempt ->
+            saveAttempts = { owner, attempts ->
+                val attempt = attempts.singleOrNull()
                 if (!save(attempt)) {
                     false
                 } else {
@@ -202,10 +203,11 @@ class RazorpayCheckoutTest {
                     true
                 }
             },
-            settleBasket = { owner, order ->
+            settleBasket = { owner, attempt, remaining ->
                 assertEquals(currentOwner, owner)
+                assertTrue(remaining.isEmpty())
                 journal.remove(owner)
-                settlements.add(owner to order)
+                settlements.add(owner to attempt.order)
             },
             closeHold = { closedHolds.add(it) },
             now = { now },

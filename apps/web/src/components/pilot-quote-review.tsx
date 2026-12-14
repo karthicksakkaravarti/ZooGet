@@ -9,13 +9,14 @@ type QuoteReview =
   | { status: "ready" | "accepting"; offer: CheckoutQuote }
   | { status: "error"; offer?: CheckoutQuote };
 
-export function PilotQuoteReview({ reservation, client, accessToken, language, isCurrent, lockCheckout }: {
+export function PilotQuoteReview({ reservation, client, accessToken, language, isCurrent, lockCheckout, onAccepted }: {
   reservation: CheckoutReservationWithAddress;
   client: ReturnType<typeof createStorefrontClient>;
   accessToken: string;
   language: Language;
   isCurrent: () => boolean;
   lockCheckout: () => (() => void) | undefined;
+  onAccepted?: (quote: CheckoutQuote) => void;
 }) {
   const [review, setReview] = useState<QuoteReview>({ status: "idle" });
   const operation = useRef<(() => void) | undefined>(undefined);
@@ -46,6 +47,7 @@ export function PilotQuoteReview({ reservation, client, accessToken, language, i
         throw new CheckoutQuoteError("quote_mismatch");
       }
       setReview({ status: "ready", offer: result });
+      if (result.acceptedAt !== null) onAccepted?.(result);
     } catch (error) {
       if (operation.current !== finish || !isCurrent()) return;
       const code = error instanceof CheckoutQuoteError ? error.code : "unknown";
@@ -75,6 +77,6 @@ export function PilotQuoteReview({ reservation, client, accessToken, language, i
     {review.status === "ready" && (review.offer.acceptedAt
       ? <p role="status">{labels.accepted}</p>
       : <button type="button" className="primary" onClick={() => void reviewTotal(review.offer)}>{labels.accept}</button>)}
-    <p className="pilot-quote-unavailable">{labels.unavailable}</p>
+    {!onAccepted && <p className="pilot-quote-unavailable">{labels.unavailable}</p>}
   </section>;
 }

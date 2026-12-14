@@ -26,12 +26,12 @@ type RazorpayOptions = {
   handler: (receipt: RazorpayReceipt) => void;
   modal: { ondismiss: () => void };
 };
-type RazorpayCheckout = { open(): void; close?(): void; on(event: "payment.failed", report: () => void): void };
+export type RazorpayCheckout = { open(): void; close?(): void; on(event: "payment.failed", report: () => void): void };
 type RazorpayConstructor = new (options: RazorpayOptions) => RazorpayCheckout;
 
 let razorpayLoading: Promise<RazorpayConstructor> | undefined;
 
-function loadRazorpay(): Promise<RazorpayConstructor> {
+export function loadRazorpay(): Promise<RazorpayConstructor> {
   const browser = window as Window & { Razorpay?: RazorpayConstructor };
   if (browser.Razorpay) return Promise.resolve(browser.Razorpay);
   if (razorpayLoading) return razorpayLoading;
@@ -62,7 +62,9 @@ function loadRazorpay(): Promise<RazorpayConstructor> {
 }
 
 function paymentError(error: unknown): PaymentError {
-  return error instanceof CheckoutPaymentError ? error.code : "unknown";
+  if (!(error instanceof CheckoutPaymentError)) return "unknown";
+  return (["forbidden", "payment_disabled", "payment_pending", "reservation_expired"] as const)
+    .find(code => code === error.code) ?? "unknown";
 }
 
 export function SandboxPayment({ reservation, releasePending, client, accessToken, labels, lockPayment, onConfirmed }: {

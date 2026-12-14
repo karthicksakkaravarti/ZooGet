@@ -28,10 +28,12 @@ final class NativeRazorpayCheckout: NSObject, RazorpayPaymentCompletionProtocolW
         self.completion = completion
     }
 
-    static func present(keyID: String, orderID: String, amountPaise: Int, expiresAt: Date) async -> Outcome {
+    static func present(
+        keyID: String, orderID: String, amountPaise: Int, expiresAt: Date, mode: RazorpayPaymentMode
+    ) async -> Outcome {
         let remaining = expiresAt.timeIntervalSinceNow
         guard active == nil, !Task.isCancelled, remaining.isFinite, remaining > 0, amountPaise >= 100,
-              keyID.range(of: #"^rzp_test_[A-Za-z0-9]+$"#, options: .regularExpression) != nil,
+              mode.acceptsKey(keyID),
               orderID.range(of: #"^order_[A-Za-z0-9]{1,64}$"#, options: .regularExpression) != nil,
               let presenter = foregroundPresenter() else {
             return .unavailable
@@ -50,7 +52,7 @@ final class NativeRazorpayCheckout: NSObject, RazorpayPaymentCompletionProtocolW
                 "amount": amountPaise,
                 "currency": "INR",
                 "name": "ZooGet",
-                "description": "ZooGet Test Mode",
+                "description": mode == .pilotLive ? "ZooGet order" : "ZooGet Test Mode",
                 "timeout": timeout,
                 "theme": ["color": "#0B2245"]
             ], displayController: presenter)

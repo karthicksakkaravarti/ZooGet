@@ -4,9 +4,10 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, common } from './theme';
 import type { usePilotCheckoutQuote } from './usePilotCheckoutQuote';
 
-export function PilotCheckoutQuotePanel({ checkoutQuote, language }: {
+export function PilotCheckoutQuotePanel({ checkoutQuote, language, paymentConfigured = false }: {
   checkoutQuote: NonNullable<ReturnType<typeof usePilotCheckoutQuote>>;
   language: Language;
+  paymentConfigured?: boolean;
 }) {
   const t = pilotCheckoutQuoteCopy[language];
   const { state, load, accept } = checkoutQuote;
@@ -48,7 +49,7 @@ export function PilotCheckoutQuotePanel({ checkoutQuote, language }: {
           <Text style={common.buttonText}>{retry ? t.retry : action}</Text>
         </Pressable>
       )}
-      <Text style={common.muted}>{t.unavailable}</Text>
+      {!paymentConfigured && <Text style={common.muted}>{t.unavailable}</Text>}
     </View>
   );
 }

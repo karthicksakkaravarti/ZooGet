@@ -18,6 +18,7 @@ type Services =
       stagingAccountDeletionEnabled: boolean;
       deliveryAddressEnabled: boolean;
       pilotCheckoutQuoteEnabled: boolean;
+      pilotRazorpayProjectUrl: string | null;
       stagingRazorpayCheckoutEnabled: boolean;
     };
 
@@ -36,7 +37,9 @@ function configureServices(): Services {
     );
     const stagingAddressEnabled = isStaging && process.env.EXPO_PUBLIC_ENABLE_DELIVERY_ADDRESS === '1';
     const pilotCheckoutQuoteEnabled = isPilotCheckoutQuoteEnabled(url, process.env.EXPO_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL);
-    const storefront = createStorefrontClient({ url, publishableKey });
+    const pilotRazorpayProjectUrl = pilotCheckoutQuoteEnabled && customerAuthStorage &&
+      process.env.EXPO_PUBLIC_ENABLE_RAZORPAY_PILOT_CHECKOUT === '1' ? url : null;
+    const storefront = createStorefrontClient({ url, publishableKey, ...(pilotRazorpayProjectUrl && { pilotPaymentProjectUrl: pilotRazorpayProjectUrl }) });
     const { auth } = createClient(url, publishableKey, {
       auth: {
         autoRefreshToken: !stagingAccountDeletionEnabled,
@@ -48,7 +51,8 @@ function configureServices(): Services {
     });
 
     return {
-      kind: 'connected', auth, storefront, isStaging, stagingEmailSignIn, stagingAccountDeletionEnabled, pilotCheckoutQuoteEnabled,
+      kind: 'connected', auth, storefront, isStaging, stagingEmailSignIn, stagingAccountDeletionEnabled,
+      pilotCheckoutQuoteEnabled, pilotRazorpayProjectUrl,
       deliveryAddressEnabled: stagingAddressEnabled || pilotCheckoutQuoteEnabled,
       stagingRazorpayCheckoutEnabled: stagingAddressEnabled && stagingEmailSignIn &&
         process.env.EXPO_PUBLIC_ENABLE_STAGING_RAZORPAY_CHECKOUT === '1',

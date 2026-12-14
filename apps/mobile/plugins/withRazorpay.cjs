@@ -52,8 +52,14 @@ end
   });
 
   return withAndroidManifest(config, (mod) => {
-    const enabled = process.env.EXPO_PUBLIC_ENABLE_STAGING_RAZORPAY_CHECKOUT === '1' &&
-      process.env.EXPO_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, '') === 'https://ylmsejecbgavymaqscjt.supabase.co' &&
+    const stagingUrl = 'https://ylmsejecbgavymaqscjt.supabase.co';
+    const url = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() ?? '';
+    const staging = process.env.EXPO_PUBLIC_ENABLE_STAGING_RAZORPAY_CHECKOUT === '1' &&
+      url.replace(/\/+$/, '') === stagingUrl;
+    const pilot = process.env.EXPO_PUBLIC_ENABLE_RAZORPAY_PILOT_CHECKOUT === '1' && url !== stagingUrl &&
+      /^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(url) &&
+      url === process.env.EXPO_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL?.trim();
+    const enabled = (staging || pilot) &&
       /^sb_publishable_[A-Za-z0-9_-]+$/.test(process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ?? '');
     const manifest = mod.modResults.manifest;
     manifest.$['xmlns:tools'] = 'http://schemas.android.com/tools';

@@ -113,6 +113,9 @@ export type CheckoutPaymentConfirmation = {
   providerSignature: string;
 };
 
+export type PilotCheckoutPaymentScope = Pick<CheckoutQuote, "reservationId" | "quoteId" | "payablePaise">;
+export type PilotCheckoutPayment = CheckoutPayment & { mode: "live"; quoteId: string };
+
 const orderStatuses = ["confirmed", "picking", "packed", "out_for_delivery", "delivered"] as const;
 const operationsOverviewQueueKeys = [
   "confirmed", "picking", "packed", "out_for_delivery", "stock_discrepancies", "payment_review", "order_support"
@@ -567,15 +570,19 @@ export class CheckoutQuoteError extends Error {
 }
 
 const knownPaymentErrors = ["payment_disabled", "forbidden", "reservation_expired", "payment_pending"] as const;
-export type CheckoutPaymentErrorCode = (typeof knownPaymentErrors)[number] | "unknown";
+const pilotPaymentErrors = [...knownPaymentErrors, "checkout_closed", "quote_required", "quote_mismatch",
+  "payment_mismatch", "unauthorized", "invalid_request"] as const;
+export type CheckoutPaymentErrorCode = (typeof pilotPaymentErrors)[number] | "unknown";
 
 export class CheckoutPaymentError extends Error {
   readonly code: CheckoutPaymentErrorCode;
+  readonly httpStatus?: number;
 
-  constructor(code: CheckoutPaymentErrorCode) {
+  constructor(code: CheckoutPaymentErrorCode, httpStatus?: number) {
     super(code);
     this.name = "CheckoutPaymentError";
     this.code = code;
+    this.httpStatus = httpStatus;
   }
 }
 
@@ -713,7 +720,7 @@ function parseCheckoutQuote(data: unknown, reservationId: string, quoteId?: stri
   };
 }
 
-function parsePayment(data: unknown, expectedReservation: string): CheckoutPayment {
+function parsePayment(data: unknown, expectedReservation: string, live = false): CheckoutPayment {
   if (!isRecord(data)) throw new CheckoutPaymentError("unknown");
   const { reservationId, status, orderId, amountPaise, currency, gateway } = data;
   if (reservationId !== expectedReservation || currency !== "INR" || typeof amountPaise !== "number" ||
@@ -722,18 +729,18 @@ function parsePayment(data: unknown, expectedReservation: string): CheckoutPayme
       (status === "confirmed" ? typeof orderId !== "string" || !orderId : orderId !== null)) {
     throw new CheckoutPaymentError("unknown");
   }
-  let sandboxGateway: CheckoutPayment["gateway"] = null;
+  let verifiedGateway: CheckoutPayment["gateway"] = null;
   if (gateway !== null) {
     if (status !== "pending" || !isRecord(gateway) ||
-        typeof gateway.keyId !== "string" || !/^rzp_test_[A-Za-z0-9]+$/.test(gateway.keyId) ||
-        typeof gateway.orderId !== "string" || !/^order_[A-Za-z0-9]+$/.test(gateway.orderId)) {
+        typeof gateway.keyId !== "string" || !(live ? /^rzp_live_[A-Za-z0-9]+$/ : /^rzp_test_[A-Za-z0-9]+$/).test(gateway.keyId) ||
+        typeof gateway.orderId !== "string" || !(live ? /^order_[A-Za-z0-9]{1,64}$/ : /^order_[A-Za-z0-9]+$/).test(gateway.orderId)) {
       throw new CheckoutPaymentError("unknown");
     }
-    sandboxGateway = { keyId: gateway.keyId, orderId: gateway.orderId };
+    verifiedGateway = { keyId: gateway.keyId, orderId: gateway.orderId };
   }
   return {
     reservationId: expectedReservation, status, orderId: typeof orderId === "string" ? orderId : null, amountPaise, currency,
-    gateway: sandboxGateway
+    gateway: verifiedGateway
   };
 }
 
@@ -1269,10 +1276,13 @@ function parseItemRefundOrder(row: unknown): ItemRefundOrder {
   return { orderId: order_id, createdAt: created_at, subtotalPaise: subtotal_paise, items, refunds };
 }
 
-export function createStorefrontClient({ url, publishableKey }: { url: string; publishableKey: string }) {
+export function createStorefrontClient({ url, publishableKey, pilotPaymentProjectUrl }: {
+  url: string; publishableKey: string; pilotPaymentProjectUrl?: string;
+}) {
   const base = url.replace(/\/+$/, "");
 
-  async function postJson(path: string, params: Record<string, unknown>, accessToken?: string, timeoutMs = 8_000) {
+  async function postJson(path: string, params: Record<string, unknown>, accessToken?: string, timeoutMs = 8_000,
+    redirect?: RequestRedirect) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -1284,7 +1294,8 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
         },
         body: JSON.stringify(params),
-        signal: controller.signal
+        signal: controller.signal,
+        ...(redirect && { redirect })
       });
       const data: unknown = await response.json().catch(() => null);
       return { ok: response.ok, status: response.status, data };
@@ -1350,6 +1361,53 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
       if (ok) return parsePayment(data, params.reservationId);
       const code = isRecord(data) ? knownPaymentErrors.find((candidate) => candidate === data.code) : undefined;
       throw new CheckoutPaymentError(code ?? "unknown");
+    } catch (error) {
+      if (error instanceof CheckoutPaymentError) throw error;
+      throw new CheckoutPaymentError("unknown");
+    }
+  }
+
+  async function pilotPaymentRequest(
+    action: "start" | "status" | "confirm", scope: PilotCheckoutPaymentScope, accessToken: string,
+    confirmation?: CheckoutPaymentConfirmation
+  ): Promise<PilotCheckoutPayment> {
+    if (url !== url.trim() || !isPilotCheckoutQuoteEnabled(url, pilotPaymentProjectUrl)) {
+      throw new CheckoutPaymentError("payment_disabled");
+    }
+    if (!accessToken) throw new CheckoutPaymentError("unauthorized");
+    const reservationId = typeof scope?.reservationId === "string" ? scope.reservationId.toLowerCase() : undefined;
+    const quoteId = typeof scope?.quoteId === "string" ? scope.quoteId.toLowerCase() : undefined;
+    if (!isCheckoutQuoteUuid(reservationId) || !isCheckoutQuoteUuid(quoteId) ||
+        !Number.isSafeInteger(scope.payablePaise) || scope.payablePaise < 100) {
+      throw new CheckoutPaymentError("invalid_request");
+    }
+
+    const body: Record<string, string> = { action, reservationId, quoteId };
+    if (action === "confirm") {
+      if (typeof confirmation?.reservationId !== "string" || confirmation.reservationId.toLowerCase() !== reservationId ||
+          typeof confirmation.providerOrderId !== "string" || typeof confirmation.providerPaymentId !== "string" ||
+          typeof confirmation.providerSignature !== "string" ||
+          !/^order_[A-Za-z0-9]{1,64}$/.test(confirmation.providerOrderId) ||
+          !/^pay_[A-Za-z0-9]{1,64}$/.test(confirmation.providerPaymentId) ||
+          !/^[A-Fa-f0-9]{64}$/.test(confirmation.providerSignature)) throw new CheckoutPaymentError("invalid_request");
+      body.providerOrderId = confirmation.providerOrderId;
+      body.providerPaymentId = confirmation.providerPaymentId;
+      body.providerSignature = confirmation.providerSignature;
+    }
+
+    try {
+      const { ok, status, data } = await postJson("/functions/v1/pilot-checkout-payment", body, accessToken, 30_000, "error");
+      if (!ok) {
+        const code = isRecord(data) && isMember(data.code, pilotPaymentErrors) ? data.code : undefined;
+        throw new CheckoutPaymentError(code ?? (status === 401 ? "unauthorized" : "unknown"), status);
+      }
+      if (!isRecord(data) || data.mode !== "live" || data.quoteId !== quoteId || data.amountPaise !== scope.payablePaise) {
+        throw new CheckoutPaymentError("unknown");
+      }
+      const payment = parsePayment(data, reservationId, true);
+      if ((payment.gateway !== null) !== (action === "start" && payment.status === "pending") ||
+          (payment.status === "confirmed" && !isCheckoutQuoteUuid(payment.orderId))) throw new CheckoutPaymentError("unknown");
+      return { ...payment, mode: "live", quoteId };
     } catch (error) {
       if (error instanceof CheckoutPaymentError) throw error;
       throw new CheckoutPaymentError("unknown");
@@ -1596,6 +1654,18 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
 
     getPaymentStatus(reservationId: string, accessToken: string) {
       return paymentRequest("status", { reservationId }, accessToken);
+    },
+
+    startPilotCheckoutPayment(scope: PilotCheckoutPaymentScope, accessToken: string) {
+      return pilotPaymentRequest("start", scope, accessToken);
+    },
+
+    getPilotCheckoutPayment(scope: PilotCheckoutPaymentScope, accessToken: string) {
+      return pilotPaymentRequest("status", scope, accessToken);
+    },
+
+    confirmPilotCheckoutPayment(scope: PilotCheckoutPaymentScope, confirmation: CheckoutPaymentConfirmation, accessToken: string) {
+      return pilotPaymentRequest("confirm", scope, accessToken, confirmation);
     },
 
     async getOrders(accessToken: string) {

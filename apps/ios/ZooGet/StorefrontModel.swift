@@ -16,7 +16,7 @@ final class StorefrontModel {
     let configuration: StorefrontConfiguration
     let account: PhoneAccountModel?
     private let checkout: BasketReservation?
-    private let razorpayCheckout: RazorpayTestCheckout?
+    private let razorpayCheckout: RazorpayPaymentFlow?
     private(set) var catalog: Catalog
     private var catalogSessionID: UUID?
     private var catalogRequestID: UUID?
@@ -58,8 +58,8 @@ final class StorefrontModel {
             account = PhoneAccountModel(client: PhoneAuthClient(baseURL: client.baseURL, key: client.key), defaults: defaults)
 #endif
             checkout = BasketReservation(client: client)
-            let payments = client.razorpayTestPaymentClient
-            razorpayCheckout = payments.enabled ? RazorpayTestCheckout(client: payments, defaults: defaults) : nil
+            let payments = client.razorpayPaymentClient
+            razorpayCheckout = payments.enabled ? RazorpayPaymentFlow(client: payments, defaults: defaults) : nil
         }
         account?.onRevokedStagingDeletionReturn = { [weak self] ownerID in
             self?.clearRevokedCheckoutData(for: ownerID)
@@ -212,6 +212,7 @@ final class StorefrontModel {
     }
 
     var usesRazorpayCheckout: Bool {
+        if pilotPaymentConfigured { return account?.activeSession != nil }
         guard razorpayCheckout != nil, account?.allowsStagingEmailSignIn == true,
               account?.activeSession?.email != nil else { return false }
         switch testCheckoutState {
@@ -220,18 +221,24 @@ final class StorefrontModel {
         }
     }
 
-    private var pendingRazorpayPayment: RazorpayTestPaymentAttempt? {
+    var pilotPaymentConfigured: Bool {
+        guard case let .connected(client) = configuration else { return false }
+        return client.razorpayPaymentClient.enabled && client.razorpayPaymentClient.mode == .pilotLive
+    }
+
+    private var pendingRazorpayPayment: RazorpayPaymentAttempt? {
         razorpayCheckout?.pending(for: basketKey)
     }
 
-    var razorpayPaymentState: RazorpayTestCheckout.State {
+    var razorpayPaymentState: RazorpayPaymentFlow.State {
         razorpayCheckout?.state(for: basketKey) ?? .idle
     }
 
     var razorpayPaymentBusy: Bool {
+        if razorpayCheckout?.checkingPrevious == true { return true }
         switch razorpayPaymentState {
-        case .working, .presenting: true
-        default: false
+        case .working, .presenting: return true
+        default: return false
         }
     }
 
@@ -247,12 +254,51 @@ final class StorefrontModel {
         default: break
         }
         if let pendingRazorpayPayment { return pendingRazorpayPayment.expiresAt > .now }
+        if pilotPaymentConfigured { return false }
         if case let .held(reservation, _) = checkoutState { return reservation.expiresAt > .now }
         return false
     }
 
+    func canPayPilotQuote(_ quote: PilotCheckoutQuote) -> Bool {
+        guard pilotPaymentConfigured, usesRazorpayCheckout, !razorpayPaymentBusy,
+              account?.isBusy == false, pendingRazorpayPayment == nil,
+              case let .held(hold, _) = checkoutState, quote.acceptedAt != nil else { return false }
+        return quote.matches(hold)
+    }
+
     var canReconcileRazorpayPayment: Bool {
         usesRazorpayCheckout && pendingRazorpayPayment != nil && !razorpayPaymentBusy && account?.isBusy == false
+    }
+
+    var pilotPaymentExpiry: Date? {
+        pilotPaymentConfigured ? pendingRazorpayPayment?.expiresAt : nil
+    }
+
+    var previousPilotPayments: [RazorpayPaymentAttempt] {
+        razorpayCheckout?.previous(for: basketKey) ?? []
+    }
+
+    func previousPilotPaymentState(_ reservationID: UUID) -> RazorpayPaymentFlow.State {
+        razorpayCheckout?.previousState(for: reservationID, scope: basketKey) ?? .idle
+    }
+
+    func continuePilotShopping() {
+        guard let basketKey, account?.isBusy == false else { return }
+        razorpayCheckout?.continueShopping(scope: basketKey)
+        checkout?.expireIfNeeded()
+    }
+
+    func checkPreviousPilotPayment(_ reservationID: UUID) async {
+        guard let scope = basketKey, let account, let sessionID = activeSessionID,
+              !razorpayPaymentBusy, account.isBusy == false else { return }
+        await account.restoreSession()
+        guard activeSessionID == sessionID, basketKey == scope, let session = account.activeSession else { return }
+        await razorpayCheckout?.reconcilePrevious(reservationID: reservationID, scope: scope, accessToken: session.accessToken)
+    }
+
+    func acknowledgePreviousPilotPayment(_ reservationID: UUID) {
+        guard let basketKey, !razorpayPaymentBusy else { return }
+        razorpayCheckout?.acknowledgePrevious(reservationID: reservationID, scope: basketKey)
     }
 
     private var testOrderAttemptKey: String? {
@@ -448,14 +494,18 @@ final class StorefrontModel {
         }
     }
 
-    func payWithRazorpay() async {
-        guard canStartRazorpayPayment, let razorpayCheckout, let scope = basketKey,
+    func payWithRazorpay(acceptedQuote: PilotCheckoutQuote? = nil) async {
+        guard acceptedQuote.map(canPayPilotQuote) ?? canStartRazorpayPayment,
+              let razorpayCheckout, let scope = basketKey,
               let account, let sessionID = activeSessionID else { return }
         await account.restoreSession()
-        guard canStartRazorpayPayment, activeSessionID == sessionID, basketKey == scope,
+        guard acceptedQuote.map(canPayPilotQuote) ?? canStartRazorpayPayment,
+              activeSessionID == sessionID, basketKey == scope,
               let session = account.activeSession else { return }
 
-        let result = await razorpayCheckout.start(reservation, scope: scope, accessToken: session.accessToken)
+        let result = await razorpayCheckout.start(
+            reservation, acceptedQuote: acceptedQuote, scope: scope, accessToken: session.accessToken
+        )
         if let result {
             acceptRazorpayConfirmation(result, scope: scope, sessionID: sessionID)
             return
@@ -484,7 +534,7 @@ final class StorefrontModel {
         }
         if case let .completed(receipt) = outcome {
             let result = await razorpayCheckout.confirm(
-                RazorpayTestPaymentReceipt(
+                RazorpayPaymentReceipt(
                     providerOrderID: receipt.orderID, providerPaymentID: receipt.paymentID, signature: receipt.signature
                 ), presentation: presentation, scope: scope, accessToken: current.accessToken
             )
@@ -512,19 +562,29 @@ final class StorefrontModel {
         checkout?.expireIfNeeded()
     }
 
-    private func presentRazorpay(_ presentation: RazorpayTestPaymentPresentation) async -> NativeRazorpayCheckout.Outcome {
+    private func presentRazorpay(_ presentation: RazorpayPaymentPresentation) async -> NativeRazorpayCheckout.Outcome {
         await NativeRazorpayCheckout.present(
             keyID: presentation.keyID, orderID: presentation.providerOrderID,
-            amountPaise: presentation.amountPaise, expiresAt: presentation.expiresAt
+            amountPaise: presentation.amountPaise, expiresAt: presentation.expiresAt, mode: presentation.mode
         )
     }
 
-    private func acceptRazorpayConfirmation(_ result: RazorpayTestCheckout.Confirmation, scope: String, sessionID: UUID) {
+    private func acceptRazorpayConfirmation(_ result: RazorpayPaymentFlow.Confirmation, scope: String, sessionID: UUID) {
         guard activeSessionID == sessionID, basketKey == scope, let session = account?.activeSession else { return }
-        finishPaidBasket(
-            reservationID: result.attempt.reservationID, productIDs: result.attempt.productIDs,
-            scope: scope, ownerID: session.ownerID
-        )
+        if let purchased = result.attempt.productQuantities {
+            if reservation?.id == result.attempt.reservationID ||
+                (reservation == nil && result.attempt.expiresAt > .now) {
+                let remaining = quantities.filter { purchased[$0.key.lowercased()] != $0.value }
+                defaults.set(remaining, forKey: scope)
+                savedBaskets[scope] = remaining
+                checkout?.finishTestOrder(for: session.ownerID, reservationID: result.attempt.reservationID)
+            }
+        } else {
+            finishPaidBasket(
+                reservationID: result.attempt.reservationID, productIDs: result.attempt.productIDs,
+                scope: scope, ownerID: session.ownerID
+            )
+        }
         razorpayCheckout?.acknowledgeConfirmation(result, scope: scope)
     }
 

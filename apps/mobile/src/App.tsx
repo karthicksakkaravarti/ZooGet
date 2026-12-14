@@ -31,6 +31,7 @@ import { services } from './services';
 import { colors, common } from './theme';
 import { type VerifiedLocation, useBasketReservation } from './useBasketReservation';
 import { usePilotCheckoutQuote } from './usePilotCheckoutQuote';
+import { usePilotPayment } from './usePilotPayment';
 import { useStagingPayment } from './useStagingPayment';
 
 const categories = ['all', 'pantry', 'produce', 'household'] as const;
@@ -153,19 +154,25 @@ function Storefront({ language, session, onChangeLanguage, onDeleteAccount, acco
   );
   const checkoutQuote = usePilotCheckoutQuote(session, checkout.state.kind === 'held' ? checkout.state.reservation : null);
   const restoreBasket = useCallback((quantities: PendingTestPayment['quantities']) => setBasket(quantities), []);
-  const payment = useStagingPayment(
+  function settlePayment(attempt: Pick<PendingTestPayment, 'id' | 'quantities'>, confirmed: boolean) {
+    checkout.complete(attempt.id);
+    if (confirmed) {
+      setBasket((current) => removePurchasedItems(current, attempt.quantities));
+      setLoadAttempt((version) => version + 1);
+    }
+  }
+  const held = checkout.state.kind === 'held' ? checkout.reservation : null;
+  const quoteState = checkoutQuote?.state;
+  const acceptedQuote = quoteState?.kind === 'ready' && quoteState.quote.acceptedAt !== null ? quoteState.quote : null;
+  const pilotPayment = usePilotPayment(session, held, acceptedQuote, language, restoreBasket, settlePayment);
+  const stagingPayment = useStagingPayment(
     session,
-    checkout.state.kind === 'held' ? checkout.reservation : null,
+    held,
     language,
     restoreBasket,
-    (attempt, confirmed) => {
-      checkout.complete(attempt.id);
-      if (confirmed) {
-        setBasket((current) => removePurchasedItems(current, attempt.quantities));
-        setLoadAttempt((version) => version + 1);
-      }
-    },
+    settlePayment,
   );
+  const payment = pilotPayment.configured ? pilotPayment : stagingPayment;
   const locked = checkout.locked || payment.locked;
   const itemCount = (payment.pending ? Object.values(payment.pending.quantities) :
     (checkout.reservation?.items ?? basketLines).map(({ quantity }) => quantity))
@@ -368,7 +375,7 @@ function Storefront({ language, session, onChangeLanguage, onDeleteAccount, acco
 
       <View style={styles.basketBar}>
         <Text style={[common.muted, styles.basketNotice]}>
-          {pilotQuoteEnabled ? pilotCheckoutQuoteCopy[language].unavailable :
+          {pilotQuoteEnabled ? pilotCheckoutQuoteCopy[language][pilotPayment.configured ? 'title' : 'unavailable'] :
             payment.configured ? checkoutCopy[language].testMode : t.orderingPaused}
         </Text>
         <Pressable
@@ -388,7 +395,8 @@ function Storefront({ language, session, onChangeLanguage, onDeleteAccount, acco
         signedIn={Boolean(session)}
         checkout={checkout}
         checkoutQuote={checkoutQuote}
-        payment={payment}
+        payment={stagingPayment}
+        pilotPayment={pilotPayment}
         addressEnabled={addressEnabled}
         address={deliveryAddress}
         locationReady={Boolean(verifiedLocation)}

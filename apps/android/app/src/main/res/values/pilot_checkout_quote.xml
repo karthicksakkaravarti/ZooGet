@@ -11,4 +11,14 @@
     <string name="pilot_quote_accepting">Accepting quote…</string>
     <string name="pilot_quote_failed">Could not confirm the quote. Try again.</string>
     <string name="pilot_quote_payment_unavailable">Payment is currently unavailable.</string>
+    <string name="pilot_payment_review_first">Review your checkout total before paying.</string>
+    <string name="pilot_payment_pay">Pay %1$s</string>
+    <string name="pilot_payment_resume">Resume payment</string>
+    <string name="pilot_payment_saved_total">Payment total %1$s</string>
+    <string name="pilot_payment_recover">Check the payment status. You can resume payment while the hold is active.</string>
+    <string name="pilot_payment_confirmed">Payment confirmed for order #%1$s.</string>
+    <string name="pilot_payment_refund_required">This payment needs a refund. Contact ZooGet support.</string>
+    <string name="pilot_payment_expired_without_binding">The checkout hold expired before payment could open.</string>
+    <string name="pilot_payment_previous">Previous payment #%1$s</string>
+    <string name="pilot_payment_previous_pending">Check the status of this payment.</string>
 </resources>

@@ -4,8 +4,19 @@ import java.net.URI
 import java.util.UUID
 import org.json.JSONObject
 
-internal data class RazorpayPaymentGateway(val keyId: String, val orderId: String) {
-    fun isValid(): Boolean = razorpayTestKeyPattern.matches(keyId) && razorpayOrderPattern.matches(orderId)
+internal enum class RazorpayPaymentMode { Test, Pilot }
+
+internal data class RazorpayPaymentGateway(
+    val keyId: String,
+    val orderId: String,
+    val mode: RazorpayPaymentMode = RazorpayPaymentMode.Test,
+) {
+    fun isValid(): Boolean = keyPattern().matches(keyId) && validRazorpayOrder(orderId)
+
+    private fun keyPattern(): Regex = when (mode) {
+        RazorpayPaymentMode.Test -> razorpayTestKeyPattern
+        RazorpayPaymentMode.Pilot -> razorpayLiveKeyPattern
+    }
 }
 
 internal data class RazorpayPaymentReceipt(val orderId: String, val paymentId: String, val signature: String) {
@@ -19,15 +30,18 @@ internal sealed interface RazorpayPaymentStatus {
     data object RefundRequired : RazorpayPaymentStatus
 }
 
-internal enum class RazorpayPaymentFailure { Expired, Disabled, Forbidden, Unauthorized, Pending, Mismatch }
+internal enum class RazorpayPaymentFailure { Expired, Disabled, Forbidden, Unauthorized, Pending, Mismatch, BindingMissing }
 
 internal class RazorpayPaymentRejected(val failure: RazorpayPaymentFailure) : Exception()
 
 private val razorpayTestKeyPattern = Regex("rzp_test_[A-Za-z0-9]+")
+private val razorpayLiveKeyPattern = Regex("rzp_live_[A-Za-z0-9]+")
 private val razorpayOrderPattern = Regex("order_[A-Za-z0-9]{1,64}")
 private val razorpayPaymentPattern = Regex("pay_[A-Za-z0-9]{1,64}")
 private val razorpaySignaturePattern = Regex("[0-9a-fA-F]{64}")
 private val supabasePublishableKeyPattern = Regex("sb_publishable_[A-Za-z0-9_-]+")
+
+internal fun validRazorpayOrder(id: String): Boolean = razorpayOrderPattern.matches(id)
 
 internal fun razorpayTestPaymentAllowed(
     base: URI,
@@ -39,8 +53,19 @@ internal fun razorpayTestPaymentAllowed(
 
 internal class RazorpayTestPaymentClient(
     private val post: suspend (body: JSONObject, accessToken: String) -> StorefrontReply,
-) {
+) : RazorpayPaymentClient {
+    override val mode = RazorpayPaymentMode.Test
+
     private enum class Action(val value: String) { Start("start"), Status("status"), Confirm("confirm") }
+
+    override suspend fun start(attempt: RazorpayOrderAttempt, accessToken: String) =
+        start(attempt.order.reservationId, attempt.order.subtotalPaise, accessToken)
+
+    override suspend fun status(attempt: RazorpayOrderAttempt, accessToken: String) =
+        status(attempt.order.reservationId, attempt.order.subtotalPaise, accessToken)
+
+    override suspend fun confirm(attempt: RazorpayOrderAttempt, receipt: RazorpayPaymentReceipt, accessToken: String) =
+        confirm(attempt.order.reservationId, attempt.order.subtotalPaise, receipt, accessToken)
 
     suspend fun start(reservationId: UUID, subtotalPaise: Long, accessToken: String): RazorpayPaymentStatus =
         request(Action.Start, reservationId, subtotalPaise, accessToken)
@@ -135,7 +160,7 @@ internal class RazorpayTestPaymentClient(
     }
 }
 
-private fun JSONObject.paymentUuid(field: String): UUID {
+internal fun JSONObject.paymentUuid(field: String): UUID {
     val raw = opt(field) as? String ?: error("Invalid test payment identifier")
     return UUID.fromString(raw).also { require(raw.equals(it.toString(), ignoreCase = true)) }
 }

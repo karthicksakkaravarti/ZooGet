@@ -15,6 +15,22 @@ struct RazorpayCheckoutCopy {
 }
 
 extension Language {
+    var pilotRazorpayCheckoutCopy: RazorpayCheckoutCopy {
+        let shared = razorpayCheckoutCopy
+        return RazorpayCheckoutCopy(
+            label: self == .tamil ? "Razorpay கட்டணம்" : "Razorpay checkout",
+            note: self == .tamil ? "உங்கள் ஆர்டருக்கான கட்டணம் வசூலிக்கப்படும்." : "Razorpay will charge the accepted total.",
+            pay: self == .tamil ? "செலுத்து" : "Pay",
+            checking: shared.checking, opening: shared.opening,
+            pending: self == .tamil ? "கட்டணத்தின் நிலையைச் சரிபார்க்கவும்." : "Check the status of this payment before trying again.",
+            checkStatus: shared.checkStatus,
+            confirmed: self == .tamil ? "கட்டணம் உறுதியானது" : "Payment confirmed",
+            refundReview: self == .tamil ? "ஆர்டரை நிறைவேற்ற முடியவில்லை. கட்டணத் திருப்பம் பரிசீலிக்கப்படுகிறது."
+                : "The order couldn’t be fulfilled. Your payment is in refund review.",
+            expired: shared.expired, returnToBasket: shared.returnToBasket
+        )
+    }
+
     var razorpayCheckoutCopy: RazorpayCheckoutCopy {
         switch self {
         case .english:
@@ -40,8 +56,18 @@ extension Language {
         }
     }
 
-    func razorpayCheckoutError(_ error: RazorpayTestPaymentError) -> String {
-        switch error {
+    func razorpayCheckoutError(_ error: RazorpayPaymentError, pilot: Bool = false) -> String {
+        if pilot {
+            switch error {
+            case .disabled, .forbidden:
+                return self == .tamil ? "கட்டணம் தற்காலிகமாகக் கிடைக்கவில்லை." : "Checkout is temporarily unavailable."
+            case .unauthorized:
+                return self == .tamil ? "கட்டணத்தைச் சரிபார்க்க மீண்டும் உள்நுழையுங்கள்." : "Sign in again to check your payment."
+            case .expired, .unbound, .paymentPending, .invalidResponse, .requestFailed:
+                return pilotRazorpayCheckoutCopy.pending
+            }
+        }
+        return switch error {
         case .disabled:
             self == .tamil ? "சோதனைக் கட்டணம் தற்காலிகமாகக் கிடைக்கவில்லை." : "Test payments are temporarily unavailable."
         case .forbidden:
@@ -49,7 +75,7 @@ extension Language {
                 : "Use your approved staging customer account to pay in Test Mode."
         case .unauthorized:
             self == .tamil ? "கட்டணத்தைச் சரிபார்க்க மீண்டும் உள்நுழையுங்கள்." : "Sign in again to check the test payment."
-        case .expired:
+        case .expired, .unbound:
             checkoutNotice(.reservationExpired)
         case .paymentPending, .invalidResponse, .requestFailed:
             self == .tamil ? "சோதனைக் கட்டணத்தை உறுதிப்படுத்த முடியவில்லை. அதன் நிலையைச் சரிபார்த்து மீண்டும் முயலுங்கள்."

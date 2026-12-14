@@ -16,6 +16,10 @@ val stagingAccountDeletion = providers.environmentVariable("ZOOGET_ENABLE_STAGIN
 val deliveryAddress = providers.environmentVariable("ZOOGET_ENABLE_DELIVERY_ADDRESS").orNull == "1"
 val stagingTestCheckout = providers.environmentVariable("ZOOGET_ENABLE_STAGING_TEST_CHECKOUT").orNull == "1"
 val stagingRazorpayCheckout = providers.environmentVariable("ZOOGET_ENABLE_STAGING_RAZORPAY_CHECKOUT").orNull == "1"
+val pilotRazorpayCheckout = providers.environmentVariable("ZOOGET_ENABLE_RAZORPAY_PILOT_CHECKOUT").orNull == "1"
+val razorpaySdkEnabled = stagingRazorpayCheckout || (pilotRazorpayCheckout && supabaseKey.isNotEmpty() &&
+    supabaseUrl == pilotQuoteSupabaseUrl && supabaseUrl != "https://ylmsejecbgavymaqscjt.supabase.co" &&
+    Regex("https://[a-z0-9]{20}\\.supabase\\.co").matches(supabaseUrl))
 
 fun isPublicSupabaseKey(key: String): Boolean {
     if (key.startsWith("sb_publishable_")) return true
@@ -50,8 +54,9 @@ android {
         buildConfigField("boolean", "ENABLE_DELIVERY_ADDRESS", deliveryAddress.toString())
         buildConfigField("boolean", "ENABLE_STAGING_TEST_CHECKOUT", stagingTestCheckout.toString())
         buildConfigField("boolean", "ENABLE_STAGING_RAZORPAY_CHECKOUT", stagingRazorpayCheckout.toString())
-        manifestPlaceholders["razorpayCheckoutEnabled"] = stagingRazorpayCheckout
-        manifestPlaceholders["razorpayStartupMarker"] = if (stagingRazorpayCheckout) "androidx.startup" else "disabled"
+        buildConfigField("boolean", "ENABLE_RAZORPAY_PILOT_CHECKOUT", pilotRazorpayCheckout.toString())
+        manifestPlaceholders["razorpayCheckoutEnabled"] = razorpaySdkEnabled
+        manifestPlaceholders["razorpayStartupMarker"] = if (razorpaySdkEnabled) "androidx.startup" else "disabled"
     }
 
     buildFeatures {

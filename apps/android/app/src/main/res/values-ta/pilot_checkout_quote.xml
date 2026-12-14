@@ -11,4 +11,14 @@
     <string name="pilot_quote_accepting">விலை விவரம் ஏற்கப்படுகிறது…</string>
     <string name="pilot_quote_failed">விலை விவரத்தை உறுதிப்படுத்த முடியவில்லை. மீண்டும் முயலுங்கள்.</string>
     <string name="pilot_quote_payment_unavailable">தற்போது பணம் செலுத்த இயலாது.</string>
+    <string name="pilot_payment_review_first">பணம் செலுத்தும் முன் மொத்தத் தொகையைச் சரிபாருங்கள்.</string>
+    <string name="pilot_payment_pay">%1$s செலுத்தவும்</string>
+    <string name="pilot_payment_resume">கட்டணத்தைத் தொடரவும்</string>
+    <string name="pilot_payment_saved_total">கட்டணத் தொகை %1$s</string>
+    <string name="pilot_payment_recover">கட்டண நிலையைச் சரிபாருங்கள். முன்பதிவு செயலில் இருக்கும்போது கட்டணத்தைத் தொடரலாம்.</string>
+    <string name="pilot_payment_confirmed">ஆர்டர் #%1$s இன் கட்டணம் உறுதிசெய்யப்பட்டது.</string>
+    <string name="pilot_payment_refund_required">இந்தக் கட்டணத்தைத் திருப்பி வழங்க வேண்டும். ZooGet உதவியைத் தொடர்புகொள்ளவும்.</string>
+    <string name="pilot_payment_expired_without_binding">பணம் செலுத்தும் வசதி திறப்பதற்கு முன்பே முன்பதிவு காலாவதியானது.</string>
+    <string name="pilot_payment_previous">முந்தைய கட்டணம் #%1$s</string>
+    <string name="pilot_payment_previous_pending">இந்தக் கட்டணத்தின் நிலையைச் சரிபார்க்கவும்.</string>
 </resources>

@@ -55,6 +55,15 @@ struct PilotCheckoutQuoteView: View {
                 } else {
                     Label(copy.accepted, systemImage: "checkmark.circle")
                         .accessibilityIdentifier("pilot-quote-accepted")
+                    if model.canPayPilotQuote(quote) {
+                        let payment = language.pilotRazorpayCheckoutCopy
+                        Button("\(payment.pay) \(language.price(quote.payablePaise))") {
+                            Task { await model.payWithRazorpay(acceptedQuote: quote) }
+                        }
+                        .buttonStyle(Brand.Action())
+                        .accessibilityIdentifier("pay-pilot-quote")
+                        Text(payment.note).font(.footnote).foregroundStyle(Brand.muted)
+                    }
                 }
             case let .failed(quote):
                 Text(copy.failed).foregroundStyle(Brand.muted)
@@ -62,7 +71,9 @@ struct PilotCheckoutQuoteView: View {
             case .expired:
                 Text(language.checkoutNotice(.reservationExpired)).foregroundStyle(Brand.muted)
             }
-            Text(copy.unavailable).font(.footnote).foregroundStyle(Brand.muted)
+            if !model.pilotPaymentConfigured {
+                Text(copy.unavailable).font(.footnote).foregroundStyle(Brand.muted)
+            }
         }
     }
 

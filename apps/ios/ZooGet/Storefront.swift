@@ -66,6 +66,7 @@ enum StorefrontConfiguration {
         let allowsRazorpayCheckout = bundle.object(forInfoDictionaryKey: "ZooGetStagingRazorpayCheckout") as? String == "1"
         let deliveryAddressOptIn = bundle.object(forInfoDictionaryKey: "ZooGetDeliveryAddress") as? String == "1"
         let pilotQuoteProjectURL = bundle.object(forInfoDictionaryKey: "ZooGetPilotQuoteProjectURL") as? String
+        let pilotPaymentOptIn = bundle.object(forInfoDictionaryKey: "ZooGetRazorpayPilotCheckout") as? String == "1"
         let stagingOrderCancellationOptIn = bundle.object(forInfoDictionaryKey: "ZooGetStagingOrderCancellation") as? String == "1"
         let stagingItemRefundsOptIn = bundle.object(forInfoDictionaryKey: "ZooGetStagingItemRefunds") as? String == "1"
         let stagingOrderAftercareOptIn = bundle.object(forInfoDictionaryKey: "ZooGetStagingOrderAftercare") as? String == "1"
@@ -73,7 +74,8 @@ enum StorefrontConfiguration {
             baseURL: baseURL, key: key, stagingTestCheckoutOptIn: allowsTestCheckout,
             stagingRazorpayCheckoutOptIn: allowsRazorpayCheckout, deliveryAddressOptIn: deliveryAddressOptIn,
             stagingOrderCancellationOptIn: stagingOrderCancellationOptIn, stagingItemRefundsOptIn: stagingItemRefundsOptIn,
-            stagingOrderAftercareOptIn: stagingOrderAftercareOptIn, pilotQuoteProjectURL: pilotQuoteProjectURL
+            stagingOrderAftercareOptIn: stagingOrderAftercareOptIn, pilotQuoteProjectURL: pilotQuoteProjectURL,
+            pilotPaymentOptIn: pilotPaymentOptIn
         ))
     }
 }
@@ -87,7 +89,7 @@ struct StorefrontClient {
     let allowsStagingOrderCancellation: Bool
     let allowsStagingItemRefunds: Bool
     let allowsStagingOrderAftercare: Bool
-    let razorpayTestPaymentClient: RazorpayTestPaymentClient
+    let razorpayPaymentClient: RazorpayPaymentClient
     private let transport: (URLRequest) async throws -> (Data, URLResponse)
 
     init(
@@ -100,6 +102,7 @@ struct StorefrontClient {
         stagingItemRefundsOptIn: Bool = false,
         stagingOrderAftercareOptIn: Bool = false,
         pilotQuoteProjectURL: String? = nil,
+        pilotPaymentOptIn: Bool = false,
         transport: @escaping (URLRequest) async throws -> (Data, URLResponse) = { try await ZooGetHTTPTransport.session.data(for: $0) }
     ) {
         self.baseURL = baseURL
@@ -115,8 +118,10 @@ struct StorefrontClient {
         allowsStagingOrderCancellation = stagingOrderCancellationOptIn && usesStagingPublishableKey
         allowsStagingItemRefunds = stagingItemRefundsOptIn && usesStagingPublishableKey
         allowsStagingOrderAftercare = stagingOrderAftercareOptIn && usesStagingPublishableKey
-        razorpayTestPaymentClient = RazorpayTestPaymentClient(
-            baseURL: baseURL, key: key, optedIn: stagingRazorpayCheckoutOptIn, transport: transport
+        razorpayPaymentClient = RazorpayPaymentClient(
+            baseURL: baseURL, key: key,
+            optedIn: allowsPilotQuote ? pilotPaymentOptIn : stagingRazorpayCheckoutOptIn,
+            pilotProjectURL: pilotQuoteProjectURL, transport: transport
         )
         self.transport = transport
     }

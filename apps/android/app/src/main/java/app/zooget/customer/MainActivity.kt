@@ -119,7 +119,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
             navigationBarStyle = SystemBarStyle.light(Cream.toArgb(), Navy.toArgb()),
         )
         storefront = ViewModelProvider(this)[StorefrontViewModel::class.java]
-        if (storefront.razorpayTestCheckoutEnabled) lifecycleScope.launch {
+        if (storefront.razorpayTestCheckoutEnabled || storefront.pilotRazorpayCheckoutEnabled) lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 snapshotFlow { storefront.razorpayPresentation }.filterNotNull().collect { payment ->
                     if (storefront.claimRazorpayPresentation(payment.id)) {
@@ -127,6 +127,16 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
                         if (!NativeRazorpayCheckout.open(this@MainActivity, payment, storefront.language)) {
                             storefront.completeRazorpayPresentation(null)
                         }
+                    }
+                }
+            }
+        }
+        if (storefront.pilotRazorpayCheckoutEnabled) lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                snapshotFlow { storefront.pilotPaymentExpiry }.collectLatest { expiresAt ->
+                    if (expiresAt != null) {
+                        delay((expiresAt.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0L) + 1L)
+                        storefront.expirePaymentHold()
                     }
                 }
             }
@@ -556,8 +566,17 @@ private fun CheckoutActions(
             }
         }
         if (store.pilotQuoteEnabled) {
-            if (state is CheckoutState.Held && !state.releasing) PilotQuoteActions(store, strings)
-            CheckoutNotice(strings, R.string.pilot_quote_payment_unavailable)
+            if (state is CheckoutState.Held && !state.releasing && !store.razorpayRecoveryPending) {
+                PilotQuoteActions(store, strings)
+            }
+            if (!store.pilotRazorpayCheckoutEnabled) {
+                CheckoutNotice(strings, R.string.pilot_quote_payment_unavailable)
+            } else if (store.pilotQuoteReview.quote?.acceptedAt != null ||
+                store.razorpayRecoveryPending || store.razorpayState != RazorpayCheckoutState.Idle
+            ) {
+                PilotRazorpayCheckoutActions(store, strings, openOrders)
+            }
+            if (store.pilotRazorpayCheckoutEnabled) PreviousPilotPaymentActions(store, strings, openOrders)
             return@Column
         }
         val showSandbox = store.sandboxCheckoutEnabled && (store.sandboxRecoveryPending || store.sandboxSubmitting ||
@@ -634,6 +653,7 @@ private fun PilotQuoteActions(store: StorefrontViewModel, strings: Resources) {
 
 private fun checkoutLabel(store: StorefrontViewModel): Int = when {
     store.account == null -> R.string.ordering_closed
+    store.pilotRazorpayCheckoutEnabled -> R.string.pilot_payment_review_first
     store.pilotQuoteEnabled -> R.string.pilot_quote_payment_unavailable
     store.razorpayTestCheckoutEnabled -> R.string.razorpay_test_no_charge
     store.sandboxCheckoutEnabled -> R.string.sandbox_order_no_charge

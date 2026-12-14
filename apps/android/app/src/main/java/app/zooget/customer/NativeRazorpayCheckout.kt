@@ -10,12 +10,20 @@ import java.time.Instant
 import org.json.JSONObject
 
 internal object NativeRazorpayCheckout {
-    private val enabled = runCatching {
+    private val testEnabled = runCatching {
         razorpayTestPaymentAllowed(
             URI(BuildConfig.SUPABASE_URL),
             BuildConfig.SUPABASE_PUBLISHABLE_KEY,
             BuildConfig.ENABLE_DELIVERY_ADDRESS,
             BuildConfig.ENABLE_STAGING_RAZORPAY_CHECKOUT,
+        )
+    }.getOrDefault(false)
+    private val pilotEnabled = runCatching {
+        pilotRazorpayPaymentAllowed(
+            URI(BuildConfig.SUPABASE_URL),
+            BuildConfig.PILOT_QUOTE_SUPABASE_URL,
+            BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+            BuildConfig.ENABLE_RAZORPAY_PILOT_CHECKOUT,
         )
     }.getOrDefault(false)
 
@@ -26,7 +34,11 @@ internal object NativeRazorpayCheckout {
     ): Boolean {
         val gateway = presentation.gateway
         val remaining = Duration.between(Instant.now(), presentation.expiresAt)
-        if (!enabled || !gateway.isValid() || remaining.isNegative || remaining.isZero) {
+        val available = when (gateway.mode) {
+            RazorpayPaymentMode.Test -> testEnabled
+            RazorpayPaymentMode.Pilot -> pilotEnabled
+        }
+        if (!available || !gateway.isValid() || remaining.isNegative || remaining.isZero) {
             return false
         }
         if (presentation.amountPaise < 100) return false
@@ -35,7 +47,7 @@ internal object NativeRazorpayCheckout {
         return runCatching {
             val options = JSONObject()
                 .put("name", "ZooGet")
-                .put("description", "ZooGet Test Mode")
+                .put("description", if (gateway.mode == RazorpayPaymentMode.Test) "ZooGet Test Mode" else "ZooGet")
                 .put("currency", "INR")
                 .put("amount", presentation.amountPaise)
                 .put("order_id", gateway.orderId)
@@ -54,7 +66,7 @@ internal object NativeRazorpayCheckout {
     }
 
     fun receiptFrom(callbackPaymentId: String?, data: PaymentData?): RazorpayPaymentReceipt? {
-        if (!enabled || data == null) return null
+        if ((!testEnabled && !pilotEnabled) || data == null) return null
         val orderId = data.orderId ?: return null
         val paymentId = data.paymentId ?: callbackPaymentId ?: return null
         val signature = data.signature ?: return null
@@ -63,6 +75,6 @@ internal object NativeRazorpayCheckout {
     }
 
     fun clearUserData(context: Context) {
-        if (enabled) runCatching { RazorpayCheckout.clearUserData(context.applicationContext) }
+        if (testEnabled || pilotEnabled) runCatching { RazorpayCheckout.clearUserData(context.applicationContext) }
     }
 }

@@ -51,7 +51,7 @@ enum StorefrontFixture {
         )
     }
 
-    @MainActor static var razorpayOutcome: ((RazorpayTestPaymentPresentation) -> NativeRazorpayCheckout.Outcome)? {
+    @MainActor static var razorpayOutcome: ((RazorpayPaymentPresentation) -> NativeRazorpayCheckout.Outcome)? {
         guard razorpay else { return nil }
         return { presentation in
             guard presentation.providerOrderID == providerOrderID, presentation.amountPaise == 2800 else { return .failed }

@@ -4,15 +4,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { createClient, type Session } from "@supabase/supabase-js";
 import {
-  CheckoutError, createStorefrontClient, formatPrice, isPilotCheckoutQuoteEnabled, normalizeDeliveryAddress, sampleCatalog,
-  type CatalogProduct, type CheckoutErrorCode, type CheckoutRequest, type CheckoutRequestWithAddress,
+  CheckoutError, createStorefrontClient, formatPrice, isPilotCheckoutQuoteEnabled, normalizeDeliveryAddress,
+  quoteMatchesActiveReservation, sampleCatalog,
+  type CatalogProduct, type CheckoutErrorCode, type CheckoutQuote, type CheckoutRequest, type CheckoutRequestWithAddress,
   type CheckoutReservation, type CheckoutReservationWithAddress, type CheckoutWindowAvailability,
-  type Language, type OrderSupportRequest
+  type Language, type OrderSupportRequest, type PilotCheckoutPaymentScope
 } from "@zooget/core";
 import { copy } from "./copy";
 import { Account } from "./account";
 import { Brand } from "./brand";
 import { OrderHistory } from "./order-history";
+import { PilotPayment } from "./pilot-payment";
 import { PilotQuoteReview } from "./pilot-quote-review";
 import { SandboxPayment } from "./sandbox-payment";
 import { readStagingStorefrontReset, stagingAccountDeletionConfig } from "./staging-account-deletion";
@@ -24,8 +26,12 @@ const preview = !url && !publishableKey;
 const isZooGetStaging = url === "https://ylmsejecbgavymaqscjt.supabase.co";
 const allowCustomerEmail = isZooGetStaging && process.env.NEXT_PUBLIC_ENABLE_STAGING_CUSTOMER_EMAIL === "true";
 const sandboxPaymentsEnabled = isZooGetStaging && process.env.NEXT_PUBLIC_ENABLE_SANDBOX_PAYMENTS === "true";
-const pilotQuotesEnabled = configured && isPilotCheckoutQuoteEnabled(url, process.env.NEXT_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL);
-const storefront = url && publishableKey ? createStorefrontClient({ url, publishableKey }) : null;
+const pilotProjectUrl = process.env.NEXT_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL;
+const pilotQuotesEnabled = configured && isPilotCheckoutQuoteEnabled(url, pilotProjectUrl);
+const pilotPaymentsEnabled = pilotQuotesEnabled && process.env.NEXT_PUBLIC_ENABLE_RAZORPAY_PILOT_CHECKOUT === "true";
+const storefront = url && publishableKey ? createStorefrontClient({
+  url, publishableKey, pilotPaymentProjectUrl: pilotPaymentsEnabled ? pilotProjectUrl : undefined
+}) : null;
 const categories = ["all", "pantry", "produce", "household"] as const;
 
 type CoverageStatus = "locating" | "coveragePending" | "available" | "unavailable" | "locationDenied" | "coverageError" | "preciseLocation";
@@ -64,6 +70,7 @@ export default function Storefront() {
   const [addressLine, setAddressLine] = useState("");
   const [landmark, setLandmark] = useState("");
   const [checkout, setCheckout] = useState<CheckoutState>({ status: "idle" });
+  const [acceptedQuote, setAcceptedQuote] = useState<{ userId: string; quote: CheckoutQuote }>();
   const [checkoutAvailability, setCheckoutAvailability] = useState<CheckoutWindowAvailability>();
   const [checkoutWorking, setCheckoutWorking] = useState(false);
   const [orderRevision, setOrderRevision] = useState(0);
@@ -75,6 +82,8 @@ export default function Storefront() {
   const checkoutLocked = checkout.status !== "idle" || checkoutWorking;
   const reservation = checkout.status === "held" ? checkout.reservation : null;
   const addressedReservation = reservation && hasDeliveryAddress(reservation) ? reservation : null;
+  const payableQuote = acceptedQuote && session?.user.id === acceptedQuote.userId && addressedReservation &&
+    quoteMatchesActiveReservation(acceptedQuote.quote, addressedReservation) ? acceptedQuote.quote : undefined;
   const deliveryAddress = pilotQuotesEnabled ? normalizeDeliveryAddress(addressLine, landmark) : null;
   const checkoutError = checkout.status === "retry" ? "unknown" : checkout.status === "idle" ? checkout.error : undefined;
   const labels = copy[language];
@@ -143,6 +152,7 @@ export default function Storefront() {
       if (!current || (pilotQuotesEnabled && switchedOwner)) {
         heldId.current = null;
         setCheckout({ status: "idle" });
+        setAcceptedQuote(undefined);
       }
       if (pilotQuotesEnabled && switchedOwner) {
         locationReads.current++;
@@ -307,6 +317,18 @@ export default function Storefront() {
     setOrderRevision((current) => current + 1);
   }
 
+  function onPilotPaymentConfirmed(scope: PilotCheckoutPaymentScope) {
+    if (!session || checkoutOwner.current !== session.user.id) return;
+    if (heldId.current === scope.reservationId && payableQuote?.quoteId === scope.quoteId &&
+        payableQuote.reservationId === scope.reservationId && payableQuote.payablePaise === scope.payablePaise) {
+      heldId.current = null;
+      setBasket({});
+      setCheckout(current => current.status === "held" && current.reservation.id === scope.reservationId
+        ? { status: "idle" } : current);
+    }
+    setOrderRevision(current => current + 1);
+  }
+
   return <>
     <header className="topbar">
       <div className="shell nav-inner">
@@ -434,8 +456,16 @@ export default function Storefront() {
           {pilotQuotesEnabled && storefront && session && addressedReservation && checkout.status === "held" && !checkout.release &&
             <PilotQuoteReview key={`${session.user.id}:${addressedReservation.id}`} client={storefront} language={language}
               reservation={addressedReservation} accessToken={session.access_token} lockCheckout={lockCheckoutOperation}
+              onAccepted={pilotPaymentsEnabled ? (quote) => setAcceptedQuote({ userId: session.user.id, quote }) : undefined}
               isCurrent={() => checkoutOwner.current === session.user.id && heldId.current === addressedReservation.id &&
                 Date.now() < Date.parse(addressedReservation.expiresAt)} />}
+          {pilotPaymentsEnabled && storefront && url && session && <PilotPayment key={session.user.id}
+            client={storefront} projectUrl={url} userId={session.user.id} accessToken={session.access_token} language={language}
+            quote={payableQuote} reservationId={reservation?.id}
+            operationPending={checkoutWorking || checkout.status === "checking" ||
+              (checkout.status === "held" && checkout.release === "running")}
+            isOwnerCurrent={() => checkoutOwner.current === session.user.id}
+            lockPayment={lockCheckoutOperation} onConfirmed={onPilotPaymentConfirmed} />}
           {sandboxPaymentsEnabled && storefront && session && <SandboxPayment key={session.user.id} reservation={reservation}
             releasePending={checkout.status === "held" && checkout.release === "running"} client={storefront}
             accessToken={session.access_token} labels={labels} lockPayment={lockCheckoutOperation} onConfirmed={onPaymentConfirmed} />}

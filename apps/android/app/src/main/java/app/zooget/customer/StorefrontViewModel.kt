@@ -3,6 +3,7 @@ package app.zooget.customer
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
@@ -71,14 +72,17 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         get() = if (isPreview) "basket.preview" else connectedOwner?.let(::basketKeyForOwner)
     private val hasCurrentShop: Boolean
         get() = isPreview || connectedOwner?.let { it == signedInOwner } == true
-    private val razorpayCheckout = (storefront as? Storefront.Connected)?.razorpayTestPayment()?.let { client ->
+    private val razorpayClient: RazorpayPaymentClient? = (storefront as? Storefront.Connected)?.let {
+        it.razorpayTestPayment() ?: it.pilotRazorpayPayment()
+    }
+    private val razorpayCheckout = razorpayClient?.let { client ->
         RazorpayCheckout(
             client = client,
             coroutineScope = viewModelScope,
             ownerId = { signedInOwner },
             activeCredential = { account?.activeCredential() },
-            saveAttempt = ::saveRazorpayAttempt,
-            settleBasket = { owner, attempt -> settleOrderBasket(owner, attempt, ::razorpayAttemptKey) },
+            saveAttempts = ::saveRazorpayAttempts,
+            settleBasket = ::settleRazorpayOrder,
             closeHold = { checkout?.complete(it) },
         )
     }
@@ -127,10 +131,20 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
             !pilotQuoteReview.loading
     internal val sandboxCheckoutEnabled: Boolean get() = checkoutClient?.stagingTestCheckoutEnabled == true
     internal val sandboxRecoveryPending: Boolean get() = hasCurrentShop && sandboxAttempt != null
-    internal val razorpayTestCheckoutEnabled: Boolean get() = razorpayCheckout != null
+    internal val razorpayTestCheckoutEnabled: Boolean get() = razorpayClient?.mode == RazorpayPaymentMode.Test
+    internal val pilotRazorpayCheckoutEnabled: Boolean get() = razorpayClient?.mode == RazorpayPaymentMode.Pilot
     internal val razorpayRecoveryPending: Boolean get() = hasCurrentShop && razorpayCheckout?.pending == true
     internal val razorpayPendingOrder: CheckoutOrderAttempt?
         get() = razorpayCheckout?.pendingOrder?.takeIf { hasCurrentShop }
+    internal val pilotPendingPayable: Long?
+        get() = razorpayCheckout?.pendingAmountPaise?.takeIf { hasCurrentShop && pilotRazorpayCheckoutEnabled }
+    internal val pilotPaymentExpiry: Instant?
+        get() = if (hasCurrentShop) listOfNotNull(payableHold?.expiresAt, razorpayCheckout?.pilotExpiry).minOrNull() else null
+    internal val previousPilotPayments: List<PreviousPilotPayment>
+        get() = if (hasCurrentShop) razorpayCheckout?.previousPayments.orEmpty() else emptyList()
+    internal val canCheckPreviousPilotPayment: Boolean
+        get() = paymentAccountReady && checkoutState != CheckoutState.Reserving &&
+            (checkoutState as? CheckoutState.Held)?.releasing != true && razorpayCheckout?.canCheckPrevious == true
     internal val razorpayState: RazorpayCheckoutState get() = razorpayCheckout?.state ?: RazorpayCheckoutState.Idle
     internal val razorpayPresentation: RazorpayPaymentPresentation?
         get() = razorpayCheckout?.presentation?.takeIf { hasCurrentShop }
@@ -152,7 +166,7 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         sandboxCheckoutEnabled && paymentAccountReady && !sandboxSubmitting && razorpayCheckout?.locked != true &&
             (sandboxRecoveryPending || (!razorpayTestCheckoutEnabled && payableHold?.expiresAt?.isAfter(Instant.now()) == true))
     internal val canStartRazorpayCheckout: Boolean get() = paymentAccountReady && !sandboxSubmitting &&
-        !sandboxRecoveryPending && razorpayCheckout?.canStart(payableHold) == true
+        !sandboxRecoveryPending && razorpayCheckout?.canStart(payableHold, pilotQuoteReview.quote) == true
     internal val canCheckRazorpayStatus: Boolean get() = paymentAccountReady && razorpayCheckout?.canCheck() == true
 
     private val currentVerifiedLocation: VerifiedLocation?
@@ -178,9 +192,7 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
                     sandboxAttempt = basketKey?.takeIf { sandboxCheckoutEnabled }?.let { key ->
                         prefs.getString(sandboxKey(key), null)?.let(CheckoutOrderAttempt::decode)
                     }
-                    razorpayCheckout?.restore(owner, basketKey?.let { key ->
-                        prefs.getString(razorpayAttemptKey(key), null)?.let(RazorpayOrderAttempt::decode)
-                    })
+                    razorpayCheckout?.restore(owner, basketKey?.let(::readRazorpayAttempts).orEmpty())
                     sandboxOrderId = null
                     sandboxOrderMessage = null
                     pilotQuoteRecord = null
@@ -205,12 +217,17 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
 
     fun onForeground() {
         account?.restore()
-        checkout?.expireIfNeeded()
+        expirePaymentHold()
         if (!hasCheckoutLocationPermission() && verifiedLocation != null) {
             verifiedLocation = null
             deliveryAddress = null
             locationMessage = locationPermissionMessage()
         }
+    }
+
+    internal fun expirePaymentHold() {
+        checkout?.expireIfNeeded()
+        razorpayCheckout?.expirePilotHold()
     }
 
     internal fun confirmDeliveryAddress(address: DeliveryAddressDetails) {
@@ -277,11 +294,15 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     internal fun startRazorpayCheckout() {
-        if (canStartRazorpayCheckout) razorpayCheckout?.start(payableHold)
+        if (canStartRazorpayCheckout) razorpayCheckout?.start(payableHold, pilotQuoteReview.quote)
     }
 
     internal fun checkRazorpayStatus() {
         if (canCheckRazorpayStatus) razorpayCheckout?.checkStatus()
+    }
+
+    internal fun checkPreviousPilotPayment(id: UUID) {
+        if (canCheckPreviousPilotPayment) razorpayCheckout?.checkPreviousStatus(id)
     }
 
     internal fun claimRazorpayPresentation(id: UUID): Boolean =
@@ -295,15 +316,52 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         if (paymentAccountReady) razorpayCheckout?.abandonExpired()
     }
 
-    private suspend fun saveRazorpayAttempt(owner: String, attempt: RazorpayOrderAttempt?): Boolean {
-        val key = basketKey?.takeIf { owner == signedInOwner && hasCurrentShop } ?: return false
-        return withContext(Dispatchers.IO) {
-            val editor = prefs.edit()
-            if (attempt == null) editor.remove(razorpayAttemptKey(key))
-            else editor.putString(razorpayAttemptKey(key), attempt.encode())
-            editor.commit()
+    private fun readRazorpayAttempts(key: String): List<RazorpayOrderAttempt> {
+        val saved = prefs.getString(nativeRazorpayAttemptKey(key), null) ?: return emptyList()
+        return if (pilotRazorpayCheckoutEnabled) decodePilotRazorpayJournal(saved)
+        else listOfNotNull(RazorpayOrderAttempt.decode(saved))
+    }
+
+    private fun SharedPreferences.Editor.writeRazorpayAttempts(
+        key: String, attempts: List<RazorpayOrderAttempt>,
+    ): SharedPreferences.Editor {
+        val journalKey = nativeRazorpayAttemptKey(key)
+        return when {
+            attempts.isEmpty() -> remove(journalKey)
+            pilotRazorpayCheckoutEnabled -> putString(journalKey, encodePilotRazorpayJournal(attempts))
+            else -> putString(journalKey, attempts.single().encode())
         }
     }
+
+    private suspend fun saveRazorpayAttempts(owner: String, attempts: List<RazorpayOrderAttempt>): Boolean {
+        val key = basketKey?.takeIf { owner == signedInOwner && hasCurrentShop } ?: return false
+        return withContext(Dispatchers.IO) { prefs.edit().writeRazorpayAttempts(key, attempts).commit() }
+    }
+
+    private suspend fun settleRazorpayOrder(
+        owner: String, attempt: RazorpayOrderAttempt, remainingAttempts: List<RazorpayOrderAttempt>,
+    ): Boolean {
+        if (!pilotRazorpayCheckoutEnabled) return settleOrderBasket(owner, attempt.order, ::razorpayAttemptKey)
+        return basketWrites.withLock {
+            val key = basketKey?.takeIf { owner == signedInOwner && hasCurrentShop } ?: return@withLock false
+            val sameHold = payableHold?.id == attempt.order.reservationId &&
+                pilotQuoteReview.quote?.id == attempt.pilotTerms?.quoteId
+            val remaining = attempt.order.remainingBasket(basket).takeIf { sameHold }
+            val saved = withContext(Dispatchers.IO) {
+                val editor = prefs.edit().writeRazorpayAttempts(key, remainingAttempts)
+                if (remaining != null) editor.putString(key, JSONObject(remaining.quantities).toString())
+                editor.commit()
+            }
+            if (!saved || owner != signedInOwner) return@withLock false
+            if (remaining != null) storedBasket = remaining
+            checkout?.complete(attempt.order.reservationId)
+            loadCatalog()
+            true
+        }
+    }
+
+    private fun nativeRazorpayAttemptKey(key: String): String =
+        if (pilotRazorpayCheckoutEnabled) pilotRazorpayAttemptKey(key) else razorpayAttemptKey(key)
 
     internal fun placeSandboxOrder() {
         if (!canPlaceSandboxOrder) return
