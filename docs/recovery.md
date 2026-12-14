@@ -16,9 +16,9 @@ python3 scripts/recovery/rehearse-local.py \
 node --test scripts/verify-storage-recovery.test.mjs
 ```
 
-The driver creates four named test databases and leaves them available for inspection. It rejects an existing rehearsal database or a nonempty seed. Each archive uses one whole-database snapshot and the staging archive includes the active queue, archive and sequence. The driver restores into an empty target and compares table contents and access metadata before reconciling post-backup payments and deletions. For an application-schema-only backup, follow the separate same-snapshot capture queue procedure. [Capture queue recovery](../README.md#logical-recovery-for-the-capture-queue) · [PostgreSQL backup snapshots](https://www.postgresql.org/docs/17/app-pgdump.html)
+The driver creates three source and target pairs and leaves them available for inspection. It rejects an existing rehearsal database or a nonempty seed. Each archive uses one whole-database snapshot. The staging archive includes the active queue, archive and sequence. The driver restores into an empty target and compares table contents and access metadata before reconciling post-backup captures, refunds and deletions. For an application-schema-only backup, follow the same-snapshot capture queue procedure. [Capture queue recovery](../README.md#logical-recovery-for-the-capture-queue) · [PostgreSQL backup snapshots](https://www.postgresql.org/docs/17/app-pgdump.html)
 
-Keep the archives and synthetic deletion sidecar in the private workspace. Share the aggregate `recovery-proof.json` and its scope separately. Its timings cover the local PostgreSQL test. The Storage test uses a local HTTP fixture and an independent object copy.
+Keep the archives and synthetic refund and deletion evidence in the private workspace. The aggregate `recovery-proof.json` reports the local PostgreSQL results. The Storage test uses a local HTTP fixture and an independent object copy.
 
 ## Prepare a managed recovery target
 
@@ -36,6 +36,12 @@ Keep the archives and synthetic deletion sidecar in the private workspace. Share
 | Account deletion | Use the approved, restricted deletion journal to reconcile requests completed after the restore point. A staging receipt alone carries no account identifier. Verify removed identity, sessions, refresh tokens, eligible addresses and objects. Verify previously issued tokens cannot access restored services. Supabase access tokens can remain valid until expiry, so a deleted Auth row alone is insufficient evidence. [Supabase Auth user management](https://supabase.com/docs/guides/auth/managing-user-data) |
 | Private Storage | Restore object bytes and private bucket configuration from the independent copy. Compare sample byte lengths, SHA-256 and expected media types. Verify owner read, denial to an unrelated signed-in user, and denial to anonymous callers. Database backups contain Storage metadata. [Supabase database backups](https://supabase.com/docs/guides/platform/backups) · [Supabase Storage access control](https://supabase.com/docs/guides/storage/security/access-control) |
 | Final approval | Link the reconciliation evidence, measured objectives, key rotation and provider outage checks. Record approval from engineering, operations and finance before switching traffic. Record any unresolved issue and owner. |
+
+### Reconcile refunds after restoring the database
+
+Keep the live refund handlers disabled on the restored target during reconciliation. Match each processed cancellation, item or late-capture refund to its durable ZooGet attempt using the original verified payment ID, refund ID, receipt, amount and currency. Read the attempt status and record the verified outcome against that attempt. Repeat the readback and check that the refund binding and stock effect occur once.
+
+When the restore point is earlier than the refund attempt, keep the payment under finance review with the original provider evidence. The normal refund workflow can create a new receipt when its previous attempt is absent. Resolve the original refund and its order and inventory effects before reopening checkout.
 
 ### Verify private object readback
 

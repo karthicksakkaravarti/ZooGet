@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 SEED = "zooget_recovery_seed"
 STAGING = ("zooget_recovery_source", "zooget_recovery_target")
 PILOT = ("zooget_recovery_pilot_source", "zooget_recovery_pilot_target")
+REFUNDS = ("zooget_recovery_refunds_source", "zooget_recovery_refunds_target")
 SCHEMAS = "'public', 'auth', 'storage', 'zooget_private', 'pgmq'"
 
 
@@ -65,10 +66,11 @@ class Cluster:
         return self.run("psql", ["-XqAt", *self.options, "--dbname", database, "-v", "ON_ERROR_STOP=1"],
                         f"Verify {database}", stdin=statement).strip()
 
-    def fixture(self, database, filename, parameter, phase, receipt=None, expected_error=None):
+    def fixture(self, database, filename, parameter, phase, *, evidence=None, expected_error=None):
         args = ["-XqAt", *self.options, "--dbname", database, "-v", f"{parameter}={phase}"]
-        if receipt is not None:
-            args += ["-v", "recovery_deletion_receipt=" + json.dumps(receipt)]
+        if evidence is not None:
+            variable, payload = evidence
+            args += ["-v", f"{variable}={json.dumps(payload)}"]
         args += ["-f", str(HERE / filename)]
         return self.run("psql", args, f"{filename} {phase}", expected_error=expected_error).strip()
 
@@ -93,7 +95,8 @@ class Cluster:
         reserved = self.query(SEED, """
           select count(*) from pg_database where datname in (
             'zooget_recovery_source', 'zooget_recovery_target',
-            'zooget_recovery_pilot_source', 'zooget_recovery_pilot_target');
+            'zooget_recovery_pilot_source', 'zooget_recovery_pilot_target',
+            'zooget_recovery_refunds_source', 'zooget_recovery_refunds_target');
           """)
         require(reserved == "0", "A rehearsal database already exists. Use a fresh disposable cluster")
 
@@ -188,8 +191,9 @@ def run_scenario(cluster, dest, names, payment_file, *, staged):
 
     if staged:
         cluster.fixture(target, deletion_file, deletion_param, "restore", expected_error="Source deletion sidecar does not match")
-        deletion = json.loads(cluster.fixture(target, deletion_file, deletion_param, "restore", deletion_receipt))
-        retry = json.loads(cluster.fixture(target, deletion_file, deletion_param, "restore", deletion_receipt))
+        sidecar = ("recovery_deletion_receipt", deletion_receipt)
+        deletion = json.loads(cluster.fixture(target, deletion_file, deletion_param, "restore", evidence=sidecar))
+        retry = json.loads(cluster.fixture(target, deletion_file, deletion_param, "restore", evidence=sidecar))
         require(deletion == retry and all(value is True for value in deletion.values()),
                 "Restored deletion evidence failed its repeat check")
         report["deletionReconciliation"] = {**deletion, "missingSidecarDenied": True}
@@ -201,6 +205,39 @@ def run_scenario(cluster, dest, names, payment_file, *, staged):
         "preSnapshotOrdersRetained": len(seeded_orders),
         "recreatedPostSnapshotOrderReferences": len((source_orders - seeded_orders) - target_orders),
         "checks": report,
+    }
+
+
+def rehearse_refunds(cluster, dest):
+    source, target = REFUNDS
+    fixture = "rehearse-pilot-refunds.sql"
+    phase = "recovery_refund_phase"
+    cluster.create(source, SEED)
+    cluster.fixture(source, fixture, phase, "seed")
+    baseline = cluster.fingerprints(source)
+    archive = dest / "paid-pilot-refunds.dump"
+    backup = cluster.archive(source, archive, require_queue=False)
+
+    outcome = json.loads(cluster.fixture(source, fixture, phase, "after"))
+    evidence = outcome["evidence"]
+    (dest / "synthetic-refund-evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
+
+    started = time.monotonic()
+    restored = cluster.restore(target, archive)
+    require(cluster.fingerprints(target) == baseline, "The refund restore changed snapshot data or effective access")
+    failure = "Refund recovery evidence does not match the restored pending attempts"
+    cluster.fixture(target, fixture, phase, "replay", expected_error=failure)
+    cluster.fixture(target, fixture, phase, "replay", evidence=("recovery_refund_evidence", []), expected_error=failure)
+    require(cluster.fingerprints(target) == baseline, "Rejected refund evidence changed the restored state")
+    sidecar = ("recovery_refund_evidence", evidence)
+    replayed = json.loads(cluster.fixture(target, fixture, phase, "replay", evidence=sidecar))
+    require(replayed == outcome, "The restored refund and inventory evidence differs from the source")
+
+    return {
+        "backup": backup, "atomicRestoreSeconds": restored,
+        "restoreAndReconcileSeconds": seconds_since(started),
+        "matchingTableFingerprints": len(baseline[0]), "matchingAccessRecords": len(baseline[1]),
+        "checks": {**outcome["checks"], "missingSidecarDenied": True, "incompleteSidecarDenied": True},
     }
 
 
@@ -218,6 +255,7 @@ def main():
     report = {"scope": "isolated_local_synthetic", "managedRecoveryVerified": False}
     report["staging"] = run_scenario(cluster, args.output, STAGING, "rehearse-staging-payments.sql", staged=True)
     report["paidPilot"] = run_scenario(cluster, args.output, PILOT, "rehearse-pilot-payments.sql", staged=False)
+    report["paidPilotRefunds"] = rehearse_refunds(cluster, args.output)
     proof = json.dumps(report, indent=2) + "\n"
     (args.output / "recovery-proof.json").write_text(proof)
     print(proof, end="")
