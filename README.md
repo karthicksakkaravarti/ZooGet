@@ -202,6 +202,12 @@ Migrations `20261210003600` and `20261210003610` add a Hub Operations queue for 
 
 For a recall, open the lot in **Product recalls** and record the reason. ZooGet quarantines the lot and holds fulfillment for affected orders. Review the affected orders and any capture routed to **Pilot payment exceptions**. Follow-up and refunds require the approved policy and the existing payment review workflow.
 
+### Count and reconcile shelf stock
+
+Migration `20261210004530_inventory_cycle_counts.sql` adds **Inventory cycle counts** to Hub Operations for active city-center pickers and admins. Select a saleable lot by its code or product name and compare the shelf count with the expected quantity. Count saleable units still on the shelf, including units allocated to accepted orders that have yet to be set aside. Exclude units already separated for an order and units in quarantine. Unpaid checkout holds stay in the count because they reserve stock in the system.
+
+Record the physical count, reason and evidence reference. A different active admin checks the same lot and the recorded count before entering an approval reference. An eligible correction only lowers available stock. Recall or cutoff, changed stock or activity, open replacement work, and uncertain lot allocations can prevent correction. A correction also cannot reduce stock below current checkout reservations. In those cases, the recorded count remains in history for review. If an approval response is interrupted, retry the same action to recover the original result.
+
 ### Recovering paid orders on a lot date or recall hold
 
 Migrations `20261210004400`, `20261210004410`, and `20261210004420` record verified lot dates, hide stock past the approved cutoff, and pause picking and handoff for orders that contain the affected lot. Use **Receive stock lot** to copy the printed date and record the approved sell-through date and its evidence reference. At cutoff, record the units set aside separately from the ledger quantity.

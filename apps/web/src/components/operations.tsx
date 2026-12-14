@@ -14,6 +14,7 @@ import { Brand } from "./brand";
 import { copy } from "./copy";
 import { CancellationLedger, cancellationCopy, pilotCancellationReportCopy } from "./operation-cancellations";
 import { CheckoutControls, checkoutControlCopy, pilotCheckoutControlCopy } from "./operation-checkout-controls";
+import { InventoryCycleCounts, inventoryCycleCountCopy } from "./operation-inventory-cycle-counts";
 import { ItemRefundWorkspace, itemRefundCopy, paidItemRefundCopy } from "./operation-item-refunds";
 import { OperationsOverview, operationsOverviewCopy } from "./operation-overview";
 import { PaymentReview, paymentReviewCopy } from "./operation-payment-review";
@@ -211,15 +212,17 @@ function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction
   </li>;
 }
 
-function FulfillmentQueue({ storefront, accessToken, language, partnerId, paidPilot }: {
+function FulfillmentQueue({ storefront, accessToken, language, partnerId, paidPilot, cycleCountAccess }: {
   storefront: ReturnType<typeof createStorefrontClient>;
   accessToken: string;
   language: Language;
   partnerId?: string;
   paidPilot: boolean;
+  cycleCountAccess?: { client: SupabaseClient; actorId: string };
 }) {
   const [queue, setQueue] = useState<Queue>({ status: "loading" });
   const [update, setUpdate] = useState<UpdateStatus>();
+  const [counting, setCounting] = useState(false);
   const reads = useRef(0);
   const working = useRef(false);
   const pending = useRef<QueueRequest | undefined>(undefined);
@@ -352,10 +355,21 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId, paidPi
   const retryable = (update?.state === "fulfillment-error" || update?.state === "report-error" ||
     update?.state === "lot-error") && update.code === "unknown";
   const blocked = busy || retryable;
+  const pickerCountAccess = queue.status === "ready" && queue.data.roles.includes("picker") ? cycleCountAccess : undefined;
+
+  if (counting && pickerCountAccess) return <>
+    <button type="button" className="quiet" onClick={() => {
+      setCounting(false);
+      void loadQueue();
+    }}>{workspace.orders}</button>
+    <InventoryCycleCounts {...pickerCountAccess} language={language} hubSlug={hubSlug} mayApprove={false} />
+  </>;
 
   return <section className="operation-queue" aria-label={partnerId ? workspace.partnerOrders : staff.title}
     aria-busy={busy || queue.status === "loading"}>
     <button className="quiet" onClick={() => void loadQueue()} disabled={busy || queue.status === "loading"}>{staff.refresh}</button>
+    {pickerCountAccess && <button type="button" className="quiet" disabled={blocked}
+      onClick={() => setCounting(true)}>{inventoryCycleCountCopy[language].title}</button>}
     {busy && <p role="status">{labels.working}</p>}
     {update?.state === "updated" && <p role="status">{staff.updated}</p>}
     {update?.state === "delivered" && <p role="status">{workspace.deliveryConfirmed}</p>}
@@ -396,7 +410,7 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   const [section, setSection] = useState<
     "overview" | "catalog" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview" |
     "paymentReconciliation" | "pilotPaymentExceptions" | "pilotSettlements" | "stockDiscrepancies" | "productRecalls" |
-    "orderSupport" | "checkoutControls" | "pilotScorecard"
+    "orderSupport" | "checkoutControls" | "pilotScorecard" | "inventoryCycleCounts"
   >("catalog");
   const [pilotCaseId, setPilotCaseId] = useState<string>();
   const [safetyOrderId, setSafetyOrderId] = useState<string>();
@@ -423,7 +437,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   if (access === "loading") return <p role="status">{labels.checking}</p>;
 
   let content = <FulfillmentQueue storefront={storefront} accessToken={session.access_token} language={language}
-    paidPilot={pilotFulfillmentEnabled} />;
+    paidPilot={pilotFulfillmentEnabled} cycleCountAccess={access === "staff" && stockOperationsEnabled
+      ? { client: authClient, actorId: session.user.id } : undefined} />;
   if (access === "admin" && isStaging && section === "overview") {
     content = <OperationsOverview storefront={storefront} accessToken={session.access_token} language={language}
       sectionLabels={{
@@ -485,6 +500,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   } else if (access === "admin" && stockOperationsEnabled && section === "productRecalls") {
     content = <ProductRecalls storefront={storefront} accessToken={session.access_token}
       client={authClient} hubSlug={hubSlug} language={language} />;
+  } else if (access === "admin" && stockOperationsEnabled && section === "inventoryCycleCounts") {
+    content = <InventoryCycleCounts client={authClient} actorId={session.user.id} language={language} hubSlug={hubSlug} mayApprove />;
   }
 
   function openStaffSection(view: typeof section) {
@@ -533,6 +550,10 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         onClick={() => setSection("stockDiscrepancies")}>{stockDiscrepancyCopy[language].title}</button>}
       {stockOperationsEnabled && <button id="staff-section-productRecalls" type="button" className="quiet" aria-pressed={section === "productRecalls"}
         onClick={() => setSection("productRecalls")}>{productRecallCopy[language].title}</button>}
+      {stockOperationsEnabled && <button id="staff-section-inventoryCycleCounts" type="button" className="quiet"
+        aria-pressed={section === "inventoryCycleCounts"} onClick={() => setSection("inventoryCycleCounts")}>
+        {inventoryCycleCountCopy[language].title}
+      </button>}
     </nav>}
     {access === "error" && <div className="workspace-access" role="status">
       <p>{labels.accessError}</p>
