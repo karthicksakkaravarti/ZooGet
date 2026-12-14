@@ -7,6 +7,11 @@ enum Category: String, CaseIterable, Decodable, Identifiable {
     var id: String { rawValue }
 }
 
+enum LotExpiryKind: String, Decodable {
+    case expiry
+    case useBy = "use_by"
+}
+
 struct Product: Decodable, Identifiable {
     let id: String
     let slug: String?
@@ -21,6 +26,9 @@ struct Product: Decodable, Identifiable {
     let printedMRPPaise: Int?
     let labelEn: String?
     let labelTa: String?
+    let expiryKind: LotExpiryKind?
+    let printedExpiry: String?
+    let printedBestBefore: String?
 
     enum CodingKeys: String, CodingKey {
         case id, slug
@@ -35,13 +43,16 @@ struct Product: Decodable, Identifiable {
         case printedMRPPaise = "printed_mrp_paise"
         case labelEn = "label_en"
         case labelTa = "label_ta"
+        case expiryKind = "expiry_kind"
+        case printedExpiry = "printed_expiry"
+        case printedBestBefore = "printed_best_before"
     }
 
     init(from decoder: Decoder) throws {
         try self.init(from: decoder, requiresAliases: false, requiresPackDetails: false)
     }
 
-    fileprivate init(from decoder: Decoder, requiresAliases: Bool, requiresPackDetails: Bool) throws {
+    fileprivate init(from decoder: Decoder, requiresAliases: Bool, requiresPackDetails: Bool, requiresLotDates: Bool = false) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         id = try fields.decode(String.self, forKey: .id)
         slug = try? fields.decode(String.self, forKey: .slug)
@@ -68,6 +79,18 @@ struct Product: Decodable, Identifiable {
             printedMRPPaise = nil
             labelEn = nil
             labelTa = nil
+        }
+        if requiresLotDates {
+            expiryKind = try fields.decode(LotExpiryKind?.self, forKey: .expiryKind)
+            printedExpiry = try Self.decodeLotDate(fields, forKey: .printedExpiry)
+            printedBestBefore = try Self.decodeLotDate(fields, forKey: .printedBestBefore)
+            guard (expiryKind == nil) == (printedExpiry == nil) else {
+                throw DecodingError.dataCorruptedError(forKey: .expiryKind, in: fields, debugDescription: "Incomplete printed expiry")
+            }
+        } else {
+            expiryKind = nil
+            printedExpiry = nil
+            printedBestBefore = nil
         }
     }
 
@@ -101,6 +124,19 @@ struct Product: Decodable, Identifiable {
         return label
     }
 
+    private static func decodeLotDate(_ fields: KeyedDecodingContainer<CodingKeys>, forKey key: CodingKeys) throws -> String? {
+        guard let value = try fields.decode(String?.self, forKey: key) else { return nil }
+        guard value.range(of: #"\A[0-9]{4}-[0-9]{2}(-[0-9]{2})?\z"#, options: .regularExpression) != nil else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: fields, debugDescription: "Invalid printed lot date")
+        }
+        let parts = value.split(separator: "-").compactMap { Int($0) }
+        let components = DateComponents(year: parts[0], month: parts[1], day: parts.count == 3 ? parts[2] : 1)
+        guard parts[0] > 0, components.isValidDate(in: Calendar(identifier: .gregorian)) else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: fields, debugDescription: "Invalid printed lot date")
+        }
+        return value
+    }
+
     private init(id: String, nameEn: String, nameTa: String, packSize: String, pricePaise: Int, category: Category) {
         self.id = id
         slug = id
@@ -115,6 +151,9 @@ struct Product: Decodable, Identifiable {
         printedMRPPaise = nil
         labelEn = nil
         labelTa = nil
+        expiryKind = nil
+        printedExpiry = nil
+        printedBestBefore = nil
     }
 
     static func filtered(_ products: [Product], category: Category, search: String) -> [Product] {
@@ -253,10 +292,15 @@ struct StorefrontClient {
         let parameters = ["p_hub_slug": "ramanathapuram-city-center"]
         let products: [Product]
         do {
-            let rows: [PackDetailsCatalogProduct] = try await rpc("storefront_catalog_v4", parameters, accessToken: accessToken)
+            let rows: [DatedCatalogProduct] = try await rpc("storefront_catalog_v5", parameters, accessToken: accessToken)
             products = rows.map(\.product)
         } catch StorefrontError.catalogVersionUnavailable {
-            products = try await legacyCatalog(parameters, accessToken: accessToken)
+            do {
+                let rows: [PackDetailsCatalogProduct] = try await rpc("storefront_catalog_v4", parameters, accessToken: accessToken)
+                products = rows.map(\.product)
+            } catch StorefrontError.catalogVersionUnavailable {
+                products = try await legacyCatalog(parameters, accessToken: accessToken)
+            }
         }
         guard products.allSatisfy({ product in
             !product.id.isEmpty && !product.nameEn.isEmpty && !product.nameTa.isEmpty &&
@@ -478,7 +522,7 @@ struct StorefrontClient {
         let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse else { throw StorefrontError.requestFailed }
         if !(200..<300).contains(http.statusCode) {
-            if ["storefront_catalog_v4", "storefront_catalog_v3", "storefront_catalog_v2"].contains(function), http.statusCode == 404,
+            if ["storefront_catalog_v5", "storefront_catalog_v4", "storefront_catalog_v3", "storefront_catalog_v2"].contains(function), http.statusCode == 404,
                let issue = try? JSONDecoder().decode(RPCErrorCode.self, from: data), issue.code == "PGRST202" {
                 throw StorefrontError.catalogVersionUnavailable
             }
@@ -526,6 +570,14 @@ struct StorefrontClient {
 
         init(from decoder: Decoder) throws {
             product = try Product(from: decoder, requiresAliases: true, requiresPackDetails: false)
+        }
+    }
+
+    private struct DatedCatalogProduct: Decodable {
+        let product: Product
+
+        init(from decoder: Decoder) throws {
+            product = try Product(from: decoder, requiresAliases: true, requiresPackDetails: true, requiresLotDates: true)
         }
     }
 

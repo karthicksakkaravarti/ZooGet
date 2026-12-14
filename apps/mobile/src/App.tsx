@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
-import { type CatalogProduct, type DeliveryAddress, type Language, catalogPackCopy, filterCatalogProducts, formatPrice, pilotCheckoutQuoteCopy, sampleCatalog } from '@zooget/core';
+import { type CatalogProduct, type DeliveryAddress, type Language, catalogPackCopy, filterCatalogProducts, formatPrice, lotDateCopy, pilotCheckoutQuoteCopy, sampleCatalog } from '@zooget/core';
 import * as Location from 'expo-location';
 import { Location as AndroidLocation, LocationProfile } from 'expo-location/next';
 import { StatusBar } from 'expo-status-bar';
@@ -104,6 +104,7 @@ function Storefront({ language, session, onChangeLanguage, onDeleteAccount, acco
   const singleColumn = width < 350 || fontScale > 1.35;
   const t = copy[language];
   const packCopy = catalogPackCopy[language];
+  const dates = lotDateCopy[language];
 
   useEffect(() => {
     if (services.kind !== 'connected') return;
@@ -252,6 +253,20 @@ function Storefront({ language, session, onChangeLanguage, onDeleteAccount, acco
                 <Text style={styles.productName}>{name}</Text>
                 <Text style={common.muted}>{product.packSize}</Text>
               </View>
+              {(product.printedExpiry || product.printedBestBefore) && (
+                <View style={styles.lotDates}>
+                  {product.expiryKind && product.printedExpiry && (
+                    <Text style={styles.lotDate} accessibilityLanguage={language}>
+                      <Text style={styles.lotDateLabel}>{dates[product.expiryKind]}</Text> {product.printedExpiry}
+                    </Text>
+                  )}
+                  {product.printedBestBefore && (
+                    <Text style={styles.lotDate} accessibilityLanguage={language}>
+                      <Text style={styles.lotDateLabel}>{dates.bestBefore}</Text> {product.printedBestBefore}
+                    </Text>
+                  )}
+                </View>
+              )}
               <View>
                 <Text style={styles.price}>{formatPrice(product.pricePaise, language)}</Text>
                 {product.printedMrpPaise !== undefined && (
@@ -556,6 +571,9 @@ const styles = StyleSheet.create({
   productName: { color: colors.ink, fontSize: 16, fontWeight: '700' },
   price: { color: colors.ink, fontSize: 16, fontWeight: '800' },
   printedMrp: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  lotDates: { rowGap: 3 },
+  lotDate: { color: colors.ink, fontSize: 13, lineHeight: 18 },
+  lotDateLabel: { fontWeight: '700' },
   packDetailsButton: { color: colors.ink, fontSize: 14, fontWeight: '700', textDecorationLine: 'underline' },
   addButton: { backgroundColor: colors.pale },
   catalogError: { alignItems: 'flex-start' },

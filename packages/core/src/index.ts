@@ -12,7 +12,15 @@ export const cityCenterHubSlug = "ramanathapuram-city-center";
 const stagingProjectUrl = "https://ylmsejecbgavymaqscjt.supabase.co";
 
 export type Language = "en" | "ta";
-export type CatalogProduct = {
+const lotExpiryKinds = ["expiry", "use_by"] as const;
+export type LotExpiryKind = (typeof lotExpiryKinds)[number];
+type PrintedLotDates = {
+  expiryKind?: LotExpiryKind;
+  printedExpiry?: string;
+  printedBestBefore?: string;
+};
+
+export type CatalogProduct = PrintedLotDates & {
   id: string;
   slug: string;
   nameEn: string;
@@ -40,6 +48,26 @@ export const catalogPackCopy = {
     detailsFor: (name: string) => `${name} பொருளின் பொதி விவரங்கள்`
   }
 };
+
+export const lotDateCopy = {
+  en: { expiry: "Expiry date", use_by: "Use by", bestBefore: "Best before" },
+  ta: { expiry: "காலாவதி தேதி", use_by: "பயன்படுத்த வேண்டிய கடைசி நாள்", bestBefore: "சிறந்த பயன்பாட்டு நாள்" }
+};
+
+export function isPrintedLotDate(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const match = /^([0-9]{4})-(0[1-9]|1[0-2])(?:-(0[1-9]|[12][0-9]|3[01]))?$/.exec(value);
+  if (!match || match[0] !== value || match[1] === "0000") return false;
+  if (!match[3]) return true;
+  const year = Number(match[1]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const monthLengths = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return Number(match[3]) <= monthLengths[Number(match[2]) - 1];
+}
+
+export function isInventoryLotDateReference(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9 ./_-]{0,119}$/.exec(value)?.[0] === value;
+}
 
 function normalizeCatalogSearch(value: string) {
   return value.trim().toLowerCase().normalize("NFC");
@@ -197,12 +225,15 @@ const captureReviewStatuses = ["needs_review", ...itemRefundStatuses] as const;
 const captureRefundErrors = ["capture_refund_disabled", "refund_not_found", "refund_not_started", "forbidden", "unauthorized"] as const;
 const stockDiscrepancyErrors = [
   "forbidden", "invalid_request", "stale_transition", "request_conflict",
-  "discrepancy_already_reported", "insufficient_stock", "stock_discrepancy_open", "product_recall_hold", "wrong_environment"
+  "discrepancy_already_reported", "insufficient_stock", "stock_discrepancy_open", "product_recall_hold", "lot_date_hold",
+  "wrong_environment"
 ] as const;
 const productRecallErrors = [
   "forbidden", "invalid_request", "request_conflict", "stale_transition",
-  "lot_not_eligible", "lot_mismatch", "lot_confirmation_required", "product_recall_hold", "stock_discrepancy_open", "wrong_environment"
+  "lot_not_eligible", "lot_mismatch", "lot_confirmation_required", "product_recall_hold", "lot_date_hold", "stock_discrepancy_open", "wrong_environment",
+  "invalid_inventory_lot_dates", "lot_dates_required", "lot_outside_sale_through", "lot_dates_unavailable", "lot_date_not_expired"
 ] as const;
+const lotDateStatuses = ["untracked", "verified", "cutoff_passed", "missing_dates", "quarantined"] as const;
 const reconciliationErrors = [
   "forbidden", "unauthorized", "invalid_request", "reconciliation_not_found",
   "reconciliation_disabled", "reconciliation_unavailable"
@@ -238,18 +269,20 @@ const accountDeletionErrors = [
 const itemRefundReasons = ["missing", "damaged"] as const;
 export const pilotItemRefundReasons = [...itemRefundReasons, "recalled"] as const;
 const pilotItemRefundStatuses = [...itemRefundStatuses, "needs_review"] as const;
-const fulfillmentNoticeKinds = ["stock_review", "recall_hold", "recall_notice"] as const;
+const fulfillmentNoticeKinds = ["stock_review", "recall_hold", "recall_notice", "lot_date_hold"] as const;
 export const pilotReceiptNoticeCopy = {
   en: {
     stock_review: "We’re checking stock for your order.",
     recall_hold: "Your order is paused while we review a product recall. Use Order support for details.",
     recall_notice: "A product recall affects this order. Use Order support for details.",
+    lot_date_hold: "Your order is paused while we check the dates on an item. Use Order support for details.",
     refundReview: "Refund under review"
   },
   ta: {
     stock_review: "இந்த ஆர்டருக்கான இருப்பைச் சரிபார்க்கிறோம்.",
     recall_hold: "பொருள் திரும்பப்பெறல் காரணமாக உங்கள் ஆர்டர் நிறுத்தப்பட்டுள்ளது. விவரங்களுக்கு ஆர்டர் உதவியைப் பயன்படுத்தவும்.",
     recall_notice: "பொருள் திரும்பப்பெறல் உங்கள் ஆர்டரைப் பாதிக்கிறது. விவரங்களுக்கு ஆர்டர் உதவியைப் பயன்படுத்தவும்.",
+    lot_date_hold: "பொருளின் தேதிகளைச் சரிபார்க்கும் வரை உங்கள் ஆர்டர் நிறுத்தப்பட்டுள்ளது. விவரங்களுக்கு ஆர்டர் உதவியைப் பயன்படுத்தவும்.",
     refundReview: "மதிப்பாய்விலுள்ள திருப்புத் தொகை"
   }
 } as const;
@@ -410,11 +443,11 @@ export type OrderReceipt = {
   pendingRefundPaise: number;
   failedRefundPaise: number;
   tickets: OrderSupportTicket[];
+  fulfillmentNotice?: (typeof fulfillmentNoticeKinds)[number];
 } & (
   { kind: "sandbox" | "razorpay_test" } |
   { kind: "razorpay_live"; currency: "INR"; deliveryFeePaise: number; includedTaxPaise: number;
-    additionalTaxPaise: number; paidTotalPaise: number;
-    fulfillmentNotice?: (typeof fulfillmentNoticeKinds)[number]; reviewRefundPaise?: number }
+    additionalTaxPaise: number; paidTotalPaise: number; reviewRefundPaise?: number }
 );
 export type HubOrderSupport = { tickets: OrderSupportTicket[]; totalCount: number };
 export type OrderAftercareErrorCode = (typeof orderAftercareErrors)[number] | "unknown";
@@ -516,10 +549,21 @@ export type PilotSettlementReport = {
   batches: PilotSettlementBatch[];
 };
 
-export type InventoryLotReceipt = { productId: string; lotCode: string; supplier: string; units: number };
+export type InventoryLotReceipt = {
+  productId: string;
+  lotCode: string;
+  supplier: string;
+  units: number;
+  expiryKind?: LotExpiryKind | null;
+  printedExpiry?: string | null;
+  printedBestBefore?: string | null;
+  sellThroughOn?: string | null;
+  dateEvidenceReference?: string | null;
+};
+export type InventoryLotQuarantine = { lotId: string; countedUnits: number; reference: string };
 export type PickedLotConfirmation = { orderId: string; productId: string; lotCode: string };
 export type FulfillmentLot = { productId: string; lotCode: string; quantity: number; pickVerified: boolean };
-export type InventoryLot = {
+export type InventoryLot = PrintedLotDates & {
   lotId: string;
   productId: string;
   productName: string;
@@ -534,6 +578,12 @@ export type InventoryLot = {
   recallReason: string | null;
   recalledAt: string | null;
   quarantinedUnits: number | null;
+  sellThroughOn?: string;
+  dateEvidenceReference?: string;
+  dateStatus?: (typeof lotDateStatuses)[number];
+  dateQuarantinedUnits?: number;
+  dateQuarantineRecordedUnits?: number;
+  dateQuarantineReference?: string;
 };
 export type RecallOrder = { orderId: string; status: OrderStatus | "cancelled"; quantity: number; pickVerified: boolean };
 export type RecallOrders = { orders: RecallOrder[]; totalCount: number; unverifiedCount: number };
@@ -690,6 +740,7 @@ export type FulfillmentOrder = FulfillmentUpdate & {
   canReportStockDiscrepancy?: boolean;
   traceLots?: FulfillmentLot[];
   recallHold?: boolean;
+  lotDateHold?: boolean;
   riderName: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -771,7 +822,7 @@ export class CheckoutPaymentError extends Error {
 const fulfillmentErrors = [
   "forbidden", "invalid_request", "invalid_action", "stale_transition",
   "invalid_rider", "request_conflict", "pin_invalid", "pin_locked", "stock_discrepancy_open",
-  "lot_confirmation_required", "product_recall_hold", "fulfillment_disabled"
+  "lot_confirmation_required", "product_recall_hold", "lot_date_hold", "fulfillment_disabled"
 ] as const;
 export type FulfillmentErrorCode = (typeof fulfillmentErrors)[number] | "unknown";
 
@@ -839,7 +890,19 @@ function parseCatalogPack(row: Record<string, unknown>, pricePaise: number) {
   return { ...printedMrp, labelEn: label_en, labelTa: label_ta };
 }
 
-function parseProduct(row: unknown, version: 1 | 2 | 3 | 4): CatalogProduct {
+function parsePrintedLotDates(row: Record<string, unknown>): PrintedLotDates | null {
+  const { expiry_kind, printed_expiry, printed_best_before } = row;
+  if ((printed_expiry !== null && !isPrintedLotDate(printed_expiry)) ||
+      (printed_best_before !== null && !isPrintedLotDate(printed_best_before)) ||
+      (printed_expiry === null ? expiry_kind !== null : !isMember(expiry_kind, lotExpiryKinds))) return null;
+  return {
+    ...(isMember(expiry_kind, lotExpiryKinds) && { expiryKind: expiry_kind }),
+    ...(printed_expiry !== null && { printedExpiry: printed_expiry }),
+    ...(printed_best_before !== null && { printedBestBefore: printed_best_before })
+  };
+}
+
+function parseProduct(row: unknown, version: 1 | 2 | 3 | 4 | 5): CatalogProduct {
   if (!isRecord(row)) throw new Error("Invalid catalog response");
 
   const { id, slug, name_en, name_ta, pack_size, price_paise, category, image_url, aliases_en, aliases_ta } = row;
@@ -855,12 +918,15 @@ function parseProduct(row: unknown, version: 1 | 2 | 3 | 4): CatalogProduct {
 
   const aliasesEn = version >= 3 ? parseCatalogAliases(aliases_en) : [];
   const aliasesTa = version >= 3 ? parseCatalogAliases(aliases_ta) : [];
+  const printedDates = version >= 5 ? parsePrintedLotDates(row) : {};
+  if (!printedDates) throw new Error("Invalid catalog response");
   return {
     id, slug, nameEn: name_en, nameTa: name_ta, packSize: pack_size, pricePaise: price_paise, category,
     ...(version >= 2 && typeof image_url === "string" && isProductImageUrl(image_url) && { imageUrl: image_url }),
     ...(aliasesEn.length > 0 && { aliasesEn }),
     ...(aliasesTa.length > 0 && { aliasesTa }),
-    ...(version === 4 && parseCatalogPack(row, price_paise))
+    ...(version >= 4 && parseCatalogPack(row, price_paise)),
+    ...printedDates
   };
 }
 
@@ -1129,7 +1195,7 @@ function parseHubFulfillment(data: unknown, paidPilot = false): HubFulfillment {
     const update = parseFulfillmentUpdate(row);
     if (!isRecord(row)) throw new FulfillmentError("unknown");
     const { created_at, subtotal_paise, items, is_test_order, rider_name, latitude, longitude, delivery_address,
-      allowed_actions, stock_discrepancy, can_report_stock_discrepancy, trace_lots, recall_hold } = row;
+      allowed_actions, stock_discrepancy, can_report_stock_discrepancy, trace_lots, recall_hold, lot_date_hold } = row;
     const validPoint = (latitude === null && longitude === null) ||
       (typeof latitude === "number" && Number.isFinite(latitude) && Math.abs(latitude) <= 90 &&
         typeof longitude === "number" && Number.isFinite(longitude) && Math.abs(longitude) <= 180);
@@ -1140,6 +1206,7 @@ function parseHubFulfillment(data: unknown, paidPilot = false): HubFulfillment {
         (stock_discrepancy !== undefined && typeof stock_discrepancy !== "boolean") ||
         (can_report_stock_discrepancy !== undefined && typeof can_report_stock_discrepancy !== "boolean") ||
         (recall_hold !== undefined && typeof recall_hold !== "boolean") ||
+        (lot_date_hold !== undefined && typeof lot_date_hold !== "boolean") ||
         (rider_name != null && typeof rider_name !== "string") ||
         (delivery_address != null && (latitude === null || longitude === null)) ||
         !validPoint || !Array.isArray(allowed_actions)) {
@@ -1153,19 +1220,21 @@ function parseHubFulfillment(data: unknown, paidPilot = false): HubFulfillment {
     const traceLots = trace_lots === undefined ? undefined : parseTraceLots(trace_lots, parsedItems);
     if (paidPilot && traceLots?.length && !roles.includes("picker")) throw new FulfillmentError("unknown");
     const packBlocked = stock_discrepancy || traceLots?.some(lot => !lot.pickVerified);
+    const fulfillmentHeld = recall_hold || lot_date_hold;
     return { ...update, createdAt: created_at, subtotalPaise: subtotal_paise, items: parsedItems,
       isTestOrder: is_test_order ?? false, riderName: rider_name?.trim() || null,
       ...(paidPilot && { isPaidPilotOrder: true }),
       latitude: typeof latitude === "number" ? latitude : null, longitude: typeof longitude === "number" ? longitude : null,
       deliveryAddress: parseDeliveryAddress(delivery_address),
-      allowedActions: recall_hold ? [] : packBlocked ? allowedActions.filter(action => action !== "pack") : allowedActions,
+      allowedActions: fulfillmentHeld ? [] : packBlocked ? allowedActions.filter(action => action !== "pack") : allowedActions,
       ...(stock_discrepancy !== undefined && { stockDiscrepancy: stock_discrepancy }),
       ...(can_report_stock_discrepancy !== undefined && {
-        canReportStockDiscrepancy: !recall_hold && can_report_stock_discrepancy && (paidPilot || is_test_order === true) &&
+        canReportStockDiscrepancy: !fulfillmentHeld && can_report_stock_discrepancy && (paidPilot || is_test_order === true) &&
           update.status === "picking" && roles.includes("picker")
       }),
       ...(traceLots !== undefined && { traceLots }),
-      ...(recall_hold !== undefined && { recallHold: recall_hold }) };
+      ...(recall_hold !== undefined && { recallHold: recall_hold }),
+      ...(lot_date_hold !== undefined && { lotDateHold: lot_date_hold }) };
   });
   return { roles, riders, orders };
 }
@@ -1395,7 +1464,7 @@ function parseSupportTicket(row: unknown): OrderSupportTicket {
 function parseOrderReceipt(row: unknown, orderId: string, pilot: boolean): OrderReceipt {
   if (!isRecord(row)) throw new OrderAftercareError("unknown");
   const { order_id, status, created_at, kind, subtotal_paise, items, processed_refund_paise,
-    pending_refund_paise, failed_refund_paise, tickets } = row;
+    pending_refund_paise, failed_refund_paise, tickets, fulfillment_notice } = row;
   if (order_id !== orderId || (!isMember(status, orderStatuses) && status !== "cancelled") || !isTimestamp(created_at) ||
       (pilot ? kind !== "razorpay_live" : kind !== "sandbox" && kind !== "razorpay_test") ||
       !isCount(subtotal_paise) || subtotal_paise < (pilot ? 1 : 100) ||
@@ -1407,11 +1476,13 @@ function parseOrderReceipt(row: unknown, orderId: string, pilot: boolean): Order
   }
   const base = { orderId, status, createdAt: created_at, subtotalPaise: subtotal_paise,
     items: parseCheckoutItems(items, subtotal_paise), processedRefundPaise: processed_refund_paise,
-    pendingRefundPaise: pending_refund_paise, failedRefundPaise: failed_refund_paise, tickets: support } as const;
+    pendingRefundPaise: pending_refund_paise, failedRefundPaise: failed_refund_paise, tickets: support,
+    ...((fulfillment_notice === "lot_date_hold" || (pilot && isMember(fulfillment_notice, fulfillmentNoticeKinds))) &&
+      { fulfillmentNotice: fulfillment_notice }) } as const;
   if (kind === "sandbox" || kind === "razorpay_test") return { ...base, kind };
 
   const { currency, delivery_fee_paise, included_tax_paise, additional_tax_paise, paid_total_paise,
-    fulfillment_notice, review_refund_paise = 0 } = row;
+    review_refund_paise = 0 } = row;
   if (kind !== "razorpay_live" || currency !== "INR" || !isCount(delivery_fee_paise) ||
       !isCount(included_tax_paise) || !isCount(additional_tax_paise) || !isCount(paid_total_paise) ||
       paid_total_paise < 100 || subtotal_paise + delivery_fee_paise + additional_tax_paise !== paid_total_paise ||
@@ -1422,7 +1493,6 @@ function parseOrderReceipt(row: unknown, orderId: string, pilot: boolean): Order
   }
   return { ...base, kind, currency, deliveryFeePaise: delivery_fee_paise, includedTaxPaise: included_tax_paise,
     additionalTaxPaise: additional_tax_paise, paidTotalPaise: paid_total_paise,
-    ...(isMember(fulfillment_notice, fulfillmentNoticeKinds) && { fulfillmentNotice: fulfillment_notice }),
     ...(row.review_refund_paise !== undefined && { reviewRefundPaise: review_refund_paise }) };
 }
 
@@ -1525,7 +1595,39 @@ function parsePilotSettlementReport(data: unknown, day: string): PilotSettlement
     unattributedNetPaise: data.unattributedNetPaise, rows, batches };
 }
 
-function parseInventoryLot(row: unknown): InventoryLot {
+function parseInventoryLotDates(row: Record<string, unknown>) {
+  const printedDates = parsePrintedLotDates(row);
+  const { sell_through_on, date_evidence_reference, date_status, date_quarantined_units,
+    date_quarantine_recorded_units, date_quarantine_reference } = row;
+  if (!printedDates || !isMember(date_status, lotDateStatuses)) throw new ProductRecallError("unknown");
+
+  const dateStatus = { dateStatus: date_status };
+  if (!(printedDates.printedExpiry || printedDates.printedBestBefore)) {
+    if ((date_status !== "untracked" && date_status !== "missing_dates") ||
+        sell_through_on !== null || date_evidence_reference !== null ||
+        date_quarantined_units !== null || date_quarantine_recorded_units !== null ||
+        date_quarantine_reference !== null) throw new ProductRecallError("unknown");
+    return dateStatus;
+  }
+  if (date_status === "untracked" || date_status === "missing_dates" ||
+      !isPrintedLotDate(sell_through_on) || sell_through_on.length !== 10 ||
+      !isInventoryLotDateReference(date_evidence_reference)) throw new ProductRecallError("unknown");
+
+  const verified = { ...dateStatus, ...printedDates, sellThroughOn: sell_through_on, dateEvidenceReference: date_evidence_reference };
+  if (date_status !== "quarantined") {
+    if (date_quarantined_units !== null || date_quarantine_recorded_units !== null ||
+        date_quarantine_reference !== null) throw new ProductRecallError("unknown");
+    return verified;
+  }
+  if (!isCount(date_quarantined_units) || !isCount(date_quarantine_recorded_units) ||
+      !isInventoryLotDateReference(date_quarantine_reference)) throw new ProductRecallError("unknown");
+  return {
+    ...verified, dateQuarantinedUnits: date_quarantined_units, dateQuarantineRecordedUnits: date_quarantine_recorded_units,
+    dateQuarantineReference: date_quarantine_reference
+  };
+}
+
+function parseInventoryLot(row: unknown, includeDates = false): InventoryLot {
   if (!isRecord(row)) throw new ProductRecallError("unknown");
   const {
     lot_id, product_id, product_name, lot_code, supplier, received_units, received_at, active,
@@ -1545,7 +1647,7 @@ function parseInventoryLot(row: unknown): InventoryLot {
   return { lotId: lot_id, productId: product_id, productName: product_name, lotCode: lot_code, supplier,
     receivedUnits: received_units, receivedAt: received_at, active, storefrontEnabled: storefront_enabled,
     availableUnits: available_units, recallId: recall_id, recallReason: recall_reason, recalledAt: recalled_at,
-    quarantinedUnits: quarantined_units };
+    quarantinedUnits: quarantined_units, ...(includeDates && parseInventoryLotDates(row)) };
 }
 
 function parseRecallOrders(data: unknown): RecallOrders {
@@ -2031,13 +2133,20 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     }
   }
 
-  async function productRecallRpc(name: string, pilotName: string, params: Record<string, unknown>, accessToken: string) {
+  async function productRecallRpc(name: string, pilotName: string, params: Record<string, unknown>, accessToken: string,
+    fallback?: { name: string; pilotName: string; params: Record<string, unknown> } | "require_version"
+  ): Promise<{ data: unknown; legacy: boolean }> {
     if (!accessToken) throw new ProductRecallError("forbidden");
     if (base !== stagingProjectUrl && !usePilotFulfillment) throw new ProductRecallError("wrong_environment");
     try {
-      const { ok, data } = await postJson(`/rest/v1/rpc/${usePilotFulfillment ? pilotName : name}`, params,
+      const { ok, status, data } = await postJson(`/rest/v1/rpc/${usePilotFulfillment ? pilotName : name}`, params,
         accessToken, 8_000, usePilotFulfillment ? "error" : undefined);
-      if (ok) return data;
+      if (ok) return { data, legacy: false };
+      if (fallback && isMissingRpc(status, data)) {
+        if (fallback === "require_version") throw new ProductRecallError("lot_dates_unavailable");
+        const response = await productRecallRpc(fallback.name, fallback.pilotName, fallback.params, accessToken);
+        return { data: response.data, legacy: true };
+      }
       if (isRecord(data) && data.code === "42501") throw new ProductRecallError("forbidden");
       throw new ProductRecallError(isRecord(data) && data.code === "P0001" &&
         isMember(data.message, productRecallErrors) ? data.message : "unknown");
@@ -2117,7 +2226,7 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
 
     async getCatalog() {
       const args = { p_hub_slug: cityCenterHubSlug };
-      for (const version of [4, 3, 2, 1] as const) {
+      for (const version of [5, 4, 3, 2, 1] as const) {
         const { ok, status, data } = await postJson(`/rest/v1/rpc/storefront_catalog_v${version}`, args);
         if (ok) {
           if (!Array.isArray(data)) throw new Error("Invalid catalog response");
@@ -2338,33 +2447,61 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     },
 
     async getHubRecallLots(accessToken: string): Promise<InventoryLot[]> {
-      const rows = await productRecallRpc("hub_recall_lots_v1", "hub_pilot_recall_lots_v1",
-        { p_hub_slug: cityCenterHubSlug }, accessToken);
+      const params = { p_hub_slug: cityCenterHubSlug };
+      const { data: rows, legacy } = await productRecallRpc("hub_recall_lots_v2", "hub_pilot_recall_lots_v2", params,
+        accessToken, { name: "hub_recall_lots_v1", pilotName: "hub_pilot_recall_lots_v1", params });
       if (!Array.isArray(rows) || rows.length > 50) throw new ProductRecallError("unknown");
-      return rows.map(parseInventoryLot);
+      return rows.map(row => parseInventoryLot(row, !legacy));
     },
 
-    async receiveInventoryLot({ productId, lotCode, supplier, units }: InventoryLotReceipt, accessToken: string) {
-      const rows = await productRecallRpc("receive_inventory_lot_v1", "receive_pilot_inventory_lot_v1", {
+    async receiveInventoryLot({
+      productId, lotCode, supplier, units, expiryKind, printedExpiry, printedBestBefore, sellThroughOn, dateEvidenceReference
+    }: InventoryLotReceipt, accessToken: string) {
+      const params = {
         p_hub_slug: cityCenterHubSlug, p_product_id: productId, p_lot_code: lotCode.trim(), p_supplier: supplier.trim(),
         p_units: units
-      }, accessToken);
+      };
+      const reference = dateEvidenceReference?.replace(/^ +| +$/g, "");
+      const hasDateInputs = [expiryKind, printedExpiry, printedBestBefore, sellThroughOn, reference].some(value => value != null);
+      const { data: rows, legacy } = await productRecallRpc("receive_inventory_lot_v2", "receive_pilot_inventory_lot_v2", {
+        ...params, p_expiry_kind: expiryKind ?? null, p_printed_expiry: printedExpiry ?? null,
+        p_printed_best_before: printedBestBefore ?? null, p_sell_through_on: sellThroughOn ?? null,
+        p_date_evidence_reference: reference ?? null
+      }, accessToken, hasDateInputs ? "require_version"
+        : { name: "receive_inventory_lot_v1", pilotName: "receive_pilot_inventory_lot_v1", params });
       if (!Array.isArray(rows) || rows.length !== 1) throw new ProductRecallError("unknown");
-      const lot = parseInventoryLot(rows[0]);
-      if (lot.productId !== productId || lot.lotCode !== lotCode.trim() || lot.supplier !== supplier.trim() ||
-          lot.receivedUnits !== units) throw new ProductRecallError("unknown");
+      const lot = parseInventoryLot(rows[0], !legacy);
+      if (lot.productId !== productId || lot.lotCode !== params.p_lot_code || lot.supplier !== params.p_supplier ||
+          lot.receivedUnits !== units || lot.expiryKind !== (expiryKind ?? undefined) ||
+          lot.printedExpiry !== (printedExpiry ?? undefined) || lot.printedBestBefore !== (printedBestBefore ?? undefined) ||
+          lot.sellThroughOn !== (sellThroughOn ?? undefined) || lot.dateEvidenceReference !== reference) {
+        throw new ProductRecallError("unknown");
+      }
+      return lot;
+    },
+
+    async quarantineInventoryLot({ lotId, countedUnits, reference }: InventoryLotQuarantine, accessToken: string) {
+      const name = "quarantine_inventory_lot_v1";
+      const evidence = reference.replace(/^ +| +$/g, "");
+      const { data: rows } = await productRecallRpc(name, name, {
+        p_hub_slug: cityCenterHubSlug, p_lot_id: lotId, p_counted_units: countedUnits, p_reference: evidence
+      }, accessToken, "require_version");
+      if (!Array.isArray(rows) || rows.length !== 1) throw new ProductRecallError("unknown");
+      const lot = parseInventoryLot(rows[0], true);
+      if (lot.lotId !== lotId || lot.dateStatus !== "quarantined" || lot.storefrontEnabled ||
+          lot.dateQuarantinedUnits !== countedUnits || lot.dateQuarantineReference !== evidence) throw new ProductRecallError("unknown");
       return lot;
     },
 
     async confirmPickedLot({ orderId, productId, lotCode }: PickedLotConfirmation, accessToken: string) {
-      const confirmed = await productRecallRpc("confirm_picked_lot_v1", "confirm_pilot_picked_lot_v1", {
+      const { data: confirmed } = await productRecallRpc("confirm_picked_lot_v1", "confirm_pilot_picked_lot_v1", {
         p_order_id: orderId, p_product_id: productId, p_lot_code: lotCode.trim()
       }, accessToken);
       if (confirmed !== true) throw new ProductRecallError("unknown");
     },
 
     async startProductRecall(lotId: string, reason: string, accessToken: string) {
-      const rows = await productRecallRpc("start_product_recall_v1", "start_pilot_product_recall_v1", {
+      const { data: rows } = await productRecallRpc("start_product_recall_v1", "start_pilot_product_recall_v1", {
         p_lot_id: lotId, p_reason: reason.trim()
       }, accessToken);
       if (!Array.isArray(rows) || rows.length !== 1) throw new ProductRecallError("unknown");
@@ -2377,7 +2514,7 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
 
     async getHubRecallOrders(recallId: string, offset: number, accessToken: string) {
       if (!isCount(offset) || offset > 2147483647) throw new ProductRecallError("invalid_request");
-      const data = await productRecallRpc("hub_recall_orders_v1", "hub_pilot_recall_orders_v1", {
+      const { data } = await productRecallRpc("hub_recall_orders_v1", "hub_pilot_recall_orders_v1", {
         p_recall_id: recallId, p_offset: offset
       }, accessToken);
       return parseRecallOrders(data);

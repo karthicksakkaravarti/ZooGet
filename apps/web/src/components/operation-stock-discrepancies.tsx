@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { StockDiscrepancyError, type createStorefrontClient, type FulfillmentOrder, type Language, type StockDiscrepancy } from "@zooget/core";
+import { copy } from "./copy";
 
 export const stockDiscrepancyCopy = {
   en: {
@@ -24,6 +25,7 @@ export const stockDiscrepancyCopy = {
       insufficient_stock: "Available stock after checkout holds is below the missing quantity. This discrepancy is still open.",
       stock_discrepancy_open: "Packing is paused until the stock discrepancy is resolved.",
       product_recall_hold: "Fulfillment is paused for a product recall.",
+      lot_date_hold: copy.en.fulfillment.errors.lot_date_hold,
       wrong_environment: "Stock discrepancy updates are unavailable for this deployment.",
       unknown: "ZooGet couldn’t confirm the update. Retry the same request."
     }
@@ -49,6 +51,7 @@ export const stockDiscrepancyCopy = {
       insufficient_stock: "ஆர்டர்களுக்காக ஒதுக்கப்பட்டவை போக போதுமான இருப்பு இல்லை. இருப்பு வேறுபாட்டுக்கான தீர்வு நிலுவையில் உள்ளது.",
       stock_discrepancy_open: "இருப்பு வேறுபாட்டுக்குத் தீர்வு கிடைக்கும் வரை பொதி செய்வது நிறுத்தப்பட்டுள்ளது.",
       product_recall_hold: "பொருள் திரும்பப்பெறல் காரணமாக ஆர்டர் நிறைவேற்றம் நிறுத்தப்பட்டுள்ளது.",
+      lot_date_hold: copy.ta.fulfillment.errors.lot_date_hold,
       wrong_environment: "இந்தச் சூழலில் இருப்பு வேறுபாடுகளைப் புதுப்பிக்க முடியாது.",
       unknown: "புதுப்பிப்பை உறுதிப்படுத்த முடியவில்லை. அதே கோரிக்கையை மீண்டும் முயலுங்கள்."
     }

@@ -3,6 +3,8 @@ package app.zooget.customer
 import java.net.URI
 import java.text.Normalizer
 import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.YearMonth
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +27,10 @@ enum class Category(val slug: String, val label: Int) {
     Household("household", R.string.household),
 }
 
+enum class LotExpiryKind(val value: String, val label: Int) {
+    Expiry("expiry", R.string.lot_expiry), UseBy("use_by", R.string.lot_use_by),
+}
+
 data class Product(
     val id: String,
     val nameEn: String,
@@ -39,6 +45,9 @@ data class Product(
     val printedMrpPaise: Int? = null,
     val labelEn: String? = null,
     val labelTa: String? = null,
+    val expiryKind: LotExpiryKind? = null,
+    val printedExpiry: String? = null,
+    val printedBestBefore: String? = null,
 ) {
     fun name(language: Language): String = if (language == Language.Tamil) {
         nameTa.ifBlank { nameEn }
@@ -109,6 +118,23 @@ private fun JSONObject.catalogPackLabel(field: String): String? = when (val valu
     else -> error("Invalid product $field")
 }
 
+private val printedDatePattern = Regex("[0-9]{4}-[0-9]{2}(-[0-9]{2})?")
+
+private fun JSONObject.catalogLotDate(field: String): String? = when (val value = get(field)) {
+    JSONObject.NULL -> null
+    is String -> {
+        require(printedDatePattern.matches(value) && value.take(4) != "0000") { "Invalid product $field" }
+        if (value.length == 7) YearMonth.parse(value) else LocalDate.parse(value)
+        value
+    }
+    else -> error("Invalid product $field")
+}
+
+private fun JSONObject.catalogExpiryKind(): LotExpiryKind? = when (val value = get("expiry_kind")) {
+    JSONObject.NULL -> null
+    else -> LotExpiryKind.entries.singleOrNull { it.value == value } ?: error("Invalid product expiry kind")
+}
+
 internal suspend fun readStorefrontCatalog(
     accessToken: String?,
     useBundledArt: Boolean,
@@ -116,7 +142,7 @@ internal suspend fun readStorefrontCatalog(
 ): List<Product> {
     val parameters = JSONObject().put("p_hub_slug", PilotHub)
     // Only an absent RPC authorizes an older request. Permission and service failures stay failures.
-    var version = 4
+    var version = 5
     var reply = post("storefront_catalog_v$version", parameters, accessToken)
     while (version > 1 && reply.isMissingCatalogRpc()) {
         version--
@@ -132,16 +158,20 @@ internal suspend fun readStorefrontCatalog(
         require(price > 0)
         val id = row.requiredText("id")
         val slug = row.opt("slug") as? String ?: id
-        val printedMrp = if (version == 4) {
+        val printedMrp = if (version >= 4) {
             when (val value = row.get("printed_mrp_paise")) {
                 JSONObject.NULL -> null
                 is Int -> value.also { require(it >= price) { "Invalid printed MRP" } }
                 else -> error("Invalid printed MRP")
             }
         } else null
-        val labelEn = if (version == 4) row.catalogPackLabel("label_en") else null
-        val labelTa = if (version == 4) row.catalogPackLabel("label_ta") else null
+        val labelEn = if (version >= 4) row.catalogPackLabel("label_en") else null
+        val labelTa = if (version >= 4) row.catalogPackLabel("label_ta") else null
         require((labelEn == null) == (labelTa == null)) { "Incomplete product pack labels" }
+        val expiryKind = if (version >= 5) row.catalogExpiryKind() else null
+        val expiry = if (version >= 5) row.catalogLotDate("printed_expiry") else null
+        val bestBefore = if (version >= 5) row.catalogLotDate("printed_best_before") else null
+        require((expiryKind == null) == (expiry == null)) { "Incomplete printed expiry" }
         Product(
             id = id,
             nameEn = row.requiredText("name_en"),
@@ -156,6 +186,9 @@ internal suspend fun readStorefrontCatalog(
             printedMrpPaise = printedMrp,
             labelEn = labelEn,
             labelTa = labelTa,
+            expiryKind = expiryKind,
+            printedExpiry = expiry,
+            printedBestBefore = bestBefore,
         )
     }
     require(products.map { it.id }.toSet().size == products.size)

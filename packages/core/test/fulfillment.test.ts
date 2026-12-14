@@ -97,6 +97,39 @@ test("an unknown dashboard action or a partial coordinate pair cannot enable sta
   await assert.rejects(store.getHubFulfillment(accessToken), { name: "FulfillmentError", code: "unknown" });
 });
 
+test("a lot date hold blocks stale delivery and pick actions in the queue", async context => {
+  const responses = [
+    { roles: ["rider"], riders: [], orders: [{ ...row, lot_date_hold: true }] },
+    { roles: ["picker"], riders: [], orders: [{ ...row, status: "picking", is_test_order: true,
+      lot_date_hold: true, can_report_stock_discrepancy: true, allowed_actions: ["pack"] }] },
+    { roles: ["rider"], riders: [], orders: [{ ...row, lot_date_hold: "true" }] },
+    { roles: ["rider"], riders: [], orders: [row] }
+  ];
+  context.mock.method(globalThis, "fetch", async () => Response.json(responses.shift()));
+  const [delivery] = (await store.getHubFulfillment(accessToken)).orders;
+  assert.equal(delivery.lotDateHold, true);
+  assert.deepEqual(delivery.allowedActions, []);
+  const [picking] = (await store.getHubFulfillment(accessToken)).orders;
+  assert.equal(picking.canReportStockDiscrepancy, false);
+  assert.deepEqual(picking.allowedActions, []);
+  await assert.rejects(store.getHubFulfillment(accessToken), { code: "unknown" });
+  assert.deepEqual((await store.getHubFulfillment(accessToken)).orders[0].allowedActions, ["deliver"]);
+});
+
+test("a hold detected during an action surfaces the same lot date error for fulfillment, picked lots and stock", async context => {
+  const replies = [
+    Response.json([{ ...row, error_code: "lot_date_hold" }]),
+    ...Array.from({ length: 3 }, () => Response.json({ code: "P0001", message: "lot_date_hold" }, { status: 400 }))
+  ];
+  context.mock.method(globalThis, "fetch", async () => replies.shift());
+  await assert.rejects(stagingStore.advanceFulfillment({ orderId: id, action: "deliver", requestId, deliveryPin: "001234" }, accessToken),
+    { code: "lot_date_hold" });
+  await assert.rejects(stagingStore.reassignStagingDelivery(replacement, accessToken), { code: "lot_date_hold" });
+  await assert.rejects(stagingStore.confirmPickedLot({ orderId: id, productId: items[0].product_id, lotCode: "B-01" }, accessToken),
+    { code: "lot_date_hold" });
+  await assert.rejects(stagingStore.resolveStockDiscrepancy(requestId, accessToken), { code: "lot_date_hold" });
+});
+
 test("delivery reuses the caller request id and handles a committed PIN error as a failure", async (context) => {
   const request = { orderId: id, action: "deliver" as const, requestId, deliveryPin: "001234" };
   const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json([

@@ -82,11 +82,7 @@ struct CustomerOrderAftercareView: View {
         Text(date(receipt.createdAt)).font(.footnote).foregroundStyle(Brand.muted)
         Text(language.orderStatus(receipt.status)).font(.footnote.weight(.semibold))
         if let notice = receipt.fulfillmentNotice {
-            Label(copy.fulfillmentNotice(notice), systemImage: "exclamationmark.circle")
-                .font(.subheadline.weight(.semibold))
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Brand.goldWash, in: RoundedRectangle(cornerRadius: 10))
+            OrderFulfillmentNoticeBanner(notice: notice, language: language)
                 .accessibilityIdentifier("receipt-fulfillment-notice")
         }
         Label(copy.paymentMethod(receipt.kind), systemImage: "creditcard")
@@ -241,6 +237,19 @@ struct CustomerOrderAftercareView: View {
     }
 }
 
+struct OrderFulfillmentNoticeBanner: View {
+    let notice: CustomerOrderReceipt.FulfillmentNotice
+    let language: Language
+
+    var body: some View {
+        Label(CustomerOrderAftercareCopy(language: language).fulfillmentNotice(notice), systemImage: "exclamationmark.circle")
+            .font(.subheadline.weight(.semibold))
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Brand.goldWash, in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
 struct CustomerOrderAftercareCopy {
     let language: Language
     private var tamil: Bool { language == .tamil }
@@ -289,6 +298,9 @@ struct CustomerOrderAftercareCopy {
         case .recallNotice:
             tamil ? "பொருள் திரும்பப்பெறல் உங்கள் ஆர்டரைப் பாதிக்கிறது. விவரங்களுக்கு ஆர்டர் உதவியைப் பயன்படுத்தவும்."
                 : "A product recall affects this order. Use Order support for details."
+        case .lotDateHold:
+            tamil ? "ஒரு பொருளின் தேதியைச் சரிபார்க்கும் வரை விநியோகம் நிறுத்தப்பட்டுள்ளது. விவரங்களுக்கு ஆர்டர் உதவியைப் பயன்படுத்தவும்."
+                : "Delivery is paused while we check an item’s date. Use Order support for details."
         }
     }
 

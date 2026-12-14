@@ -119,15 +119,6 @@ internal fun OrderAftercareCard(
                     Text(strings.getString(receipt.kind.messageId), fontWeight = FontWeight.SemiBold)
                     Text(strings.getString(R.string.order_reference, receipt.order.shortReference()), color = Muted)
                     Text(dateFormat.format(receipt.order.createdAt), color = Muted)
-                    receipt.fulfillmentNotice?.let { notice ->
-                        Text(
-                            strings.getString(notice.messageId),
-                            live.fillMaxWidth().background(Marigold.copy(alpha = 0.18f), RoundedCornerShape(10.dp))
-                                .padding(10.dp),
-                            color = Navy,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
                     val paidAmounts = receipt.pilotAmounts
                     if (paidAmounts != null) {
                         ReceiptAmount(strings.getString(R.string.order_subtotal), formatPrice(receipt.order.subtotalPaise, language))
@@ -227,6 +218,17 @@ internal fun OrderAftercareCard(
             }
         }
     }
+}
+
+@Composable
+internal fun OrderFulfillmentNoticeBanner(notice: OrderFulfillmentNotice, strings: Resources) {
+    Text(
+        strings.getString(notice.messageId),
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite }.fillMaxWidth()
+            .background(Marigold.copy(alpha = 0.18f), RoundedCornerShape(10.dp)).padding(10.dp),
+        color = Navy,
+        fontWeight = FontWeight.SemiBold,
+    )
 }
 
 @Composable

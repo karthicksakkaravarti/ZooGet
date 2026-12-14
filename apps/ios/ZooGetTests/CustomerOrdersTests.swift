@@ -462,7 +462,7 @@ final class CustomerOrdersTests: XCTestCase {
         XCTAssertNil(older.fulfillmentNotice)
         XCTAssertEqual(older.reviewRefundPaise, 0)
 
-        for notice in [CustomerOrderReceipt.FulfillmentNotice.stockReview, .recallHold, .recallNotice] {
+        for notice in [CustomerOrderReceipt.FulfillmentNotice.stockReview, .recallHold, .recallNotice, .lotDateHold] {
             var fields = source
             fields["fulfillment_notice"] = notice.rawValue
             let receipt = try decode(fields)
@@ -494,6 +494,51 @@ final class CustomerOrdersTests: XCTestCase {
         fields["review_refund_paise"] = 2800
         fields["failed_refund_paise"] = 3326
         XCTAssertThrowsError(try decode(fields))
+    }
+
+    @MainActor
+    func testStagingDateHoldClearsAnAlreadyRevealedPinAndPreventsAnotherRequest() async throws {
+        let staging = try XCTUnwrap(URL(string: "https://ylmsejecbgavymaqscjt.supabase.co"))
+        let key = "sb_publishable_fixture"
+        let store = PhoneSessionStore(baseURL: staging, service: "ZooGetCustomerOrderTests.\(UUID())")
+        defer { try? store.clear() }
+        try store.save(PhoneSession(phone: "", accessToken: "owner-token", refreshToken: "fixture-refresh",
+                                    expiresAt: Date().addingTimeInterval(3600), email: "fixture@example.invalid", userID: UUID()))
+        let account = PhoneAccountModel(client: PhoneAuthClient(baseURL: staging, key: key, stagingEmailOptIn: true), store: store)
+        await account.restoreSession()
+        var receiptFields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(receiptJSON().utf8)) as? [String: Any])
+        receiptFields["status"] = "out_for_delivery"
+        var pinRequests = 0
+        let client = StorefrontClient(baseURL: staging, key: key, stagingOrderAftercareOptIn: true) { request in
+            let url = try XCTUnwrap(request.url)
+            let data: Data
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer owner-token")
+            switch url.lastPathComponent {
+            case "customer_orders_v2": data = Data("[\(self.orderRow)]".utf8)
+            case "customer_order_receipt_v1": data = try JSONSerialization.data(withJSONObject: receiptFields)
+            case "get_order_delivery_pin_v1":
+                pinRequests += 1
+                data = Data(#""041592""#.utf8)
+            default:
+                XCTFail("Unexpected order endpoint")
+                throw URLError(.badURL)
+            }
+            return (data, self.response(url, status: 200))
+        }
+        let model = CustomerOrdersModel(source: .connected(client, account))
+        await model.refresh()
+        await model.showPIN(for: orderID)
+        guard case let .revealed(pin) = model.deliveryPIN(for: orderID) else { return XCTFail("Expected the initial PIN") }
+        XCTAssertEqual(pin, "041592")
+        receiptFields["fulfillment_notice"] = "lot_date_hold"
+        _ = try await model.receipt(for: orderID)
+        XCTAssertEqual(model.fulfillmentNotice(for: orderID), .lotDateHold)
+        XCTAssertNil(model.deliveryPIN(for: orderID))
+        XCTAssertFalse(model.canShowPIN(for: orderID))
+        await model.showPIN(for: orderID)
+        XCTAssertEqual(pinRequests, 1)
+        XCTAssertTrue(CustomerOrderReceipt.FulfillmentNotice.recallHold.blocksDeliveryPIN)
+        XCTAssertFalse(CustomerOrderReceipt.FulfillmentNotice.recallNotice.blocksDeliveryPIN)
     }
 
     private func pilotReceiptJSON() -> String {

@@ -133,7 +133,7 @@ export function OrderAftercareDetails({ orderId, storefront, accessToken, langua
         <Text accessibilityRole="header" style={styles.heading}>{labels[receipt.kind]}</Text>
         <Text style={common.body}>{labels.order} #{receipt.orderId.slice(0, 8).toUpperCase()} · {t.orderStatus[receipt.status]}</Text>
         <Text style={common.muted}>{dates[language].format(new Date(receipt.createdAt))}</Text>
-        {paid && receipt.fulfillmentNotice && (
+        {receipt.fulfillmentNotice && (
           <Text accessibilityLiveRegion="polite" style={common.body}>
             {pilotReceiptNoticeCopy[language][receipt.fulfillmentNotice]}
           </Text>

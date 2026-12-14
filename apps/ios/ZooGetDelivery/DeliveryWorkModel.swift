@@ -8,6 +8,7 @@ final class DeliveryWorkModel {
         let orderID: UUID
         let requestID: UUID
         var recallHeld: Bool? = nil
+        var lotDateHeld: Bool? = nil
     }
 
     enum Notice {
@@ -50,8 +51,13 @@ final class DeliveryWorkModel {
             (pending?.orderID == orderID && pending?.recallHeld == true)
     }
 
+    func isLotDateHeld(_ orderID: UUID) -> Bool {
+        orders.contains { $0.id == orderID && $0.lotDateHold } ||
+            (pending?.orderID == orderID && pending?.lotDateHeld == true)
+    }
+
     func canSubmitHandoff(_ orderID: UUID) -> Bool {
-        guard !isRecallHeld(orderID), pending == nil || pending?.orderID == orderID else { return false }
+        guard !isRecallHeld(orderID), !isLotDateHeld(orderID), pending == nil || pending?.orderID == orderID else { return false }
         if client.isPaidPilot {
             guard hasLoaded, refreshFailure == nil else { return false }
         } else if pending != nil {
@@ -75,7 +81,7 @@ final class DeliveryWorkModel {
             refreshFailure = nil
             if let handoff = pending {
                 if let assignment = orders.first(where: { $0.id == handoff.orderID }) {
-                    updateRecallHold(assignment.recallHold)
+                    updateHolds(recall: assignment.recallHold, lotDate: assignment.lotDateHold)
                 } else if client.isPaidPilot {
                     clearHandoff()
                     notice = .assignmentEnded(handoff.orderID)
@@ -121,7 +127,9 @@ final class DeliveryWorkModel {
             case .sessionExpired:
                 notice = .handoff(orderID, failure)
             case .recallHold:
-                updateRecallHold(true)
+                updateHolds(recall: true)
+            case .lotDateHold:
+                updateHolds(lotDate: true)
             case .forbidden, .staleOrder:
                 clearHandoff()
                 orders.removeAll { $0.id == orderID }
@@ -147,9 +155,11 @@ final class DeliveryWorkModel {
         pending = handoff
     }
 
-    private func updateRecallHold(_ held: Bool) {
-        guard var handoff = pending, (handoff.recallHeld == true) != held else { return }
-        handoff.recallHeld = held
+    private func updateHolds(recall: Bool? = nil, lotDate: Bool? = nil) {
+        guard var handoff = pending else { return }
+        if let recall { handoff.recallHeld = recall }
+        if let lotDate { handoff.lotDateHeld = lotDate }
+        guard handoff.recallHeld != pending?.recallHeld || handoff.lotDateHeld != pending?.lotDateHeld else { return }
         pending = handoff
         try? saveHandoff(handoff)
     }

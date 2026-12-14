@@ -124,6 +124,7 @@ begin
   perform pg_temp.make_cancel_order('Withheld', 'f3420000-0000-4000-8000-000000000002');
   perform pg_temp.make_cancel_order('Contested', 'f3420000-0000-4000-8000-000000000001');
   perform pg_temp.make_cancel_order('Recalled', 'f3420000-0000-4000-8000-000000000001');
+  perform pg_temp.make_cancel_order('Cutoff', 'f3420000-0000-4000-8000-000000000001');
 end;
 $$;
 select is((select cancellation_policy_revision from zooget_private.pilot_checkout_quotes q
@@ -256,10 +257,33 @@ select is((public.customer_pilot_order_receipt_v1((select order_id from restore_
   3325::bigint, 'Receipt reports only the full original-charge refund');
 select is((select refund_status from public.customer_pilot_orders_v1() where order_id = (select order_id from restore_cancel)),
   'processed', 'The owner sees processed status in history');
+reset role;
+
+-- Age the traced fixture after capture and before invoking the same approved owner path.
+update zooget_private.inventory_lots set expiry_kind = 'expiry',
+  printed_expiry = to_char((clock_timestamp() at time zone 'Asia/Kolkata')::date + 30, 'YYYY-MM-DD'),
+  sell_through_on = (clock_timestamp() at time zone 'Asia/Kolkata')::date - 1,
+  date_evidence_reference = 'QA-CANCELLATION-CUTOFF', date_verified_at = clock_timestamp(),
+  date_verified_by = pg_temp.cancel_actor(2)
+where lot_id = 'f3430000-0000-4000-8000-000000000001';
+set local role service_role;
+select results_eq(
+  $$select refund_status, amount_paise, should_submit from public.pilot_order_cancellation_v1(pg_temp.cancel_actor(1),
+    (select id from paid_cancel_orders where ref = 'Cutoff'), 'prepare')$$,
+  $$values ('pending'::text, 3325::bigint, true)$$,
+  'Expiration preserves the original approved and verified owner refund basis');
+reset role;
+select is((select c.available_units - p.available_units from zooget_private.hub_catalog c join pre_cancel_stock p using (product_id)
+  where c.product_id = 'f3420000-0000-4000-8000-000000000001'), 2,
+  'Cancellation after the cutoff adds no sellable stock');
+set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.cancel_actor(2)::text, true);
 select is((select withheld_items->0->>'reason' from public.hub_pilot_cancellation_refunds_v1('ramanathapuram-city-center')
   where order_id = (select id from paid_cancel_orders where ref = 'Withheld')), 'missing_lot',
   'The matching active hub admin sees why stock is withheld');
+select is((select withheld_items->0->>'reason' from public.hub_pilot_cancellation_refunds_v1('ramanathapuram-city-center')
+  where order_id = (select id from paid_cancel_orders where ref = 'Cutoff')), 'lot_date_hold',
+  'Staff reconciliation records the expired original lot as withheld');
 select * from public.start_pilot_product_recall_v1('f3430000-0000-4000-8000-000000000001', 'Fixture recall');
 reset role;
 set local role service_role;

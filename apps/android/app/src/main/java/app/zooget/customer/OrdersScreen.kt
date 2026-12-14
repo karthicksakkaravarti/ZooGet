@@ -100,6 +100,27 @@ internal fun OrdersScreen(
         }
     }
     val selected = (history as? OrderHistory.Ready)?.orders?.find { it.id == selectedId }
+    val checkFulfillment = !sample && store.orderAftercareEnabled
+    var fulfillmentNotice by remember(owner, selectedId, checkFulfillment) { mutableStateOf<OrderFulfillmentNotice?>(null) }
+    var checkingFulfillment by remember(owner, selectedId, checkFulfillment) { mutableStateOf(checkFulfillment) }
+    var fulfillmentRefresh by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        fulfillmentRefresh++
+        onPauseOrDispose {}
+    }
+    LaunchedEffect(owner, selected?.id, selected?.status, refresh, fulfillmentRefresh, checkFulfillment) {
+        if (!checkFulfillment || selected == null) return@LaunchedEffect
+        checkingFulfillment = true
+        try {
+            store.loadOrderReceipt(selected.id)?.let { fulfillmentNotice = it.fulfillmentNotice }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The PIN endpoint still checks the current fulfillment status when requested.
+        } finally {
+            checkingFulfillment = false
+        }
+    }
     LaunchedEffect(pilotAction, owner) {
         val action = pilotAction ?: return@LaunchedEffect
         pilotActionError = null
@@ -191,6 +212,9 @@ internal fun OrdersScreen(
                 }
             }
             if (selected != null) {
+                fulfillmentNotice?.let { notice ->
+                    item { OrderFulfillmentNoticeBanner(notice, strings) }
+                }
                 item {
                     OrderProgress(selected, language, strings)
                 }
@@ -210,8 +234,9 @@ internal fun OrdersScreen(
                         )
                     }
                 }
-                if (selected.status == CustomerOrderStatus.OutForDelivery) {
-                    item(key = "pin-${selected.id}") {
+                if (selected.status == CustomerOrderStatus.OutForDelivery && !checkingFulfillment &&
+                    fulfillmentNotice?.blocksDeliveryPin != true) {
+                    item(key = "pin-${selected.id}-$owner-$refresh-$fulfillmentRefresh") {
                         DeliveryPinCard(strings, sample) {
                             if (sample) sampleDeliveryPin else store.loadDeliveryPin(selected)
                         }
@@ -227,7 +252,11 @@ internal fun OrdersScreen(
                             language = language,
                             strings = strings,
                             pilot = store.pilotOrderAftercareEnabled,
-                            load = store::loadOrderReceipt,
+                            load = { orderId ->
+                                store.loadOrderReceipt(orderId).also { receipt ->
+                                    if (receipt != null) fulfillmentNotice = receipt.fulfillmentNotice
+                                }
+                            },
                             openSupport = store::openOrderSupport,
                         )
                     }

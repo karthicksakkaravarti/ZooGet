@@ -58,6 +58,7 @@
     <string name="order_receipt_stock_review">இந்த ஆர்டருக்கான இருப்பைச் சரிபார்க்கிறோம்.</string>
     <string name="order_receipt_recall_hold">பொருள் திரும்பப்பெறல் காரணமாக உங்கள் ஆர்டர் நிறுத்தப்பட்டுள்ளது. விவரங்களுக்கு ஆர்டர் உதவியைப் பயன்படுத்தவும்.</string>
     <string name="order_receipt_recall_notice">பொருள் திரும்பப்பெறல் உங்கள் ஆர்டரைப் பாதிக்கிறது. விவரங்களுக்கு ஆர்டர் உதவியைப் பயன்படுத்தவும்.</string>
+    <string name="order_receipt_lot_date_hold">ஒரு பொருளின் தேதியைச் சரிபார்க்கும் வரை விநியோகம் நிறுத்தப்பட்டுள்ளது. விவரங்களுக்கு ஆர்டர் உதவியைப் பயன்படுத்தவும்.</string>
     <string name="order_receipt_total">ஆரம்பச் சோதனை ஆர்டர் மொத்தம்</string>
     <string name="order_receipt_charge">உண்மையான கட்டணம்</string>
     <string name="order_receipt_processed">திருப்பிய சோதனைத் தொகை</string>

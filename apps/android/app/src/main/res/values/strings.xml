@@ -14,6 +14,9 @@
     <string name="search_groceries">Search groceries</string>
     <string name="clear_catalog_search">Clear search</string>
     <string name="printed_mrp">Printed MRP %1$s</string>
+    <string name="lot_expiry">Expiry %1$s</string>
+    <string name="lot_use_by">Use by %1$s</string>
+    <string name="lot_best_before">Best before %1$s</string>
     <string name="pack_details">Pack details</string>
     <string name="product_pack_details">Pack details for %1$s</string>
     <string name="shop_categories">Shop by category</string>

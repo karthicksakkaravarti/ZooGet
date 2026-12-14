@@ -272,6 +272,7 @@ final class CustomerOrdersModel {
     private var pinOrderID: UUID?
     private var pinRequestID: UUID?
     private var pin: DeliveryPIN?
+    private var fulfillmentNotices: [UUID: CustomerOrderReceipt.FulfillmentNotice] = [:]
     private var supportRequests: [UUID: [CustomerOrderSupportCategory: UUID]] = [:]
     private var isSubmittingSupport = false
 
@@ -383,13 +384,23 @@ final class CustomerOrdersModel {
         }
     }
 
+    func fulfillmentNotice(for orderID: UUID) -> CustomerOrderReceipt.FulfillmentNotice? {
+        guard let order = order(orderID), order.status != .cancelled else { return nil }
+        let notice = fulfillmentNotices[orderID]
+        return order.status == .delivered && notice?.blocksDeliveryPIN == true ? nil : notice
+    }
+
+    func canShowPIN(for orderID: UUID) -> Bool {
+        order(orderID)?.status == .outForDelivery && fulfillmentNotice(for: orderID)?.blocksDeliveryPIN != true
+    }
+
     func deliveryPIN(for orderID: UUID) -> DeliveryPIN? {
-        guard pinOrderID == orderID, order(orderID)?.status == .outForDelivery else { return nil }
+        guard pinOrderID == orderID, canShowPIN(for: orderID) else { return nil }
         return pin
     }
 
     func showPIN(for orderID: UUID) async {
-        guard order(orderID)?.status == .outForDelivery, !isRefreshing else { return }
+        guard canShowPIN(for: orderID), !isRefreshing else { return }
         if case .loading = deliveryPIN(for: orderID) { return }
         hidePIN()
         let requestID = UUID()
@@ -408,10 +419,10 @@ final class CustomerOrdersModel {
                 }
                 code = try await client.deliveryPIN(for: orderID, accessToken: session.accessToken)
             }
-            guard !Task.isCancelled, pinRequestID == requestID, order(orderID)?.status == .outForDelivery else { return }
+            guard !Task.isCancelled, pinRequestID == requestID, canShowPIN(for: orderID) else { return }
             pin = code.map(DeliveryPIN.revealed) ?? .unavailable
         } catch {
-            guard !Task.isCancelled, pinRequestID == requestID, order(orderID)?.status == .outForDelivery else { return }
+            guard !Task.isCancelled, pinRequestID == requestID, canShowPIN(for: orderID) else { return }
             pin = .failed
         }
     }
@@ -420,6 +431,11 @@ final class CustomerOrdersModel {
         pinRequestID = nil
         pinOrderID = nil
         pin = nil
+    }
+
+    func clearPrivatePresentation() {
+        hidePIN()
+        fulfillmentNotices.removeAll()
     }
 
     var allowsAftercare: Bool {
@@ -437,6 +453,12 @@ final class CustomerOrdersModel {
         let receipt = try await client.receipt(for: orderID, accessToken: session.accessToken)
         try Task.checkCancellation()
         guard canAccess else { throw CustomerOrderAftercareError.forbidden }
+        if let receipt {
+            fulfillmentNotices[orderID] = receipt.fulfillmentNotice
+            if pinOrderID == orderID && receipt.fulfillmentNotice?.blocksDeliveryPIN == true {
+                hidePIN()
+            }
+        }
         return receipt
     }
 

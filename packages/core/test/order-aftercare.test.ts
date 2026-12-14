@@ -54,6 +54,31 @@ test("paid receipt keeps fulfillment notices separate from refund evidence and r
   assert.equal(legacyReceipt.reviewRefundPaise, undefined);
 });
 
+test("staging and paid receipts carry the lot date hold while the owner PIN RPC withholds the code", async context => {
+  const replies = [
+    { ...receipt, status: "out_for_delivery", fulfillment_notice: "lot_date_hold", lot_date_evidence: "internal" },
+    { ...paidReceipt, status: "out_for_delivery", fulfillment_notice: "lot_date_hold", lot_date_evidence: "internal" },
+    null,
+    null
+  ];
+  const fetcher = context.mock.method(globalThis, "fetch", async () => Response.json(replies.shift()));
+  for (const client of [store, pilot]) {
+    const held = await client.getOrderReceipt(orderId, token);
+    assert.equal(held?.fulfillmentNotice, "lot_date_hold");
+    assert.ok(!JSON.stringify(held).includes("internal"));
+  }
+  for (const client of [store, pilot]) assert.equal(await client.getDeliveryPin(orderId, token), null);
+  const calls = fetcher.mock.calls.map(call => call.arguments as unknown as [string, RequestInit]);
+  assert.deepEqual(calls.map(([endpoint]) => endpoint), [
+    url + "/rest/v1/rpc/customer_order_receipt_v1", pilotUrl + "/rest/v1/rpc/customer_pilot_order_receipt_v1",
+    url + "/rest/v1/rpc/get_order_delivery_pin_v1", pilotUrl + "/rest/v1/rpc/get_order_delivery_pin_v1"
+  ]);
+  for (const [, init] of calls) {
+    assert.deepEqual(JSON.parse(String(init.body)), { p_order_id: orderId });
+    assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${token}`);
+  }
+});
+
 test("the owner receipt retains original total, refund and ticket status with no private references", async context => {
   const replies = [{ ...receipt, delivery_address: "private", provider_payment_id: "private" }, null,
     { ...receipt, tickets: [{ ...ticket, order_id: productId }] }];

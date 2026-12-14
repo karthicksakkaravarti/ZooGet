@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { createClient, type Session } from "@supabase/supabase-js";
 import {
-  catalogPackCopy, CheckoutError, createStorefrontClient, filterCatalogProducts, formatPrice, isPilotCheckoutQuoteEnabled, normalizeDeliveryAddress,
+  catalogPackCopy, CheckoutError, createStorefrontClient, filterCatalogProducts, formatPrice, isPilotCheckoutQuoteEnabled, lotDateCopy, normalizeDeliveryAddress,
   quoteMatchesActiveReservation, sampleCatalog,
   type CatalogProduct, type CheckoutErrorCode, type CheckoutQuote, type CheckoutRequest, type CheckoutRequestWithAddress,
   type CheckoutReservation, type CheckoutReservationWithAddress, type CheckoutWindowAvailability,
@@ -93,6 +93,7 @@ export default function Storefront() {
   const checkoutError = checkout.status === "retry" ? "unknown" : checkout.status === "idle" ? checkout.error : undefined;
   const labels = copy[language];
   const packCopy = catalogPackCopy[language];
+  const dates = lotDateCopy[language];
   const checkoutOpen = checkoutAvailability && checkoutAvailability.status === "open";
   const closedMessages = {
     paused: labels.checkoutPaused, at_capacity: labels.checkoutAtCapacity,
@@ -400,6 +401,14 @@ export default function Storefront() {
                 <p className={`category ${product.category}`}>{labels[product.category]}</p>
                 <h3>{name}</h3>
                 <p className="weight">{product.packSize}</p>
+                {(product.printedExpiry || product.printedBestBefore) && <dl className="product-lot-dates">
+                  {product.expiryKind && product.printedExpiry && <div>
+                    <dt>{dates[product.expiryKind]}</dt><dd><time dateTime={product.printedExpiry}>{product.printedExpiry}</time></dd>
+                  </div>}
+                  {product.printedBestBefore && <div>
+                    <dt>{dates.bestBefore}</dt><dd><time dateTime={product.printedBestBefore}>{product.printedBestBefore}</time></dd>
+                  </div>}
+                </dl>}
                 {label && <details className="product-pack-details">
                   <summary aria-label={packCopy.detailsFor(name)}>{packCopy.details}</summary>
                   <p lang={language}>{label}</p>

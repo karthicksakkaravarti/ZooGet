@@ -64,6 +64,10 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .product-bottom { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: auto; }
 .product-prices { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 .product-mrp { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.product-lot-dates { display: grid; gap: 3px; margin: 0 0 10px; font-size: 13px; line-height: 1.4; }
+.product-lot-dates div { display: flex; flex-wrap: wrap; gap: 0 6px; }
+.product-lot-dates dt { font-weight: 700; }
+.product-lot-dates dd { margin: 0; }
 .product-pack-details { margin-bottom: 10px; font-size: 13px; line-height: 1.5; }
 .product-pack-details summary { padding-block: 12px; font-weight: 700; cursor: pointer; }
 .product-pack-details p { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -222,6 +226,9 @@ dialog::backdrop { background: rgb(11 34 69 / 55%); }
 .operation-form label { display: grid; gap: 5px; font-size: 13px; font-weight: 700; }
 .operation-form input, .operation-form select { max-width: 100%; width: 190px; }
 .operation-form select { min-height: 44px; padding: 7px 8px; border: 1px solid var(--field-border); border-radius: 9px; background: var(--paper); color: var(--navy); font: inherit; }
+.operation-lot-dates { display: flex; flex-wrap: wrap; flex: 1 0 100%; align-items: end; gap: 8px; min-width: 0; margin: 4px 0; padding: 10px; border: 1px solid var(--line); border-radius: 9px; }
+.operation-lot-dates legend { padding-inline: 4px; font-weight: 700; }
+.operation-lot-dates p { flex-basis: 100%; color: var(--muted); font-size: 13px; }
 .operation-refund-review, .operation-refund-history { display: grid; gap: 8px; }
 .operation-refund-history { list-style: none; margin: 0; padding: 0; }
 .operation-refund-history li { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }

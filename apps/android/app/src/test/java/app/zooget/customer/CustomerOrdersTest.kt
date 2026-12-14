@@ -350,6 +350,25 @@ class CustomerOrdersTest {
     }
 
     @Test
+    fun stagingDateHoldBlocksPinWhileOtherStagingNoticesStayOptional() = runBlocking {
+        val payload = paidReceipt().put("kind", "sandbox").put("status", "out_for_delivery")
+        val staged = CheckoutClient(stagingAftercareEnabled = true) { name, _, _ ->
+            assertEquals("customer_order_receipt_v1", name)
+            StorefrontReply(200, payload.toString())
+        }
+        payload.put("fulfillment_notice", "lot_date_hold")
+        val held = checkNotNull(staged.orderReceipt(orderId, "fixture-access"))
+        assertEquals(OrderFulfillmentNotice.LotDateHold, held.fulfillmentNotice)
+        assertTrue(held.fulfillmentNotice?.blocksDeliveryPin == true)
+        assertTrue(OrderFulfillmentNotice.RecallHold.blocksDeliveryPin)
+        assertFalse(OrderFulfillmentNotice.RecallNotice.blocksDeliveryPin)
+        for (unknown in listOf("recall_hold", "future_notice")) {
+            payload.put("fulfillment_notice", unknown)
+            assertNull(staged.orderReceipt(orderId, "fixture-access")?.fulfillmentNotice)
+        }
+    }
+
+    @Test
     fun pilotSupportRetriesTheSameRequestAndRejectsTicketsOutsideItsOrderOrCategory() = runBlocking {
         val request = OrderSupportRequest(orderId, OrderSupportCategory.Delivery)
         var calls = 0

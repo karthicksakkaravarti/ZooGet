@@ -35,7 +35,7 @@ class StorefrontTest {
     }
 
     @Test
-    fun catalogV4KeepsPhotoAliasesAndBasketPriceWhileReadingPackDetails(): Unit = runBlocking {
+    fun catalogV5KeepsPhotoAliasesAndBasketPriceWhileReadingPackDetailsAndDates(): Unit = runBlocking {
         val url = "https://images.example.com/catalog/rice%20pack.webp"
         val english = listOf("Cooked rice", "🌾".repeat(80))
         val tamil = listOf("சோறு")
@@ -43,10 +43,11 @@ class StorefrontTest {
         val labelTa = "குளிர்ச்சியான, உலர்ந்த இடத்தில் வைக்கவும்."
         for (sampleArt in listOf(false, true)) {
             val product = readStorefrontCatalog("test-bearer", sampleArt) { function, params, token ->
-                assertEquals("storefront_catalog_v4", function)
+                assertEquals("storefront_catalog_v5", function)
                 assertEquals("ramanathapuram-city-center", params.getString("p_hub_slug"))
                 assertEquals("test-bearer", token)
-                catalogReply(url, JSONArray(english), JSONArray(tamil), packFields(9900, labelEn, labelTa))
+                catalogReply(url, JSONArray(english), JSONArray(tamil), packFields(9900, labelEn, labelTa),
+                    lotDates("use_by", "2028-02-29", "2028-02"))
             }.single()
             assertEquals(url, product.imageUrl.toString())
             assertEquals(if (sampleArt) R.drawable.product_ponni_rice else null, product.sampleImage)
@@ -55,6 +56,9 @@ class StorefrontTest {
             assertEquals(9900, product.printedMrpPaise)
             assertEquals(labelEn, product.packLabel(Language.English))
             assertEquals(labelTa, product.packLabel(Language.Tamil))
+            assertEquals(LotExpiryKind.UseBy, product.expiryKind)
+            assertEquals("2028-02-29", product.printedExpiry)
+            assertEquals("2028-02", product.printedBestBefore)
             assertEquals(15_800L, Basket().change(product.id, 2).subtotal(listOf(product)))
         }
     }
@@ -99,25 +103,29 @@ class StorefrontTest {
     fun catalogFallsBackToOlderVersionsOnlyWhenTheNewerFunctionIsMissing(): Unit = runBlocking {
         val calls = mutableListOf<String>()
         val url = "https://images.example.com/catalog/rice.webp"
-        for (legacyVersion in 3 downTo 1) {
+        for (legacyVersion in 4 downTo 1) {
             calls.clear()
             val product = readStorefrontCatalog("test-bearer", false) { function, params, token ->
                 calls += function
                 assertEquals("ramanathapuram-city-center", params.getString("p_hub_slug"))
                 assertEquals("test-bearer", token)
                 if (function == "storefront_catalog_v$legacyVersion") {
-                    val alias = if (legacyVersion == 3) JSONArray().put("Rice alias") else null
-                    catalogReply(if (legacyVersion >= 2) url else null, alias, alias, emptyMap())
+                    val alias = if (legacyVersion >= 3) JSONArray().put("Rice alias") else null
+                    catalogReply(if (legacyVersion >= 2) url else null, alias, alias,
+                        if (legacyVersion == 4) packFields() else emptyMap(), emptyMap())
                 } else {
                     StorefrontReply(404, """{"code":"PGRST202"}""")
                 }
             }.single()
-            assertEquals((4 downTo legacyVersion).map { "storefront_catalog_v$it" }, calls)
+            assertEquals((5 downTo legacyVersion).map { "storefront_catalog_v$it" }, calls)
             assertEquals(if (legacyVersion >= 2) url else null, product.imageUrl?.toString())
-            assertEquals(if (legacyVersion == 3) listOf("Rice alias") else emptyList<String>(), product.aliasesEn)
+            assertEquals(if (legacyVersion >= 3) listOf("Rice alias") else emptyList<String>(), product.aliasesEn)
             assertNull(product.printedMrpPaise)
             assertNull(product.labelEn)
             assertNull(product.labelTa)
+            assertNull(product.expiryKind)
+            assertNull(product.printedExpiry)
+            assertNull(product.printedBestBefore)
         }
     }
 
@@ -144,19 +152,19 @@ class StorefrontTest {
                 }
             }
             assertTrue(result.isFailure)
-            assertEquals(listOf("storefront_catalog_v4"), calls)
+            assertEquals(listOf("storefront_catalog_v5"), calls)
         }
 
         val calls = mutableListOf<String>()
         val denied = runCatching {
             readStorefrontCatalog("test-bearer", false) { function, _, _ ->
                 calls += function
-                if (function == "storefront_catalog_v4") StorefrontReply(404, """{"code":"PGRST202"}""")
+                if (function == "storefront_catalog_v5") StorefrontReply(404, """{"code":"PGRST202"}""")
                 else StorefrontReply(403, """{"code":"PGRST202"}""")
             }
         }
         assertTrue(denied.isFailure)
-        assertEquals(listOf("storefront_catalog_v4", "storefront_catalog_v3"), calls)
+        assertEquals(listOf("storefront_catalog_v5", "storefront_catalog_v4"), calls)
     }
 
     @Test
@@ -187,15 +195,43 @@ class StorefrontTest {
                 }
             }
             assertTrue(result.isFailure)
-            assertEquals(listOf("storefront_catalog_v4"), calls)
+            assertEquals(listOf("storefront_catalog_v5"), calls)
+        }
+    }
+
+    @Test
+    fun catalogRejectsInvalidOrIncompletePrintedDatesWithoutFallingBack(): Unit = runBlocking {
+        val invalid = listOf(
+            lotDates() - "printed_best_before",
+            lotDates("use_by", "2027-02-29"),
+            lotDates("expiry", "2028-13"),
+            lotDates("expiry", "0000-03"),
+            lotDates(expiry = "2028-02"),
+            lotDates("best_before", "2028-02"),
+            lotDates(bestBefore = "2028-02\n"),
+        )
+        for (dates in invalid) {
+            val calls = mutableListOf<String>()
+            val result = runCatching {
+                readStorefrontCatalog(null, false) { function, _, _ ->
+                    calls += function
+                    catalogReply(null, lotDates = dates)
+                }
+            }
+            assertTrue(result.isFailure)
+            assertEquals(listOf("storefront_catalog_v5"), calls)
         }
     }
 
     private fun packFields(mrp: Any = JSONObject.NULL, english: Any = JSONObject.NULL, tamil: Any = JSONObject.NULL) =
         mapOf("printed_mrp_paise" to mrp, "label_en" to english, "label_ta" to tamil)
 
+    private fun lotDates(kind: Any = JSONObject.NULL, expiry: Any = JSONObject.NULL, bestBefore: Any = JSONObject.NULL) =
+        mapOf("expiry_kind" to kind, "printed_expiry" to expiry, "printed_best_before" to bestBefore)
+
     private fun catalogReply(
         image: Any?, aliasesEn: Any? = JSONArray(), aliasesTa: Any? = JSONArray(), packDetails: Map<String, Any> = packFields(),
+        lotDates: Map<String, Any> = lotDates(),
     ): StorefrontReply {
         val row = JSONObject()
             .put("id", "catalog-rice")
@@ -209,6 +245,7 @@ class StorefrontTest {
         if (aliasesEn != null) row.put("aliases_en", aliasesEn)
         if (aliasesTa != null) row.put("aliases_ta", aliasesTa)
         packDetails.forEach { (key, value) -> row.put(key, value) }
+        lotDates.forEach { (key, value) -> row.put(key, value) }
         return StorefrontReply(200, JSONArray().put(row).toString())
     }
 

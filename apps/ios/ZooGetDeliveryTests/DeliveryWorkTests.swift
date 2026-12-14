@@ -78,6 +78,16 @@ final class DeliveryWorkTests: XCTestCase {
 
     @MainActor
     func testPaidRecallBlocksPendingRetryUntilTheQueueConfirmsTheAssignmentAgain() async throws {
+        try await verifyPaidHoldBlocksPendingRetry(lotDateHold: false)
+    }
+
+    @MainActor
+    func testPaidDateHoldBlocksPendingRetryUntilTheQueueConfirmsTheAssignmentAgain() async throws {
+        try await verifyPaidHoldBlocksPendingRetry(lotDateHold: true)
+    }
+
+    @MainActor
+    private func verifyPaidHoldBlocksPendingRetry(lotDateHold: Bool) async throws {
         let origin = try XCTUnwrap(URL(string: "https://abcdefghijklmnopqrst.supabase.co"))
         let riderID = UUID()
         let orderID = UUID()
@@ -93,6 +103,7 @@ final class DeliveryWorkTests: XCTestCase {
         var isHeld = false
         var isAssigned = true
         var attempts: [String] = []
+        let holdField = lotDateHold ? "lot_date_hold" : "recall_hold"
         let client = DeliveryClient(baseURL: origin, key: "sb_publishable_test", stagingEmailOptIn: false,
                                     paidPilotOptIn: true, pilotProjectURL: origin.absoluteString) { request in
             let url = try XCTUnwrap(request.url)
@@ -103,7 +114,7 @@ final class DeliveryWorkTests: XCTestCase {
                     {"order_id":"\(orderID)","rider_id":"\(riderID)","status":"out_for_delivery",
                      "created_at":"2026-12-11T11:20:40Z","updated_at":"2026-12-11T12:03:20Z","subtotal_paise":4500,
                      "latitude":9.37,"longitude":78.83,"allowed_actions":["deliver"],"is_test_order":false,
-                     "is_paid_pilot_order":true,"recall_hold":\(isHeld),
+                     "is_paid_pilot_order":true,"\(holdField)":\(isHeld),
                      "items":[{"product_id":"\(UUID())","name_en":"Rice","name_ta":"அரிசி","quantity":1,"unit_price_paise":4500}]}
                     """
                 let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
@@ -115,6 +126,14 @@ final class DeliveryWorkTests: XCTestCase {
                 XCTAssertEqual(fields["p_delivery_pin"], "041592")
                 attempts.append(try XCTUnwrap(fields["p_request_id"]))
                 if attempts.count == 1 {
+                    if lotDateHold {
+                        let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+                        let result = """
+                            [{"order_id":"\(orderID)","rider_id":"\(riderID)","status":"out_for_delivery",
+                              "updated_at":"2026-12-11T12:03:20Z","error_code":"lot_date_hold"}]
+                            """
+                        return (Data(result.utf8), response)
+                    }
                     let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 400, httpVersion: nil, headerFields: nil))
                     return (Data(#"{"code":"P0001","message":"product_recall_hold"}"#.utf8), response)
                 }
@@ -130,12 +149,12 @@ final class DeliveryWorkTests: XCTestCase {
         XCTAssertEqual(first.orders.map(\.id), [orderID])
         await first.confirm(orderID, pin: "041592")
         let attempt = try XCTUnwrap(first.pending?.requestID)
-        XCTAssertTrue(first.isRecallHeld(orderID))
+        XCTAssertTrue(lotDateHold ? first.isLotDateHeld(orderID) : first.isRecallHeld(orderID))
         XCTAssertFalse(first.canSubmitHandoff(orderID))
 
         let restored = DeliveryWorkModel(client: client, account: account, ownerID: riderID, defaults: defaults)
         XCTAssertEqual(restored.pending?.requestID, attempt)
-        XCTAssertTrue(restored.isRecallHeld(orderID))
+        XCTAssertTrue(lotDateHold ? restored.isLotDateHeld(orderID) : restored.isRecallHeld(orderID))
         await restored.confirm(orderID, pin: "041592")
         isHeld = true
         await restored.refresh()

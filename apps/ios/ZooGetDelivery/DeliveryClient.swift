@@ -15,6 +15,7 @@ struct DeliveryOrder: Decodable, Identifiable {
     let isTestOrder: Bool
     let isPaidPilotOrder: Bool
     let recallHold: Bool
+    let lotDateHold: Bool
     let latitude: Double?
     let longitude: Double?
     let deliveryAddress: DeliveryAddressDetails?
@@ -32,6 +33,7 @@ struct DeliveryOrder: Decodable, Identifiable {
         case isTestOrder = "is_test_order"
         case isPaidPilotOrder = "is_paid_pilot_order"
         case recallHold = "recall_hold"
+        case lotDateHold = "lot_date_hold"
         case deliveryAddress = "delivery_address"
         case allowedActions = "allowed_actions"
     }
@@ -67,6 +69,7 @@ struct DeliveryOrder: Decodable, Identifiable {
         let paidPilot = try fields.decodeIfPresent(Bool.self, forKey: .isPaidPilotOrder)
         isPaidPilotOrder = testOrder == false && paidPilot == true
         recallHold = try fields.decodeIfPresent(Bool.self, forKey: .recallHold) ?? false
+        lotDateHold = try fields.decodeIfPresent(Bool.self, forKey: .lotDateHold) ?? false
         self.latitude = latitude
         self.longitude = longitude
         deliveryAddress = try fields.decodeIfPresent(DeliveryAddressDetails.self, forKey: .deliveryAddress)
@@ -74,7 +77,7 @@ struct DeliveryOrder: Decodable, Identifiable {
             throw DecodingError.dataCorruptedError(forKey: .deliveryAddress, in: fields, debugDescription: "Delivery address has no pin")
         }
         let actions = try fields.decode([String].self, forKey: .allowedActions)
-        canConfirmDelivery = status == .outForDelivery && !recallHold && actions.contains("deliver")
+        canConfirmDelivery = status == .outForDelivery && !recallHold && !lotDateHold && actions.contains("deliver")
     }
 }
 
@@ -82,7 +85,7 @@ struct DeliveryClient {
     typealias Transport = (URLRequest) async throws -> (Data, URLResponse)
 
     enum Failure: Error, Equatable {
-        case forbidden, sessionExpired, invalidPIN, lockedPIN, staleOrder, recallHold, invalidRequest, requestFailed
+        case forbidden, sessionExpired, invalidPIN, lockedPIN, staleOrder, recallHold, lotDateHold, invalidRequest, requestFailed
     }
 
     enum Mode: Equatable { case staging, paidPilot }
@@ -225,6 +228,7 @@ struct DeliveryClient {
         case "pin_invalid": .invalidPIN
         case "pin_locked": .lockedPIN
         case "product_recall_hold": .recallHold
+        case "lot_date_hold": .lotDateHold
         case "stale_transition", "request_conflict": .staleOrder
         case "invalid_action", "invalid_request": .invalidRequest
         default: .requestFailed

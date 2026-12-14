@@ -7,6 +7,7 @@ struct CustomerOrdersView: View {
     @State private var samplePresented = false
     @State private var cancelConfirmationPresented = false
     @State private var aftercarePresented = false
+    @State private var checkedFulfillmentID: UUID?
     let language: Language
 
     init(source: CustomerOrdersModel.Source, language: Language) {
@@ -44,7 +45,7 @@ struct CustomerOrdersView: View {
             .navigationTitle(model.isSample ? copy.sampleTitle : copy.title)
             .toolbar {
                 if !model.isSample {
-                    ToolbarItem(placement: .topBarLeading) { refreshButton }
+                    ToolbarItem(placement: .topBarLeading) { refreshButton() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(language.copy.close) { dismiss() }
@@ -64,7 +65,7 @@ struct CustomerOrdersView: View {
         }
         .onChange(of: model.canAccess) { _, allowed in
             guard !allowed else { return }
-            model.hidePIN()
+            model.clearPrivatePresentation()
             dismiss()
         }
         .sheet(isPresented: $samplePresented) {
@@ -152,6 +153,10 @@ struct CustomerOrdersView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let order = model.order(id) {
+                    if let notice = model.fulfillmentNotice(for: id) {
+                        OrderFulfillmentNoticeBanner(notice: notice, language: language)
+                            .accessibilityIdentifier("order-fulfillment-notice")
+                    }
                     detailsCard {
                         orderHeading(order)
                         Divider()
@@ -162,7 +167,7 @@ struct CustomerOrdersView: View {
                             timeline(order.status)
                         }
                     }
-                    if order.status == .outForDelivery {
+                    if model.canShowPIN(for: id) && (!model.allowsAftercare || checkedFulfillmentID == id) {
                         detailsCard { deliveryPIN(order.id) }
                     }
                     if order.refund != nil || model.canCancel(order) || model.cancellationFeedback(for: order.id) != nil {
@@ -197,13 +202,16 @@ struct CustomerOrdersView: View {
             .frame(maxWidth: .infinity)
             .padding(20)
         }
-        .refreshable { await model.refresh() }
+        .refreshable { await refreshOrderDetails(id) }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await checkFulfillment(for: id) }
+        }
         .navigationTitle(model.isSample ? copy.sampleDetailTitle : copy.detailTitle)
         .navigationBarTitleDisplayMode(.inline)
         .background(Brand.cream.ignoresSafeArea())
         .toolbar {
             if !model.isSample {
-                ToolbarItem(placement: .topBarTrailing) { refreshButton }
+                ToolbarItem(placement: .topBarTrailing) { refreshButton(for: id) }
             }
         }
         .alert(model.order(id)?.usesPilotCancellation == true
@@ -378,12 +386,31 @@ struct CustomerOrdersView: View {
         .accessibilityIdentifier("orders-notice")
     }
 
-    private var refreshButton: some View {
-        Button { Task { await model.refresh() } } label: {
+    private func refreshButton(for orderID: UUID? = nil) -> some View {
+        Button {
+            Task {
+                if let orderID { await refreshOrderDetails(orderID) }
+                else { await model.refresh() }
+            }
+        } label: {
             Label(copy.refresh, systemImage: "arrow.clockwise")
         }
         .disabled(model.isRefreshing || model.isUpdatingCancellation)
         .accessibilityIdentifier("refresh-orders")
+    }
+
+    private func refreshOrderDetails(_ orderID: UUID) async {
+        await model.refresh()
+        await checkFulfillment(for: orderID)
+    }
+
+    private func checkFulfillment(for orderID: UUID) async {
+        guard model.allowsAftercare else { return }
+        model.hidePIN()
+        checkedFulfillmentID = nil
+        if (try? await model.receipt(for: orderID)) != nil, !Task.isCancelled, model.canAccess {
+            checkedFulfillmentID = orderID
+        }
     }
 
     private func reference(_ order: CustomerOrder) -> String {

@@ -137,7 +137,7 @@ export function OrderAftercare({ orderId, actions, language }: {
         <time dateTime={receipt.createdAt}>{date.format(new Date(receipt.createdAt))}</time>
       </div>
       <p>{labels[receipt.kind]} · {receipt.status === "cancelled" ? labels.cancelled : locale.orderStatus[receipt.status]}</p>
-      {paid && receipt.fulfillmentNotice && <p role="status">
+      {receipt.fulfillmentNotice && <p role="status">
         {pilotReceiptNoticeCopy[language][receipt.fulfillmentNotice]}
       </p>}
       <ul className="operation-lines">{receipt.items.map(item => <li key={item.productId}>

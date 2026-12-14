@@ -273,6 +273,14 @@ internal fun CatalogProductCard(
                     Text(strings.getString(R.string.printed_mrp, formatPrice(mrp.toLong(), language)),
                         color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
+                product.expiryKind?.let { kind ->
+                    product.printedExpiry?.let { date ->
+                        Text(strings.getString(kind.label, date), color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                product.printedBestBefore?.let { date ->
+                    Text(strings.getString(R.string.lot_best_before, date), color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
             }
             product.packLabel(language)?.let { label ->
                 CatalogPackDetails(product.id, name, label, strings)

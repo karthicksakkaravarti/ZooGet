@@ -215,6 +215,19 @@ returns jsonb language sql as $$
   select public.customer_pilot_order_receipt_v1(order_id) from paid_lot_purchases where label = p_label
 $$;
 
+create function pg_temp.set_paid_lot_fixture_cutoff(p_cutoff date)
+returns void language sql as $$
+  update zooget_private.inventory_lots l
+  set expiry_kind = case when p_cutoff is not null then 'expiry' end,
+    printed_expiry = case when p_cutoff is not null
+      then to_char((clock_timestamp() at time zone 'Asia/Kolkata')::date + 30, 'YYYY-MM-DD') end,
+    sell_through_on = p_cutoff,
+    date_evidence_reference = case when p_cutoff is not null then 'QA-PAID-442' end,
+    date_verified_at = case when p_cutoff is not null then clock_timestamp() end,
+    date_verified_by = case when p_cutoff is not null then pg_temp.paid_lot_actor(2) end
+  where l.lot_id = (select id from paid_lot_receipt);
+$$;
+
 create function pg_temp.bind_paid_lot(p_label text)
 returns void language plpgsql as $$
 declare
@@ -428,8 +441,11 @@ select is((select error_code from public.advance_order_fulfillment_v1(
   (select order_id from paid_lot_purchases where label = 'Delivered'), 'deliver', gen_random_uuid(), null,
   (select pin from paid_lot_handoff where label = 'Delivered'))), 'pin_invalid',
   'The replacement rider cannot complete delivery using the retired PIN');
-select is(pg_temp.paid_lot_action('Delivered', 'deliver', null,
-  (select pin from paid_lot_handoff where label = 'Delivered rotated')), 'delivered',
+insert into paid_lot_replacement values ('delivery_response', (select to_jsonb(f)
+  from public.advance_order_fulfillment_v1((select order_id from paid_lot_purchases where label = 'Delivered'),
+    'deliver', 'c3615000-0000-4000-8000-000000000002', null,
+    (select pin from paid_lot_handoff where label = 'Delivered rotated')) f));
+select is((select value->>'status' from paid_lot_replacement where label = 'delivery_response'), 'delivered',
   'The replacement rider confirms delivery with a single-factor rider session and the rotated customer PIN');
 
 set local request.jwt.claims = '{"aal":"aal2"}';
@@ -504,6 +520,19 @@ select ok(pg_temp.paid_lot_buyer_receipt('Active') @>
   '{"processed_refund_paise":0,"pending_refund_paise":0}'::jsonb
   and not (pg_temp.paid_lot_buyer_receipt('Active') ?| array['review_refund_paise', 'item_refunds']),
   'A fulfillment hold does not imply a refund');
+reset role;
+select pg_temp.set_paid_lot_fixture_cutoff((clock_timestamp() at time zone 'Asia/Kolkata')::date - 1);
+set local role authenticated;
+select is(pg_temp.paid_lot_buyer_receipt('Active')->>'fulfillment_notice', 'stock_review',
+  'An open shortage continues to take notice priority over the date hold');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(2)::text, true);
+select throws_ok($$select * from public.resolve_pilot_stock_discrepancy_v1(
+  (select case_id from public.hub_pilot_stock_discrepancies_v1('ramanathapuram-city-center')
+    where order_id = (select order_id from paid_lot_purchases where label = 'Active')))$$,
+  'P0001', 'lot_date_hold', 'The paid shortage cannot deduct replacement units from the expired lot');
+reset role;
+select pg_temp.set_paid_lot_fixture_cutoff(null);
+set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(2)::text, true);
 select is((select status from public.resolve_pilot_stock_discrepancy_v1(
   (select case_id from public.hub_pilot_stock_discrepancies_v1('ramanathapuram-city-center')
@@ -530,6 +559,37 @@ select label, public.get_order_delivery_pin_v1(order_id) from paid_lot_purchases
 select ok((select pin from paid_lot_handoff where label = 'Evidence') ~ '^\d{6}$',
   'The buyer has a delivery PIN before a recall');
 
+reset role;
+select pg_temp.set_paid_lot_fixture_cutoff((clock_timestamp() at time zone 'Asia/Kolkata')::date - 1);
+insert into paid_lot_replacement values ('before_date_hold_actions', pg_temp.paid_lot_delivery_evidence('Evidence'));
+set local role authenticated;
+select is(pg_temp.paid_lot_buyer_receipt('Evidence')->>'fulfillment_notice', 'lot_date_hold',
+  'A verified paid order displays its traced cutoff hold in the owner receipt');
+select is(public.get_order_delivery_pin_v1((select order_id from paid_lot_purchases where label = 'Evidence')),
+  null::text, 'The paid order owner cannot reveal the PIN after cutoff');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select throws_ok($$select pg_temp.replace_paid_lot_rider('Evidence', 4, 7, p_request => gen_random_uuid())$$,
+  'P0001', 'lot_date_hold', 'A cutoff prevents replacing the rider of a paid order');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(4)::text, true);
+select ok(public.hub_pilot_fulfillment_v1('ramanathapuram-city-center')->'orders' @>
+  jsonb_build_array(jsonb_build_object('order_id', (select order_id from paid_lot_purchases where label = 'Evidence'),
+    'lot_date_hold', true, 'allowed_actions', '[]'::jsonb, 'is_paid_pilot_order', true)),
+  'The paid rider queue keeps the held delivery visible without its handoff action');
+select is((select error_code from public.advance_order_fulfillment_v1(
+  (select order_id from paid_lot_purchases where label = 'Evidence'), 'deliver', gen_random_uuid(), null,
+  (select pin from paid_lot_handoff where label = 'Evidence'))), 'lot_date_hold',
+  'A captured paid order cannot complete handoff using the PIN obtained before the cutoff');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(7)::text, true);
+select is((select to_jsonb(f) from public.advance_order_fulfillment_v1(
+  (select order_id from paid_lot_purchases where label = 'Delivered'), 'deliver', 'c3615000-0000-4000-8000-000000000002',
+  null, (select pin from paid_lot_handoff where label = 'Delivered rotated')) f),
+  (select value from paid_lot_replacement where label = 'delivery_response'),
+  'The exact committed paid handoff still replays after its original lot cutoff');
+reset role;
+select is(pg_temp.paid_lot_delivery_evidence('Evidence'),
+  (select value from paid_lot_replacement where label = 'before_date_hold_actions'),
+  'Blocked fulfillment does not change the original paid quote, capture, order, trace, or stock');
+set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(2)::text, true);
 update paid_lot_receipt f set recall_id = (
   select r.recall_id from public.start_pilot_product_recall_v1(f.id, 'Fixture recall') r

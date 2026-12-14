@@ -235,6 +235,13 @@ final class DeliveryClientTests: XCTestCase {
         XCTAssertTrue(heldOrder.recallHold)
         XCTAssertFalse(heldOrder.canConfirmDelivery)
 
+        payload = paidHeld.replacingOccurrences(of: #""recall_hold":true"#, with: #""lot_date_hold":true"#)
+        let dateHeldOrders = try await client.orders(accessToken: accessToken, riderID: rider)
+        let dateHeld = try XCTUnwrap(dateHeldOrders.first)
+        XCTAssertTrue(dateHeld.lotDateHold)
+        XCTAssertFalse(dateHeld.recallHold)
+        XCTAssertFalse(dateHeld.canConfirmDelivery)
+
         for invalid in [assigned, missingTestFlag, stagingWithPaidFlag] {
             payload = invalid
             do {

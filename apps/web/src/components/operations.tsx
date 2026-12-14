@@ -108,6 +108,10 @@ function routeUrl(latitude: number | null, longitude: number | null) {
   return `https://www.google.com/maps/dir/?${params}`;
 }
 
+function fulfillmentHeld(order: FulfillmentOrder) {
+  return order.recallHold || order.lotDateHold;
+}
+
 function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction, onReport, onConfirmLot, onReplace }: {
   order: FulfillmentOrder;
   riders: HubFulfillment["riders"];
@@ -163,9 +167,9 @@ function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction
       <div><dt>{staff.deliveryAddress}</dt><dd>{order.deliveryAddress.addressLine}</dd></div>
       <div><dt>{staff.landmark}</dt><dd>{order.deliveryAddress.landmark}</dd></div>
     </dl>}
-    {route && !order.recallHold && <a className="quiet operation-route" href={route} target="_blank" rel="noopener noreferrer">{staff.route}</a>}
+    {route && !fulfillmentHeld(order) && <a className="quiet operation-route" href={route} target="_blank" rel="noopener noreferrer">{staff.route}</a>}
     {order.stockDiscrepancy && <p role="status">{stock.paused}</p>}
-    {order.recallHold && <p role="status">{recall.hold}</p>}
+    {order.recallHold ? <p role="status">{recall.hold}</p> : order.lotDateHold && <p role="status">{staff.errors.lot_date_hold}</p>}
     {onConfirmLot && order.traceLots?.map(lot => {
       const item = order.items.find(item => item.productId === lot.productId);
       if (!item) return null;
@@ -290,21 +294,21 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId, paidPi
         const code = error instanceof ProductRecallError ? error.code : "unknown";
         if (code !== "unknown") pending.current = undefined;
         setUpdate({ state: "lot-error", code });
-        if (code === "stale_transition" || code === "product_recall_hold" ||
+        if (code === "stale_transition" || code === "product_recall_hold" || code === "lot_date_hold" ||
             code === "stock_discrepancy_open" || code === "forbidden" || code === "request_conflict") await loadQueue();
       } else if ("missingUnits" in request) {
         const code = error instanceof StockDiscrepancyError ? error.code : "unknown";
         if (code !== "unknown") pending.current = undefined;
         setUpdate({ state: "report-error", code });
         if (code === "stale_transition" || code === "discrepancy_already_reported" ||
-            code === "product_recall_hold" || code === "forbidden" || code === "request_conflict") await loadQueue();
+            code === "product_recall_hold" || code === "lot_date_hold" || code === "forbidden" || code === "request_conflict") await loadQueue();
       } else {
         const code = error instanceof FulfillmentError ? error.code : "unknown";
         if (code !== "unknown") pending.current = undefined;
         setUpdate({ state: "fulfillment-error", code });
         if (code === "fulfillment_disabled" || code === "stale_transition" || code === "invalid_action" || code === "invalid_rider" ||
             code === "forbidden" || code === "request_conflict" || code === "stock_discrepancy_open" ||
-            code === "product_recall_hold" || code === "lot_confirmation_required") await loadQueue();
+            code === "product_recall_hold" || code === "lot_date_hold" || code === "lot_confirmation_required") await loadQueue();
       }
     } finally {
       working.current = false;
@@ -322,7 +326,7 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId, paidPi
   }
 
   function confirmLot(order: FulfillmentOrder, productId: string, lotCode: string) {
-    if (pending.current || working.current || order.recallHold || order.status !== "picking" ||
+    if (pending.current || working.current || fulfillmentHeld(order) || order.status !== "picking" ||
         (paidPilot && order.stockDiscrepancy) ||
         !order.traceLots?.some(lot => lot.productId === productId && !lot.pickVerified)) return;
     void send({ orderId: order.id, productId, lotCode });
@@ -331,7 +335,7 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId, paidPi
   function canReplaceRider(order: FulfillmentOrder) {
     return !partnerId && queue.status === "ready" && queue.data.roles.includes("dispatcher") &&
       (paidPilot ? order.isPaidPilotOrder === true && !order.isTestOrder : isStaging && order.isTestOrder) &&
-      order.status === "out_for_delivery" && Boolean(order.riderId) && !order.recallHold &&
+      order.status === "out_for_delivery" && Boolean(order.riderId) && !fulfillmentHeld(order) &&
       queue.data.riders.some(rider => rider.id !== order.riderId);
   }
 
@@ -366,7 +370,7 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId, paidPi
     {queue.status === "disabled" && <p className="error" role="alert">{staff.errors.fulfillment_disabled}</p>}
     {queue.status === "ready" && (queue.data.orders.length ? <ol className="operation-list">
       {queue.data.orders.map(order => {
-        const showPickControls = !partnerId && !order.recallHold && order.status === "picking" &&
+        const showPickControls = !partnerId && !fulfillmentHeld(order) && order.status === "picking" &&
           queue.data.roles.includes("picker") && (isStaging || (paidPilot && order.isPaidPilotOrder === true));
         return <OrderCard key={order.id} order={order} riders={queue.data.riders}
           language={language} blocked={blocked} deliveryPartner={Boolean(partnerId)}

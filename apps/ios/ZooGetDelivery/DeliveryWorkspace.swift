@@ -49,7 +49,8 @@ struct DeliveryWorkspace: View {
                     }
                     ForEach(model.orders) { order in
                         NavigationLink(value: order.id) {
-                            DeliveryCard(order: order, recallHeld: model.isRecallHeld(order.id))
+                            DeliveryCard(order: order, recallHeld: model.isRecallHeld(order.id),
+                                         lotDateHeld: model.isLotDateHeld(order.id))
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("delivery-order-\(order.reference)")
@@ -124,6 +125,7 @@ struct DeliveryWorkspace: View {
 private struct DeliveryCard: View {
     let order: DeliveryOrder
     let recallHeld: Bool
+    let lotDateHeld: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -135,8 +137,8 @@ private struct DeliveryCard: View {
                     .accessibilityHidden(true)
             }
             DeliveryBadges(order: order)
-            if recallHeld {
-                Label("Recall hold", systemImage: "exclamationmark.triangle.fill")
+            if recallHeld || lotDateHeld {
+                Label(recallHeld ? "Recall hold" : "Date hold", systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote.weight(.semibold))
             }
             Text(order.items.map(\.nameEn).joined(separator: ", "))
@@ -158,6 +160,7 @@ private struct DeliveryDetail: View {
     private var savedHandoff: Bool { model.pending?.orderID == id }
     private var order: DeliveryOrder? { model.orders.first { $0.id == id } }
     private var recallHeld: Bool { model.isRecallHeld(id) }
+    private var lotDateHeld: Bool { model.isLotDateHeld(id) }
 
     var body: some View {
         ScrollView {
@@ -183,11 +186,13 @@ private struct DeliveryDetail: View {
                         )
                     }
                     if model.refreshFailure != .forbidden {
-                        if recallHeld {
+                        if recallHeld || lotDateHeld {
                             VStack(alignment: .leading, spacing: 12) {
-                                Label("Fulfillment paused for a product recall.", systemImage: "exclamationmark.triangle.fill")
+                                Label(recallHeld ? "Fulfillment paused for a product recall."
+                                    : "Delivery paused for a date check. Contact the hub before handing over this order.",
+                                      systemImage: "exclamationmark.triangle.fill")
                                     .font(.subheadline.weight(.semibold))
-                                    .accessibilityIdentifier("delivery-recall-hold")
+                                    .accessibilityIdentifier(recallHeld ? "delivery-recall-hold" : "delivery-lot-date-hold")
                                 refreshDeliveries
                             }
                             .deliveryPanel()
@@ -240,9 +245,9 @@ private struct DeliveryDetail: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            if !recallHeld, let latitude = order.latitude, let longitude = order.longitude {
+            if !recallHeld, !lotDateHeld, let latitude = order.latitude, let longitude = order.longitude {
                 Button {
-                    guard !model.isRecallHeld(id) else { return }
+                    guard !model.isRecallHeld(id), !model.isLotDateHeld(id) else { return }
                     let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
                     let destination = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
                     destination.name = "ZooGet \(order.reference)"
@@ -343,6 +348,7 @@ private struct DeliveryDetail: View {
         case .forbidden, .staleOrder: "This delivery can no longer be confirmed here."
         case .sessionExpired: "Refresh your session and check this delivery again."
         case .recallHold: "Fulfillment paused for a product recall."
+        case .lotDateHold: "Delivery paused for a date check. Contact the hub before handing over this order."
         case .invalidRequest: "This delivery could not be confirmed. Refresh and try again."
         case .requestFailed: "Couldn’t reach ZooGet. Check your connection and try again."
         }

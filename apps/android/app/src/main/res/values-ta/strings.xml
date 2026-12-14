@@ -13,6 +13,9 @@
     <string name="search_groceries">மளிகைப் பொருட்களைத் தேடுங்கள்</string>
     <string name="clear_catalog_search">தேடலை அழி</string>
     <string name="printed_mrp">பொதியில் அச்சிட்ட அதிகபட்ச விலை %1$s</string>
+    <string name="lot_expiry">காலாவதி %1$s</string>
+    <string name="lot_use_by">இதற்குள் பயன்படுத்தவும் %1$s</string>
+    <string name="lot_best_before">சிறந்த பயன்பாட்டு நாள் %1$s</string>
     <string name="pack_details">பொதி விவரங்கள்</string>
     <string name="product_pack_details">%1$s பொதியின் விவரங்கள்</string>
     <string name="shop_categories">வகை வாரியாக வாங்குங்கள்</string>

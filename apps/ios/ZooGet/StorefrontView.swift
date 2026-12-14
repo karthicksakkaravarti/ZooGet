@@ -435,6 +435,16 @@ struct StorefrontView: View {
                         .foregroundStyle(Brand.muted)
                         .accessibilityIdentifier("printed-mrp-\(product.id)")
                 }
+                if let expiry = product.printedExpiry {
+                    Text("\(product.expiryKind == .useBy ? labels.useBy : labels.expiry) \(expiry)")
+                        .font(.footnote)
+                        .foregroundStyle(Brand.muted)
+                }
+                if let bestBefore = product.printedBestBefore {
+                    Text("\(labels.bestBefore) \(bestBefore)")
+                        .font(.footnote)
+                        .foregroundStyle(Brand.muted)
+                }
             }
             if language.packLabel(product) != nil {
                 Button {

@@ -142,6 +142,9 @@ internal enum class OrderFulfillmentNotice(val backendValue: String, val message
     StockReview("stock_review", R.string.order_receipt_stock_review),
     RecallHold("recall_hold", R.string.order_receipt_recall_hold),
     RecallNotice("recall_notice", R.string.order_receipt_recall_notice),
+    LotDateHold("lot_date_hold", R.string.order_receipt_lot_date_hold);
+
+    val blocksDeliveryPin: Boolean get() = this == RecallHold || this == LotDateHold
 }
 
 internal enum class OrderSupportCategory(val backendValue: String, val messageId: Int) {
@@ -383,9 +386,8 @@ internal class CheckoutClient(
             review in 0..(refundableTotal - processed - pending) && failed >= 0)
         require(kind != ReceiptKind.Sandbox || (processed == 0L && pending == 0L && failed == 0L))
         require(kind != ReceiptKind.RazorpayLive || failed <= refundableTotal)
-        val notice = if (pilotAmounts != null) {
-            OrderFulfillmentNotice.entries.firstOrNull { it.backendValue == row.opt("fulfillment_notice") }
-        } else null
+        val notice = OrderFulfillmentNotice.entries.firstOrNull { it.backendValue == row.opt("fulfillment_notice") }
+            ?.takeIf { kind == ReceiptKind.RazorpayLive || it == OrderFulfillmentNotice.LotDateHold }
         return OrderReceipt(
             order, kind, processed, pending, failed, tickets, pilotAmounts,
             fulfillmentNotice = notice, reviewRefundPaise = review,

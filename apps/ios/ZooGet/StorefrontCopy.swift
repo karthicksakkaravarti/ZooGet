@@ -132,6 +132,9 @@ struct StorefrontCopy {
     let shortSearch: String
     let clearSearch: String
     let packDetails: String
+    let expiry: String
+    let useBy: String
+    let bestBefore: String
     let add: String
     let remove: String
     let basket: String
@@ -159,6 +162,9 @@ struct StorefrontCopy {
         shortSearch: "Search",
         clearSearch: "Clear search",
         packDetails: "Pack details",
+        expiry: "Expiry",
+        useBy: "Use by",
+        bestBefore: "Best before",
         add: "Add",
         remove: "Remove",
         basket: "Basket",
@@ -187,6 +193,9 @@ struct StorefrontCopy {
         shortSearch: "தேடுங்கள்",
         clearSearch: "தேடலை அழி",
         packDetails: "பொதி விவரங்கள்",
+        expiry: "காலாவதி",
+        useBy: "இதற்குள் பயன்படுத்தவும்",
+        bestBefore: "சிறந்த பயன்பாட்டு நாள்",
         add: "சேர்",
         remove: "நீக்கு",
         basket: "கூடை",

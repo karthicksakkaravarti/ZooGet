@@ -132,9 +132,12 @@ test("paid stock and lot operations send scoped input to paid RPCs and surface t
     storefront_enabled: true, recall_id: null, recall_reason: null, recalled_at: null, quarantined_units: null };
   const recalled = { ...lot, storefront_enabled: false, recall_id: ids.recall, recall_reason: "Seal inspection",
     recalled_at: time, quarantined_units: 4 };
+  const datedLot = { ...lot, date_status: "untracked", expiry_kind: null, printed_expiry: null,
+    printed_best_before: null, sell_through_on: null, date_evidence_reference: null,
+    date_quarantined_units: null, date_quarantine_recorded_units: null, date_quarantine_reference: null };
   const responses = [
-    Response.json([open]), Response.json([open]), Response.json([resolved]), Response.json([lot]),
-    Response.json([lot]), Response.json(true), Response.json([recalled]),
+    Response.json([open]), Response.json([open]), Response.json([resolved]), Response.json([datedLot]),
+    Response.json([datedLot]), Response.json(true), Response.json([recalled]),
     Response.json({ orders: [{ order_id: ids.order, status: "picking", quantity: 2, pick_verified: true }],
       total_count: 1, unverified_count: 0 }),
     Response.json({ code: "P0001", message: "product_recall_hold" }, { status: 400 }),
@@ -156,14 +159,15 @@ test("paid stock and lot operations send scoped input to paid RPCs and surface t
   const calls = fetcher.mock.calls.map(call => call.arguments as unknown as [string, RequestInit]);
   assert.deepEqual(calls.map(([url]) => url), [
     "hub_pilot_stock_discrepancies_v1", "report_pilot_stock_discrepancy_v1", "resolve_pilot_stock_discrepancy_v1",
-    "hub_pilot_recall_lots_v1", "receive_pilot_inventory_lot_v1", "confirm_pilot_picked_lot_v1",
+    "hub_pilot_recall_lots_v2", "receive_pilot_inventory_lot_v2", "confirm_pilot_picked_lot_v1",
     "start_pilot_product_recall_v1", "hub_pilot_recall_orders_v1", "report_pilot_stock_discrepancy_v1",
     "confirm_pilot_picked_lot_v1"
   ].map(name => project + "/rest/v1/rpc/" + name));
   assert.deepEqual(JSON.parse(String(calls[1][1].body)), { p_order_id: ids.order, p_product_id: ids.product,
     p_missing_units: 1, p_request_id: ids.request });
   assert.deepEqual(JSON.parse(String(calls[4][1].body)), { p_hub_slug: cityCenterHubSlug, p_product_id: ids.product,
-    p_lot_code: "B-01", p_supplier: lot.supplier, p_units: 5 });
+    p_lot_code: "B-01", p_supplier: lot.supplier, p_units: 5, p_expiry_kind: null, p_printed_expiry: null,
+    p_printed_best_before: null, p_sell_through_on: null, p_date_evidence_reference: null });
   assert.deepEqual(JSON.parse(String(calls[5][1].body)), { p_order_id: ids.order, p_product_id: ids.product,
     p_lot_code: "B-01" });
   assert.ok(calls.every(([, request]) => request.redirect === "error" &&

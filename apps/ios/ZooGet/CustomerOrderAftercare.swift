@@ -63,6 +63,9 @@ struct CustomerOrderReceipt: Decodable {
         case stockReview = "stock_review"
         case recallHold = "recall_hold"
         case recallNotice = "recall_notice"
+        case lotDateHold = "lot_date_hold"
+
+        var blocksDeliveryPIN: Bool { self == .recallHold || self == .lotDateHold }
     }
 
     struct PilotPayment {
@@ -160,8 +163,8 @@ struct CustomerOrderReceipt: Decodable {
         self.kind = kind
         subtotalPaise = subtotal
         items = lines
-        let notice = try? fields.decode(String.self, forKey: .fulfillmentNotice)
-        fulfillmentNotice = kind == .razorpayLive ? notice.flatMap(FulfillmentNotice.init(rawValue:)) : nil
+        let notice = (try? fields.decode(String.self, forKey: .fulfillmentNotice)).flatMap(FulfillmentNotice.init(rawValue:))
+        fulfillmentNotice = kind == .razorpayLive || notice == .lotDateHold ? notice : nil
         processedRefundPaise = processed
         pendingRefundPaise = pending
         failedRefundPaise = failed

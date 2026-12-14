@@ -94,7 +94,8 @@ enum StorefrontFixture {
         case ("/rest/v1/rpc/storefront_catalog_v1", nil) where authenticated,
              ("/rest/v1/rpc/storefront_catalog_v2", nil) where authenticated,
              ("/rest/v1/rpc/storefront_catalog_v3", nil) where authenticated,
-             ("/rest/v1/rpc/storefront_catalog_v4", nil) where authenticated:
+             ("/rest/v1/rpc/storefront_catalog_v4", nil) where authenticated,
+             ("/rest/v1/rpc/storefront_catalog_v5", nil) where authenticated:
             result = (200, await catalogResponse(version: url.lastPathComponent))
         case ("/rest/v1/rpc/check_serviceability_v1", nil) where authenticated && checkoutFixture:
             result = (200, #"[{"serviceable":true}]"#)
@@ -176,13 +177,17 @@ enum StorefrontFixture {
     }
 
     private static func tomatoCatalogRow(id: String, version: String) -> String {
-        let includesAliases = ["storefront_catalog_v3", "storefront_catalog_v4"].contains(version)
+        let includesAliases = ["storefront_catalog_v3", "storefront_catalog_v4", "storefront_catalog_v5"].contains(version)
+        let includesDetails = ["storefront_catalog_v4", "storefront_catalog_v5"].contains(version)
         let aliases = includesAliases ? #", "aliases_en":["garden tomato"], "aliases_ta":["நாட்டுத் தக்காளி"]"# : ""
         let details = packDetails
             ? #", "printed_mrp_paise":3000, "label_en":"Wash before use.", "label_ta":"பயன்படுத்தும் முன் கழுவவும்.""#
             : #", "printed_mrp_paise":null, "label_en":null, "label_ta":null"#
+        let dates = packDetails
+            ? #", "expiry_kind":"use_by", "printed_expiry":"2028-02-29", "printed_best_before":"2028-02""#
+            : #", "expiry_kind":null, "printed_expiry":null, "printed_best_before":null"#
         return """
-        [{"id":"\(id)","slug":"tomatoes","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"\(aliases)\(version == "storefront_catalog_v4" ? details : "")}]
+        [{"id":"\(id)","slug":"tomatoes","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"\(aliases)\(includesDetails ? details : "")\(version == "storefront_catalog_v5" ? dates : "")}]
         """
     }
 
