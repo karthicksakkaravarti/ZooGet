@@ -53,6 +53,8 @@ Use the **ZooGet Expo** comparison app with bundle ID `app.zooget.customer.expo`
 
 Configure a separate App Store Connect record and internal TestFlight group before distributing the Expo comparison on an iPhone. Physical UPI app handoff remains part of an approved rollout rehearsal.
 
+On Android, the staging address check requires precise permission and a recent position fix. Expo falls back to the Android framework provider on devices without Google Play services. [Expo location providers](https://docs.expo.dev/versions/v58.0.0/sdk/location-next/)
+
 ## Android release bundle checks in CI
 
 The Android CI job runs the JVM tests and builds an unsigned app bundle with JDK 17 and Android SDK 36. It verifies the package `app.zooget.customer`, minimum API 26, target API 36, release version, and non-debuggable manifest with Bundletool. The CI log shows the manifest values and how many tests ran or were skipped. The job disables staging smoke tests and keeps the unsigned bundle on the runner. Play signing, distribution, and physical-device testing are separate release steps.

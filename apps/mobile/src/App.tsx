@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { type CatalogProduct, type DeliveryAddress, type Language, formatPrice, sampleCatalog } from '@zooget/core';
 import * as Location from 'expo-location';
+import { Location as AndroidLocation, LocationProfile } from 'expo-location/next';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -58,6 +59,18 @@ function hasPreciseLocation(permission: Location.LocationPermissionResponse) {
   if (Platform.OS === 'android') return permission.android?.accuracy === 'fine';
   if (Platform.OS === 'ios') return permission.ios?.accuracy === 'full';
   return false;
+}
+
+async function checkCoordinates(verifiedAddress: boolean): Promise<VerifiedLocation> {
+  if (verifiedAddress && Platform.OS === 'android') {
+    if (!AndroidLocation.hasLocationServicesEnabled()) throw new Error('Location services are off');
+    const position = await AndroidLocation.getPosition({ maxCachedAge: 0, timeout: 12, profile: LocationProfile.OTHER_NAVIGATION });
+    // The Android provider may return a last known fix after timing out.
+    if (!position || Date.now() - position.timestamp > 15_000) throw new Error('A current drop-off position is unavailable');
+    return position.coordinates;
+  }
+  const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+  return coords;
 }
 
 type StorefrontProps = { language: Language; session: Session | null; onChangeLanguage: () => void };
@@ -165,7 +178,7 @@ function Storefront({ language, session, onChangeLanguage }: StorefrontProps) {
         setLocation('locationPermission');
         return;
       }
-      const { coords: { latitude, longitude } } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      const { latitude, longitude } = await checkCoordinates(addressEnabled);
       const inside = await services.storefront.checkServiceability(latitude, longitude);
       if (inside) setVerifiedLocation({ latitude, longitude });
       setLocation(inside ? 'locationIn' : 'locationOut');
