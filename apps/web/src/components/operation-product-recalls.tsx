@@ -39,7 +39,8 @@ export const productRecallCopy = {
       lot_mismatch: "The lot code does not match this order. Check the product label and try again.",
       lot_confirmation_required: "Confirm the picked lot code before packing.",
       product_recall_hold: "Fulfillment is paused for a product recall.",
-      wrong_environment: "Lot and recall updates are available in staging.",
+      stock_discrepancy_open: "Resolve the stock shortage before confirming the picked lot.",
+      wrong_environment: "Lot and recall updates are unavailable for this deployment.",
       unknown: "ZooGet couldn’t confirm the update. Retry the same details."
     }
   },
@@ -74,7 +75,8 @@ export const productRecallCopy = {
       lot_mismatch: "தொகுதிக் குறியீடு இந்த ஆர்டருடன் பொருந்தவில்லை. பொருளின் லேபிளைச் சரிபார்த்து மீண்டும் முயலவும்.",
       lot_confirmation_required: "பொதி செய்வதற்கு முன் எடுத்த தொகுதியின் குறியீட்டை உறுதிசெய்யவும்.",
       product_recall_hold: "பொருள் திரும்பப்பெறல் காரணமாக ஆர்டர் நிறைவேற்றம் நிறுத்தப்பட்டுள்ளது.",
-      wrong_environment: "தொகுதி மற்றும் திரும்பப்பெறல் புதுப்பிப்புகள் சோதனைச் சூழலில் கிடைக்கும்.",
+      stock_discrepancy_open: "எடுத்த தொகுதியை உறுதிசெய்யும் முன் இருப்புக் குறைவைச் சரிசெய்யவும்.",
+      wrong_environment: "இந்தச் சூழலில் தொகுதி மற்றும் திரும்பப்பெறல் பதிவுகளைப் புதுப்பிக்க முடியாது.",
       unknown: "புதுப்பிப்பை உறுதிசெய்ய முடியவில்லை. அதே விவரங்களுடன் மீண்டும் முயலுங்கள்."
     }
   }

@@ -185,6 +185,17 @@ The cancellation transaction competes for the same order lock as picking. It res
 
 In [Hub Operations](https://zoo-get.vercel.app/operations), open **Order support** as a hub admin. Use the order and case references to review the issue. Mark the case resolved after handling it, then verify the new status after refreshing the customer receipt. Payment adjustments use the existing refund workflows. [iPhone test steps](docs/native-apps.md#verify-a-staging-receipt-and-support-case)
 
+### Paid pilot picking, shortages, and recalls
+
+Migrations `20261210003600` and `20261210003610` add a Hub Operations queue for orders backed by a verified paid capture. Set `NEXT_PUBLIC_ENABLE_PILOT_FULFILLMENT=true` for the web build that uses the approved, designated pilot Supabase project. The flag defaults to off on staging.
+
+1. As a hub admin, open **Product recalls** to receive a physically segregated lot for a disabled, empty SKU. Enter the supplier, package lot code, and count.
+2. As a picker, start picking in **Order queue**. Compare the package lot code to the ordered lot. If units are missing, report the SKU and quantity. The order stays in picking while the case is open.
+3. As a hub admin, open **Stock discrepancies**. Physically set aside replacement units of the same SKU, pack size, and original lot when the order is lot-managed. Confirm allocation in the portal. ZooGet preserves existing checkout holds and records the inventory change. The picker verifies the replacement lot before packing.
+4. Pack and assign the order. Dispatch it and have the assigned rider confirm the customer’s delivery PIN. Existing paid orders remain available to staff during an intake pause.
+
+For a recall, open the lot in **Product recalls** and record the reason. ZooGet quarantines the lot and holds fulfillment for affected orders. Review the affected orders and any capture routed to **Pilot payment exceptions**. Follow-up and refunds require the approved policy and the existing payment review workflow.
+
 ### Staging checkout pause and reopen
 
 Apply `20261210001600_staging_checkout_controls.sql` to ZooGet staging. Sign in to [Hub Operations](https://zoo-get.vercel.app/operations) as a hub admin, open **Checkout controls**, and review the current state. Confirm **Pause new checkout** with an operational reason. The change is recorded in the hub audit.

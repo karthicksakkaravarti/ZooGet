@@ -259,7 +259,7 @@ select set_config('request.jwt.claim.sub', pg_temp.cancel_actor(2)::text, true);
 select is((select withheld_items->0->>'reason' from public.hub_pilot_cancellation_refunds_v1('ramanathapuram-city-center')
   where order_id = (select id from paid_cancel_orders where ref = 'Withheld')), 'missing_lot',
   'The matching active hub admin sees why stock is withheld');
-select * from public.start_product_recall_v1('f3430000-0000-4000-8000-000000000001', 'Fixture recall');
+select * from public.start_pilot_product_recall_v1('f3430000-0000-4000-8000-000000000001', 'Fixture recall');
 reset role;
 set local role service_role;
 select is((select refund_status from public.pilot_order_cancellation_v1(pg_temp.cancel_actor(1),

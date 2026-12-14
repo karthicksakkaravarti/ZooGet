@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import {
-  createStorefrontClient, formatPrice, FulfillmentError, isPilotCheckoutQuoteEnabled, ProductRecallError, StockDiscrepancyError,
+  createStorefrontClient, formatPrice, FulfillmentError, isPilotCheckoutQuoteEnabled, isPilotFulfillmentEnabled,
+  ProductRecallError, StockDiscrepancyError,
   type DeliveryReassignmentRequest, type FulfillmentAction, type FulfillmentErrorCode, type FulfillmentOrder, type FulfillmentRequest,
   type HubFulfillment, type Language, type PickedLotConfirmation, type StockDiscrepancyRequest
 } from "@zooget/core";
@@ -33,10 +34,13 @@ const pilotPaymentExceptionsEnabled = isPilotCheckoutQuoteEnabled(url, pilotProj
 const pilotSettlementsEnabled = pilotPaymentExceptionsEnabled && process.env.NEXT_PUBLIC_ENABLE_RAZORPAY_PILOT_SETTLEMENTS === "true";
 const pilotAftercareEnabled = pilotPaymentExceptionsEnabled && process.env.NEXT_PUBLIC_ENABLE_PILOT_ORDER_AFTERCARE === "true";
 const pilotCancellationEnabled = pilotAftercareEnabled && process.env.NEXT_PUBLIC_ENABLE_PILOT_ORDER_CANCELLATIONS === "true";
+const pilotFulfillmentEnabled = isPilotFulfillmentEnabled(url, pilotProjectUrl,
+  process.env.NEXT_PUBLIC_ENABLE_PILOT_FULFILLMENT === "true");
 const client = url && publishableKey ? createStorefrontClient({
   url, publishableKey, pilotSettlementProjectUrl: pilotSettlementsEnabled ? pilotProjectUrl : undefined,
   pilotOrderAftercareProjectUrl: pilotAftercareEnabled ? pilotProjectUrl : undefined,
-  pilotOrderCancellationProjectUrl: pilotCancellationEnabled ? pilotProjectUrl : undefined
+  pilotOrderCancellationProjectUrl: pilotCancellationEnabled ? pilotProjectUrl : undefined,
+  pilotFulfillmentProjectUrl: pilotFulfillmentEnabled ? pilotProjectUrl : undefined
 }) : null;
 const authClient = url && publishableKey ? createClient(url, publishableKey, {
   auth: { storageKey: "zooget-staff-auth", persistSession: false, detectSessionInUrl: false }
@@ -44,6 +48,7 @@ const authClient = url && publishableKey ? createClient(url, publishableKey, {
 const hubSlug = "ramanathapuram-city-center";
 const isStaging = url?.replace(/\/$/, "") === "https://ylmsejecbgavymaqscjt.supabase.co";
 const orderSupportEnabled = isStaging || pilotAftercareEnabled;
+const stockOperationsEnabled = isStaging || pilotFulfillmentEnabled;
 const allowStaffEmail = process.env.NEXT_PUBLIC_ENABLE_STAGING_STAFF_EMAIL === "true" &&
   (isStaging ||
     (process.env.NODE_ENV === "development" && /^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/?$/.test(url ?? "")));
@@ -59,7 +64,7 @@ const workspaceCopy = {
     partnerPhoneSignIn: "Sign in with your delivery partner mobile number.",
     partnerEmail: "Delivery partner email",
     partnerEmpty: "You have no assigned deliveries.",
-    deliveryConfirmed: "Delivery confirmed.",
+    deliveryConfirmed: "Delivery confirmed.", paidOrder: "Paid pilot order",
     email: { email: "Staff email", password: "Password", retry: "Sign-in failed. Check your email and password." }
   },
   ta: {
@@ -72,12 +77,12 @@ const workspaceCopy = {
     partnerPhoneSignIn: "விநியோகப் பணிக்கான கைபேசி எண்ணில் உள்நுழையுங்கள்.",
     partnerEmail: "விநியோகப் பணியாளரின் மின்னஞ்சல்",
     partnerEmpty: "உங்களுக்கு ஒதுக்கப்பட்ட விநியோகங்கள் இல்லை.",
-    deliveryConfirmed: "விநியோகம் உறுதி செய்யப்பட்டது.",
+    deliveryConfirmed: "விநியோகம் உறுதி செய்யப்பட்டது.", paidOrder: "கட்டணம் செலுத்திய முன்னோட்ட ஆர்டர்",
     email: { email: "ஊழியர் மின்னஞ்சல்", password: "கடவுச்சொல்", retry: "உள்நுழைய முடியவில்லை. மின்னஞ்சலையும் கடவுச்சொல்லையும் சரிபார்க்கவும்." }
   }
 };
 
-type Queue = { status: "loading" | "error" | "forbidden" } | { status: "ready"; data: HubFulfillment };
+type Queue = { status: "loading" | "error" | "forbidden" | "disabled" } | { status: "ready"; data: HubFulfillment };
 type QueueRequest = FulfillmentRequest | StockDiscrepancyRequest | PickedLotConfirmation | DeliveryReassignmentRequest;
 type UpdateStatus =
   | { state: "saving" | "updated" | "delivered" | "reported" | "lot-confirmed" | "reassigned" }
@@ -131,6 +136,7 @@ function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction
       <h2>{labels.orderStatus[order.status]} <span className="order-id">#{order.id.slice(0, 8).toUpperCase()}</span></h2>
       <div className="operation-card-meta">
         {order.isTestOrder && <span className="operation-test-label">{staff.testOrder}</span>}
+        {order.isPaidPilotOrder && <span className="operation-test-label">{workspaceCopy[language].paidOrder}</span>}
         <time dateTime={order.updatedAt}>{date.format(new Date(order.updatedAt))}</time>
       </div>
     </div>
@@ -186,11 +192,12 @@ function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction
   </li>;
 }
 
-function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
+function FulfillmentQueue({ storefront, accessToken, language, partnerId, paidPilot = false }: {
   storefront: ReturnType<typeof createStorefrontClient>;
   accessToken: string;
   language: Language;
   partnerId?: string;
+  paidPilot?: boolean;
 }) {
   const [queue, setQueue] = useState<Queue>({ status: "loading" });
   const [update, setUpdate] = useState<UpdateStatus>();
@@ -208,7 +215,8 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
     const version = ++reads.current;
     setQueue({ status: "loading" });
     try {
-      const data = await storefront.getHubFulfillment(accessToken);
+      const data = paidPilot ? await storefront.getHubPilotFulfillment(accessToken) :
+        await storefront.getHubFulfillment(accessToken);
       if (version !== reads.current) return;
       if (data.roles.length === 0 || (partnerId && !data.roles.includes("rider"))) {
         throw new FulfillmentError("forbidden");
@@ -220,13 +228,14 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
     } catch (error) {
       if (version !== reads.current) return;
       const forbidden = error instanceof FulfillmentError && error.code === "forbidden";
-      if (forbidden) {
+      const disabled = error instanceof FulfillmentError && error.code === "fulfillment_disabled";
+      if (forbidden || disabled) {
         pending.current = undefined;
         setUpdate(undefined);
       }
-      setQueue({ status: forbidden ? "forbidden" : "error" });
+      setQueue({ status: forbidden ? "forbidden" : disabled ? "disabled" : "error" });
     }
-  }, [storefront, accessToken, partnerId]);
+  }, [storefront, accessToken, partnerId, paidPilot]);
 
   useEffect(() => {
     mounted.current = true;
@@ -270,13 +279,13 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
         if (code !== "unknown") pending.current = undefined;
         setUpdate({ state: "lot-error", code });
         if (code === "stale_transition" || code === "product_recall_hold" ||
-            code === "forbidden" || code === "request_conflict") await loadQueue();
+            code === "stock_discrepancy_open" || code === "forbidden" || code === "request_conflict") await loadQueue();
       } else if ("missingUnits" in request) {
         const code = error instanceof StockDiscrepancyError ? error.code : "unknown";
         if (code !== "unknown") pending.current = undefined;
         setUpdate({ state: "report-error", code });
         if (code === "stale_transition" || code === "discrepancy_already_reported" ||
-            code === "forbidden" || code === "request_conflict") await loadQueue();
+            code === "product_recall_hold" || code === "forbidden" || code === "request_conflict") await loadQueue();
       } else {
         const code = error instanceof FulfillmentError ? error.code : "unknown";
         if (code !== "unknown") pending.current = undefined;
@@ -302,6 +311,7 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
 
   function confirmLot(order: FulfillmentOrder, productId: string, lotCode: string) {
     if (pending.current || working.current || order.recallHold || order.status !== "picking" ||
+        (paidPilot && order.stockDiscrepancy) ||
         !order.traceLots?.some(lot => lot.productId === productId && !lot.pickVerified)) return;
     void send({ orderId: order.id, productId, lotCode });
   }
@@ -334,18 +344,23 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId }: {
     {queue.status === "loading" && <p role="status">{staff.loading}</p>}
     {queue.status === "error" && <p className="error" role="alert">{staff.loadError}</p>}
     {queue.status === "forbidden" && <p className="error" role="alert">{staff.errors.forbidden}</p>}
+    {queue.status === "disabled" && <p className="error" role="alert">{staff.errors.fulfillment_disabled}</p>}
     {queue.status === "ready" && (queue.data.orders.length ? <ol className="operation-list">
-      {queue.data.orders.map((order) => <OrderCard key={order.id} order={order} riders={queue.data.riders}
-        language={language} blocked={blocked} deliveryPartner={Boolean(partnerId)}
-        onAction={(action, details) => start(order, action, details)}
-        onReport={isStaging && !partnerId && !order.recallHold && order.canReportStockDiscrepancy
-          ? (productId, missingUnits) => report(order, productId, missingUnits) : undefined}
-        onConfirmLot={isStaging && !partnerId && !order.recallHold && order.status === "picking" && queue.data.roles.includes("picker")
-          ? (productId, lotCode) => confirmLot(order, productId, lotCode) : undefined}
-        onReplace={isStaging && !partnerId && queue.data.roles.includes("dispatcher") && order.isTestOrder &&
-          order.status === "out_for_delivery" && order.riderId && !order.recallHold &&
-          queue.data.riders.some(rider => rider.id !== order.riderId)
-          ? (riderId, reason) => replaceRider(order, riderId, reason) : undefined} />)}
+      {queue.data.orders.map(order => {
+        const showPickControls = !partnerId && !order.recallHold && order.status === "picking" &&
+          queue.data.roles.includes("picker") && (isStaging || (paidPilot && order.isPaidPilotOrder === true));
+        return <OrderCard key={order.id} order={order} riders={queue.data.riders}
+          language={language} blocked={blocked} deliveryPartner={Boolean(partnerId)}
+          onAction={(action, details) => start(order, action, details)}
+          onReport={showPickControls && order.canReportStockDiscrepancy === true
+            ? (productId, missingUnits) => report(order, productId, missingUnits) : undefined}
+          onConfirmLot={showPickControls && (!paidPilot || !order.stockDiscrepancy)
+            ? (productId, lotCode) => confirmLot(order, productId, lotCode) : undefined}
+          onReplace={isStaging && !partnerId && queue.data.roles.includes("dispatcher") && order.isTestOrder &&
+            order.status === "out_for_delivery" && order.riderId && !order.recallHold &&
+            queue.data.riders.some(rider => rider.id !== order.riderId)
+            ? (riderId, reason) => replaceRider(order, riderId, reason) : undefined} />;
+      })}
     </ol> : <p role="status">{partnerId ? workspace.partnerEmpty : staff.empty}</p>)}
   </section>;
 }
@@ -381,7 +396,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
 
   if (access === "loading") return <p role="status">{labels.checking}</p>;
 
-  let content = <FulfillmentQueue storefront={storefront} accessToken={session.access_token} language={language} />;
+  let content = <FulfillmentQueue storefront={storefront} accessToken={session.access_token} language={language}
+    paidPilot={pilotFulfillmentEnabled} />;
   if (access === "admin" && isStaging && section === "overview") {
     content = <OperationsOverview storefront={storefront} accessToken={session.access_token} language={language}
       sectionLabels={{
@@ -418,9 +434,10 @@ function HubWorkspace({ storefront, authClient, session, language }: {
       }} />;
   } else if (access === "admin" && orderSupportEnabled && section === "orderSupport") {
     content = <OrderSupportQueue storefront={storefront} accessToken={session.access_token} language={language} />;
-  } else if (access === "admin" && isStaging && section === "stockDiscrepancies") {
-    content = <StockDiscrepancies storefront={storefront} accessToken={session.access_token} language={language} />;
-  } else if (access === "admin" && isStaging && section === "productRecalls") {
+  } else if (access === "admin" && stockOperationsEnabled && section === "stockDiscrepancies") {
+    content = <StockDiscrepancies storefront={storefront} accessToken={session.access_token} language={language}
+      paidPilot={pilotFulfillmentEnabled} />;
+  } else if (access === "admin" && stockOperationsEnabled && section === "productRecalls") {
     content = <ProductRecalls storefront={storefront} accessToken={session.access_token}
       client={authClient} hubSlug={hubSlug} language={language} />;
   }
@@ -451,9 +468,9 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         onClick={() => setSection("pilotSettlements")}>{pilotSettlementCopy[language].title}</button>}
       {orderSupportEnabled && <button id="staff-section-orderSupport" type="button" className="quiet" aria-pressed={section === "orderSupport"}
         onClick={() => setSection("orderSupport")}>{orderAftercareCopy[language].support}</button>}
-      {isStaging && <button id="staff-section-stockDiscrepancies" type="button" className="quiet" aria-pressed={section === "stockDiscrepancies"}
+      {stockOperationsEnabled && <button id="staff-section-stockDiscrepancies" type="button" className="quiet" aria-pressed={section === "stockDiscrepancies"}
         onClick={() => setSection("stockDiscrepancies")}>{stockDiscrepancyCopy[language].title}</button>}
-      {isStaging && <button type="button" className="quiet" aria-pressed={section === "productRecalls"}
+      {stockOperationsEnabled && <button type="button" className="quiet" aria-pressed={section === "productRecalls"}
         onClick={() => setSection("productRecalls")}>{productRecallCopy[language].title}</button>}
     </nav>}
     {access === "error" && <div className="workspace-access" role="status">

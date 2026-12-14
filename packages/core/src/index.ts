@@ -72,6 +72,11 @@ export function isPilotCheckoutQuoteEnabled(databaseUrl?: string, pilotQuoteProj
     /^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(project));
 }
 
+export function isPilotFulfillmentEnabled(databaseUrl: string | undefined, pilotProjectUrl: string | undefined, optedIn: boolean) {
+  return optedIn === true && databaseUrl === databaseUrl?.trim() &&
+    isPilotCheckoutQuoteEnabled(databaseUrl, pilotProjectUrl);
+}
+
 export function quoteMatchesActiveReservation(
   quote: CheckoutQuote, reservation: Pick<CheckoutReservation, "id" | "subtotalPaise" | "expiresAt">, now = Date.now()
 ) {
@@ -155,11 +160,11 @@ const captureReviewStatuses = ["needs_review", ...itemRefundStatuses] as const;
 const captureRefundErrors = ["capture_refund_disabled", "refund_not_found", "refund_not_started", "forbidden", "unauthorized"] as const;
 const stockDiscrepancyErrors = [
   "forbidden", "invalid_request", "stale_transition", "request_conflict",
-  "discrepancy_already_reported", "insufficient_stock", "stock_discrepancy_open", "wrong_environment"
+  "discrepancy_already_reported", "insufficient_stock", "stock_discrepancy_open", "product_recall_hold", "wrong_environment"
 ] as const;
 const productRecallErrors = [
   "forbidden", "invalid_request", "request_conflict", "stale_transition",
-  "lot_not_eligible", "lot_mismatch", "lot_confirmation_required", "product_recall_hold", "wrong_environment"
+  "lot_not_eligible", "lot_mismatch", "lot_confirmation_required", "product_recall_hold", "stock_discrepancy_open", "wrong_environment"
 ] as const;
 const reconciliationErrors = [
   "forbidden", "unauthorized", "invalid_request", "reconciliation_not_found",
@@ -612,6 +617,7 @@ export type FulfillmentOrder = FulfillmentUpdate & {
   subtotalPaise: number;
   items: CheckoutReservation["items"];
   isTestOrder: boolean;
+  isPaidPilotOrder?: boolean;
   stockDiscrepancy?: boolean;
   canReportStockDiscrepancy?: boolean;
   traceLots?: FulfillmentLot[];
@@ -697,7 +703,7 @@ export class CheckoutPaymentError extends Error {
 const fulfillmentErrors = [
   "forbidden", "invalid_request", "invalid_action", "stale_transition",
   "invalid_rider", "request_conflict", "pin_invalid", "pin_locked", "stock_discrepancy_open",
-  "lot_confirmation_required", "product_recall_hold"
+  "lot_confirmation_required", "product_recall_hold", "fulfillment_disabled"
 ] as const;
 export type FulfillmentErrorCode = (typeof fulfillmentErrors)[number] | "unknown";
 
@@ -1000,7 +1006,7 @@ function parseTraceLots(data: unknown, items: CheckoutReservation["items"]): Ful
   return lots;
 }
 
-function parseHubFulfillment(data: unknown): HubFulfillment {
+function parseHubFulfillment(data: unknown, paidPilot = false): HubFulfillment {
   if (!isRecord(data) || !Array.isArray(data.roles) || !Array.isArray(data.riders) || !Array.isArray(data.orders)) {
     throw new FulfillmentError("unknown");
   }
@@ -1025,6 +1031,7 @@ function parseHubFulfillment(data: unknown): HubFulfillment {
         typeof longitude === "number" && Number.isFinite(longitude) && Math.abs(longitude) <= 180);
     if (typeof created_at !== "string" || !Number.isFinite(Date.parse(created_at)) ||
         typeof subtotal_paise !== "number" || !Number.isSafeInteger(subtotal_paise) || subtotal_paise <= 0 ||
+        (paidPilot && (row.is_paid_pilot_order !== true || is_test_order !== false)) ||
         (is_test_order !== undefined && typeof is_test_order !== "boolean") ||
         (stock_discrepancy !== undefined && typeof stock_discrepancy !== "boolean") ||
         (can_report_stock_discrepancy !== undefined && typeof can_report_stock_discrepancy !== "boolean") ||
@@ -1040,15 +1047,17 @@ function parseHubFulfillment(data: unknown): HubFulfillment {
     });
     const parsedItems = parseCheckoutItems(items, subtotal_paise);
     const traceLots = trace_lots === undefined ? undefined : parseTraceLots(trace_lots, parsedItems);
+    if (paidPilot && traceLots?.length && !roles.includes("picker")) throw new FulfillmentError("unknown");
     const packBlocked = stock_discrepancy || traceLots?.some(lot => !lot.pickVerified);
     return { ...update, createdAt: created_at, subtotalPaise: subtotal_paise, items: parsedItems,
       isTestOrder: is_test_order ?? false, riderName: rider_name?.trim() || null,
+      ...(paidPilot && { isPaidPilotOrder: true }),
       latitude: typeof latitude === "number" ? latitude : null, longitude: typeof longitude === "number" ? longitude : null,
       deliveryAddress: parseDeliveryAddress(delivery_address),
       allowedActions: recall_hold ? [] : packBlocked ? allowedActions.filter(action => action !== "pack") : allowedActions,
       ...(stock_discrepancy !== undefined && { stockDiscrepancy: stock_discrepancy }),
       ...(can_report_stock_discrepancy !== undefined && {
-        canReportStockDiscrepancy: !recall_hold && can_report_stock_discrepancy && is_test_order === true &&
+        canReportStockDiscrepancy: !recall_hold && can_report_stock_discrepancy && (paidPilot || is_test_order === true) &&
           update.status === "picking" && roles.includes("picker")
       }),
       ...(traceLots !== undefined && { traceLots }),
@@ -1516,13 +1525,15 @@ function parseItemRefundOrder(row: unknown): ItemRefundOrder {
 }
 
 export function createStorefrontClient({ url, publishableKey, pilotPaymentProjectUrl, pilotSettlementProjectUrl,
-  pilotOrderAftercareProjectUrl, pilotOrderCancellationProjectUrl }: {
+  pilotOrderAftercareProjectUrl, pilotOrderCancellationProjectUrl, pilotFulfillmentProjectUrl }: {
   url: string; publishableKey: string; pilotPaymentProjectUrl?: string; pilotSettlementProjectUrl?: string;
-  pilotOrderAftercareProjectUrl?: string; pilotOrderCancellationProjectUrl?: string;
+  pilotOrderAftercareProjectUrl?: string; pilotOrderCancellationProjectUrl?: string; pilotFulfillmentProjectUrl?: string;
 }) {
   const base = url.replace(/\/+$/, "");
   const usePilotOrderAftercare = url === url.trim() && isPilotCheckoutQuoteEnabled(url, pilotOrderAftercareProjectUrl);
   const usePilotOrderCancellation = usePilotOrderAftercare && isPilotCheckoutQuoteEnabled(url, pilotOrderCancellationProjectUrl);
+  const usePilotFulfillment = isPilotFulfillmentEnabled(url, pilotFulfillmentProjectUrl,
+    /^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey));
 
   async function postJson(path: string, params: Record<string, unknown>, accessToken?: string, timeoutMs = 8_000,
     redirect?: RequestRedirect) {
@@ -1716,11 +1727,24 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
   async function fulfillmentRpc(name: string, params: Record<string, unknown>, accessToken: string) {
     if (!accessToken) throw new FulfillmentError("forbidden");
     try {
-      const { ok, data } = await postJson(`/rest/v1/rpc/${name}`, params, accessToken);
+      const { ok, data } = await postJson(`/rest/v1/rpc/${name}`, params, accessToken, 8_000,
+        usePilotFulfillment ? "error" : undefined);
       if (ok) return data;
       if (isRecord(data) && data.code === "42501") throw new FulfillmentError("forbidden");
       const code = isRecord(data) && data.code === "P0001" && isMember(data.message, fulfillmentErrors) ? data.message : "unknown";
       throw new FulfillmentError(code);
+    } catch (error) {
+      if (error instanceof FulfillmentError) throw error;
+      throw new FulfillmentError("unknown");
+    }
+  }
+
+  async function getHubFulfillment(accessToken: string, paidPilot: boolean) {
+    if (paidPilot && !usePilotFulfillment) throw new FulfillmentError("fulfillment_disabled");
+    const name = paidPilot ? "hub_pilot_fulfillment_v1" : "hub_fulfillment_v1";
+    const data = await fulfillmentRpc(name, { p_hub_slug: cityCenterHubSlug }, accessToken);
+    try {
+      return parseHubFulfillment(data, paidPilot);
     } catch (error) {
       if (error instanceof FulfillmentError) throw error;
       throw new FulfillmentError("unknown");
@@ -1768,15 +1792,17 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     }
   }
 
-  async function stockDiscrepancyRpc(name: string, params: Record<string, unknown>, accessToken: string) {
+  async function stockDiscrepancyRpc(name: string, pilotName: string, params: Record<string, unknown>, accessToken: string) {
     if (!accessToken) throw new StockDiscrepancyError("forbidden");
-    if (base !== stagingProjectUrl) throw new StockDiscrepancyError("wrong_environment");
+    if (base !== stagingProjectUrl && !usePilotFulfillment) throw new StockDiscrepancyError("wrong_environment");
     try {
-      const { ok, data } = await postJson(`/rest/v1/rpc/${name}`, params, accessToken);
+      const { ok, data } = await postJson(`/rest/v1/rpc/${usePilotFulfillment ? pilotName : name}`, params,
+        accessToken, 8_000, usePilotFulfillment ? "error" : undefined);
       if (!ok) {
         if (isRecord(data) && data.code === "42501") throw new StockDiscrepancyError("forbidden");
-        throw new StockDiscrepancyError(isRecord(data) && data.code === "P0001" &&
-          isMember(data.message, stockDiscrepancyErrors) ? data.message : "unknown");
+        const code = isRecord(data) && data.code === "P0001" ? data.message : undefined;
+        throw new StockDiscrepancyError(code === "fulfillment_disabled" ? "wrong_environment"
+          : isMember(code, stockDiscrepancyErrors) ? code : "unknown");
       }
       if (!Array.isArray(data)) throw new StockDiscrepancyError("unknown");
       return data.map(parseStockDiscrepancy);
@@ -1786,11 +1812,12 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     }
   }
 
-  async function productRecallRpc(name: string, params: Record<string, unknown>, accessToken: string) {
+  async function productRecallRpc(name: string, pilotName: string, params: Record<string, unknown>, accessToken: string) {
     if (!accessToken) throw new ProductRecallError("forbidden");
-    if (base !== stagingProjectUrl) throw new ProductRecallError("wrong_environment");
+    if (base !== stagingProjectUrl && !usePilotFulfillment) throw new ProductRecallError("wrong_environment");
     try {
-      const { ok, data } = await postJson(`/rest/v1/rpc/${name}`, params, accessToken);
+      const { ok, data } = await postJson(`/rest/v1/rpc/${usePilotFulfillment ? pilotName : name}`, params,
+        accessToken, 8_000, usePilotFulfillment ? "error" : undefined);
       if (ok) return data;
       if (isRecord(data) && data.code === "42501") throw new ProductRecallError("forbidden");
       throw new ProductRecallError(isRecord(data) && data.code === "P0001" &&
@@ -1955,14 +1982,12 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
       return parseAddressedOrders(rows, parseCustomerOrder);
     },
 
-    async getHubFulfillment(accessToken: string) {
-      const data = await fulfillmentRpc("hub_fulfillment_v1", { p_hub_slug: cityCenterHubSlug }, accessToken);
-      try {
-        return parseHubFulfillment(data);
-      } catch (error) {
-        if (error instanceof FulfillmentError) throw error;
-        throw new FulfillmentError("unknown");
-      }
+    getHubFulfillment(accessToken: string) {
+      return getHubFulfillment(accessToken, false);
+    },
+
+    getHubPilotFulfillment(accessToken: string) {
+      return getHubFulfillment(accessToken, true);
     },
 
     async getHubCancellationRefunds(accessToken: string): Promise<CancellationRefund[]> {
@@ -2028,11 +2053,12 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     },
 
     getHubStockDiscrepancies(accessToken: string) {
-      return stockDiscrepancyRpc("hub_stock_discrepancies_v1", { p_hub_slug: cityCenterHubSlug }, accessToken);
+      return stockDiscrepancyRpc("hub_stock_discrepancies_v1", "hub_pilot_stock_discrepancies_v1",
+        { p_hub_slug: cityCenterHubSlug }, accessToken);
     },
 
     async reportStockDiscrepancy({ orderId, productId, missingUnits, requestId }: StockDiscrepancyRequest, accessToken: string) {
-      const rows = await stockDiscrepancyRpc("report_stock_discrepancy_v1", {
+      const rows = await stockDiscrepancyRpc("report_stock_discrepancy_v1", "report_pilot_stock_discrepancy_v1", {
         p_order_id: orderId, p_product_id: productId, p_missing_units: missingUnits, p_request_id: requestId
       }, accessToken);
       const [row] = rows;
@@ -2043,7 +2069,8 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     },
 
     async resolveStockDiscrepancy(caseId: string, accessToken: string) {
-      const rows = await stockDiscrepancyRpc("resolve_stock_discrepancy_v1", { p_case_id: caseId }, accessToken);
+      const rows = await stockDiscrepancyRpc("resolve_stock_discrepancy_v1", "resolve_pilot_stock_discrepancy_v1",
+        { p_case_id: caseId }, accessToken);
       const [row] = rows;
       if (rows.length !== 1 || row.caseId !== caseId || row.status !== "resolved") {
         throw new StockDiscrepancyError("unknown");
@@ -2052,13 +2079,14 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     },
 
     async getHubRecallLots(accessToken: string): Promise<InventoryLot[]> {
-      const rows = await productRecallRpc("hub_recall_lots_v1", { p_hub_slug: cityCenterHubSlug }, accessToken);
+      const rows = await productRecallRpc("hub_recall_lots_v1", "hub_pilot_recall_lots_v1",
+        { p_hub_slug: cityCenterHubSlug }, accessToken);
       if (!Array.isArray(rows) || rows.length > 50) throw new ProductRecallError("unknown");
       return rows.map(parseInventoryLot);
     },
 
     async receiveInventoryLot({ productId, lotCode, supplier, units }: InventoryLotReceipt, accessToken: string) {
-      const rows = await productRecallRpc("receive_inventory_lot_v1", {
+      const rows = await productRecallRpc("receive_inventory_lot_v1", "receive_pilot_inventory_lot_v1", {
         p_hub_slug: cityCenterHubSlug, p_product_id: productId, p_lot_code: lotCode.trim(), p_supplier: supplier.trim(),
         p_units: units
       }, accessToken);
@@ -2070,14 +2098,14 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     },
 
     async confirmPickedLot({ orderId, productId, lotCode }: PickedLotConfirmation, accessToken: string) {
-      const confirmed = await productRecallRpc("confirm_picked_lot_v1", {
+      const confirmed = await productRecallRpc("confirm_picked_lot_v1", "confirm_pilot_picked_lot_v1", {
         p_order_id: orderId, p_product_id: productId, p_lot_code: lotCode.trim()
       }, accessToken);
       if (confirmed !== true) throw new ProductRecallError("unknown");
     },
 
     async startProductRecall(lotId: string, reason: string, accessToken: string) {
-      const rows = await productRecallRpc("start_product_recall_v1", {
+      const rows = await productRecallRpc("start_product_recall_v1", "start_pilot_product_recall_v1", {
         p_lot_id: lotId, p_reason: reason.trim()
       }, accessToken);
       if (!Array.isArray(rows) || rows.length !== 1) throw new ProductRecallError("unknown");
@@ -2090,7 +2118,7 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
 
     async getHubRecallOrders(recallId: string, offset: number, accessToken: string) {
       if (!isCount(offset) || offset > 2147483647) throw new ProductRecallError("invalid_request");
-      const data = await productRecallRpc("hub_recall_orders_v1", {
+      const data = await productRecallRpc("hub_recall_orders_v1", "hub_pilot_recall_orders_v1", {
         p_recall_id: recallId, p_offset: offset
       }, accessToken);
       return parseRecallOrders(data);

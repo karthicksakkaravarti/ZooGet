@@ -1,0 +1,307 @@
+begin;
+
+create extension if not exists pgtap with schema extensions;
+set local search_path = public, extensions;
+
+select no_plan();
+
+select ok((select bool_and(has_function_privilege('authenticated', signature, 'EXECUTE')
+  and not has_function_privilege('anon', signature, 'EXECUTE')
+  and not has_function_privilege('service_role', signature, 'EXECUTE'))
+  from (values ('public.hub_pilot_recall_lots_v1(text)'),
+    ('public.receive_pilot_inventory_lot_v1(text,uuid,text,text,integer)'),
+    ('public.confirm_pilot_picked_lot_v1(uuid,uuid,text)'), ('public.start_pilot_product_recall_v1(uuid,text)'),
+    ('public.hub_pilot_recall_orders_v1(uuid,integer)')) f(signature)),
+  'Pilot lot routes require the authenticated staff role');
+select ok(not has_function_privilege('authenticated', 'zooget_private.confirm_picked_lot(uuid,uuid,text,boolean)', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'zooget_private.start_product_recall_v1(uuid,text)', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'zooget_private.receive_inventory_lot_v1(text,uuid,text,text,integer)', 'EXECUTE'),
+  'Staff cannot bypass the environment gates through private functions');
+
+create function pg_temp.paid_lot_actor(n integer)
+returns uuid language sql immutable as $$
+  select ('c3610000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid
+$$;
+
+create function pg_temp.paid_lot_product()
+returns uuid language sql immutable as $$
+  select 'c3611000-0000-4000-8000-000000000001'::uuid
+$$;
+
+insert into auth.users (id, phone, phone_confirmed_at)
+select pg_temp.paid_lot_actor(n), '916' || lpad(n::text, 9, '0'), statement_timestamp() - interval '1 day'
+from generate_series(1, 6) n;
+insert into zooget_private.hubs (slug, city_slug, name_en, name_ta)
+values ('other-paid-lot-hub', 'ramanathapuram', 'Other lot hub', 'மற்றொரு மையம்');
+insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, active, display_name) values
+  ('ramanathapuram-city-center', pg_temp.paid_lot_actor(2), 'admin', true, null),
+  ('ramanathapuram-city-center', pg_temp.paid_lot_actor(3), 'picker', true, null),
+  ('ramanathapuram-city-center', pg_temp.paid_lot_actor(3), 'dispatcher', true, null),
+  ('ramanathapuram-city-center', pg_temp.paid_lot_actor(4), 'rider', true, 'QA lot rider'),
+  ('ramanathapuram-city-center', pg_temp.paid_lot_actor(5), 'picker', false, null),
+  ('other-paid-lot-hub', pg_temp.paid_lot_actor(6), 'admin', true, null),
+  ('other-paid-lot-hub', pg_temp.paid_lot_actor(6), 'picker', true, null);
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(2)::text, true);
+select is((select count(*) from public.hub_recall_lots_v1('ramanathapuram-city-center')), 0::bigint,
+  'The existing lot list is available on staging');
+select throws_ok($$select * from public.hub_pilot_recall_lots_v1('ramanathapuram-city-center')$$,
+  'P0001', 'wrong_environment', 'Staging refuses the pilot lot list');
+select throws_ok($$select * from public.receive_pilot_inventory_lot_v1(
+  'ramanathapuram-city-center', pg_temp.paid_lot_product(), 'A-10', 'Fixture supply', 10)$$,
+  'P0001', 'wrong_environment', 'Staging refuses pilot lot receipt');
+select throws_ok($$select public.confirm_pilot_picked_lot_v1(gen_random_uuid(), pg_temp.paid_lot_product(), 'A-10')$$,
+  'P0001', 'wrong_environment', 'Staging refuses pilot pick verification');
+select throws_ok($$select * from public.start_pilot_product_recall_v1(gen_random_uuid(), 'Fixture recall')$$,
+  'P0001', 'wrong_environment', 'Staging refuses pilot recall');
+select throws_ok($$select public.hub_pilot_recall_orders_v1(gen_random_uuid())$$,
+  'P0001', 'wrong_environment', 'Staging refuses the pilot recall list');
+reset role;
+
+do $$ begin perform zooget_private.designate_production_pilot(); end $$;
+
+update zooget_private.hubs set enabled = true, checkout_enabled = true where slug = 'ramanathapuram-city-center';
+insert into zooget_private.service_zones (id, hub_slug, area, enabled)
+values ('c3612000-0000-4000-8000-000000000001', 'ramanathapuram-city-center',
+  extensions.st_geomfromtext('POLYGON((78 9, 79 9, 79 10, 78 10, 78 9))', 4326), true);
+update zooget_private.staging_checkout_window_policies set enforcement_enabled = true
+where hub_slug = 'ramanathapuram-city-center';
+insert into zooget_private.staging_checkout_windows (hub_slug, starts_at, ends_at, order_limit)
+values ('ramanathapuram-city-center', statement_timestamp() - interval '30 min', statement_timestamp() + interval '1 hour', 10);
+insert into zooget_private.pilot_checkout_policy (hub_slug, intake_enabled, zone_id, zone_revision, window_revision)
+select w.hub_slug, true, z.id, z.admin_revision, w.revision from zooget_private.staging_checkout_window_policies w
+join zooget_private.service_zones z on z.hub_slug = w.hub_slug
+where z.id = 'c3612000-0000-4000-8000-000000000001';
+insert into zooget_private.pilot_checkout_invites (user_id, valid_from, valid_until)
+values (pg_temp.paid_lot_actor(1), statement_timestamp() - interval '1 hour', statement_timestamp() + interval '1 hour');
+insert into zooget_private.products (id, slug, name_en, name_ta, pack_size, category, enabled)
+values (pg_temp.paid_lot_product(), 'paid-lot-fixture-rice', 'Fixture rice', 'அரிசி', '1 kg', 'pantry', true);
+insert into zooget_private.hub_catalog (hub_slug, product_id, price_paise, available_units, enabled)
+values ('ramanathapuram-city-center', pg_temp.paid_lot_product(), 2800, 0, false);
+insert into zooget_private.pilot_pricing_policies
+  (revision, hub_slug, delivery_fee_paise, delivery_included_tax_paise, delivery_additional_tax_paise, approval_reference)
+values ('c3613000-0000-4000-8000-000000000001', 'ramanathapuram-city-center', 500, 0, 25, 'Fixture paid lot pricing');
+insert into zooget_private.pilot_product_prices
+  (pricing_revision, product_id, unit_price_paise, included_tax_paise, additional_tax_paise)
+values ('c3613000-0000-4000-8000-000000000001', pg_temp.paid_lot_product(), 2800, 100, 0);
+update zooget_private.pilot_pricing_policies set active = true where revision = 'c3613000-0000-4000-8000-000000000001';
+
+create temporary table paid_lot_receipt (id uuid primary key, recall_id uuid);
+create temporary table paid_lot_purchases (
+  label text primary key, reservation_id uuid not null, amount bigint not null, order_id uuid
+);
+create temporary table paid_lot_handoff (pin text not null);
+grant select, insert, update on paid_lot_receipt to authenticated;
+grant select on paid_lot_purchases to authenticated;
+grant select, insert on paid_lot_handoff to authenticated;
+
+create function pg_temp.receive_paid_lot(p_units integer default 10)
+returns jsonb language sql as $$
+  select to_jsonb(l) from public.receive_pilot_inventory_lot_v1(
+    'ramanathapuram-city-center', pg_temp.paid_lot_product(), 'A-10', 'Fixture supply', p_units) l
+$$;
+
+create function pg_temp.paid_lot_action(
+  p_label text, p_action text, p_rider uuid default null, p_pin text default null
+)
+returns text language sql as $$
+  select f.status from paid_lot_purchases o
+  cross join lateral public.advance_order_fulfillment_v1(o.order_id, p_action, gen_random_uuid(), p_rider, p_pin) f
+  where o.label = p_label
+$$;
+
+create function pg_temp.confirm_paid_lot(p_label text, p_code text default 'A-10')
+returns boolean language sql as $$
+  select public.confirm_pilot_picked_lot_v1(o.order_id, pg_temp.paid_lot_product(), p_code)
+  from paid_lot_purchases o where o.label = p_label
+$$;
+
+create function pg_temp.bind_paid_lot(p_label text)
+returns void language plpgsql as $$
+declare
+  v_actor uuid := pg_temp.paid_lot_actor(1);
+  v_reservation uuid;
+  v_quote uuid;
+  v_amount bigint;
+begin
+  perform set_config('request.jwt.claim.sub', v_actor::text, true);
+  select r.reservation_id into strict v_reservation from public.reserve_checkout_v2(9.5, 78.5,
+    jsonb_build_array(jsonb_build_object('product_id', pg_temp.paid_lot_product(), 'quantity', 1)),
+    gen_random_uuid(), 'Fixture private address', 'Fixture private landmark') r;
+  v_quote := (public.customer_checkout_quote_v1(v_reservation)->>'quote_id')::uuid;
+  v_amount := (public.accept_checkout_quote_v1(v_reservation, v_quote)->>'payable_paise')::bigint;
+  perform 1 from public.pilot_checkout_payment_attempt_v1(v_actor, v_reservation, v_quote, true);
+  perform 1 from public.pilot_bind_checkout_payment_v1(v_actor, v_reservation, v_quote, 'order_PaidLot' || p_label);
+  insert into paid_lot_purchases values (p_label, v_reservation, v_amount, null);
+end;
+$$;
+
+create function pg_temp.capture_paid_lot(p_label text)
+returns text language plpgsql as $$
+declare
+  v_purchase paid_lot_purchases%rowtype;
+  v_state text;
+begin
+  select * into strict v_purchase from paid_lot_purchases where label = p_label;
+  v_state := public.pilot_receive_razorpay_capture_v1(
+    'order_PaidLot' || p_label, 'pay_PaidLot' || p_label, v_purchase.amount, 'INR');
+  update paid_lot_purchases set order_id = (
+    select o.id from zooget_private.checkout_orders o where o.reservation_id = v_purchase.reservation_id
+  ) where label = p_label;
+  return v_state;
+end;
+$$;
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(2)::text, true);
+select throws_ok($$select * from public.hub_recall_lots_v1('ramanathapuram-city-center')$$,
+  'P0001', 'wrong_environment', 'The staging lot list cannot be reused on the pilot');
+select throws_ok($$select * from public.receive_inventory_lot_v1(
+  'ramanathapuram-city-center', pg_temp.paid_lot_product(), 'A-10', 'Fixture supply', 10)$$,
+  'P0001', 'wrong_environment', 'The staging receipt route cannot write pilot lots');
+select throws_ok($$select * from public.start_product_recall_v1(gen_random_uuid(), 'Fixture recall')$$,
+  'P0001', 'wrong_environment', 'The staging recall route cannot write a pilot recall');
+select throws_ok($$select public.hub_recall_orders_v1(gen_random_uuid())$$,
+  'P0001', 'wrong_environment', 'The staging recall list cannot read pilot orders');
+select throws_ok($$select * from public.hub_pilot_recall_lots_v1('other-paid-lot-hub')$$,
+  'P0001', 'forbidden', 'Pilot lot operations are scoped to Ramanathapuram city center');
+insert into paid_lot_receipt (id) values ((pg_temp.receive_paid_lot()->>'lot_id')::uuid);
+select is((pg_temp.receive_paid_lot()->>'lot_id')::uuid, (select id from paid_lot_receipt),
+  'An exact receipt retry returns the same lot');
+select throws_ok($$select pg_temp.receive_paid_lot(9)$$, 'P0001', 'request_conflict', 'A retry cannot change the receipt count');
+select ok((select lot_code = 'A-10' and storefront_enabled and available_units = 10
+  from public.hub_pilot_recall_lots_v1('ramanathapuram-city-center')),
+  'The approved staff receipt publishes precisely the received stock');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select throws_ok($$select pg_temp.receive_paid_lot()$$, 'P0001', 'forbidden', 'A picker cannot receive inventory');
+select throws_ok($$select * from public.start_pilot_product_recall_v1((select id from paid_lot_receipt), 'Fixture recall')$$,
+  'P0001', 'forbidden', 'A picker cannot recall a product');
+reset role;
+
+do $$ begin perform pg_temp.bind_paid_lot('Delivered'); end $$;
+select is(pg_temp.capture_paid_lot('Delivered'), 'acknowledged', 'A simulated verified capture creates the first paid order');
+do $$ begin perform pg_temp.bind_paid_lot('Active'); end $$;
+select is(pg_temp.capture_paid_lot('Active'), 'acknowledged', 'A second capture creates an order for recall while picking');
+do $$ begin perform pg_temp.bind_paid_lot('Evidence'); end $$;
+select is(pg_temp.capture_paid_lot('Evidence'), 'acknowledged', 'A third paid order proves verification checks its evidence');
+do $$ begin perform pg_temp.bind_paid_lot('Late'); end $$;
+select ok((select bool_and(t.lot_id = (select id from paid_lot_receipt) and t.quantity = 1 and t.picked_at is null)
+  from zooget_private.order_inventory_lots t join paid_lot_purchases o on o.order_id = t.order_id),
+  'Real checkout binds the active physical lot to the paid order items');
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select is(pg_temp.paid_lot_action('Delivered', 'start_picking'), 'picking', 'Verified paid order can enter picking');
+select throws_ok($$select pg_temp.paid_lot_action('Delivered', 'pack')$$, 'P0001', 'lot_confirmation_required',
+  'A paid order cannot pack before verifying its physical lot');
+select throws_ok($$select public.confirm_picked_lot_v1(
+  (select order_id from paid_lot_purchases where label = 'Delivered'), pg_temp.paid_lot_product(), 'A-10')$$,
+  'P0001', 'wrong_environment', 'The old confirmation route cannot bypass paid evidence');
+select throws_ok($$select pg_temp.confirm_paid_lot('Delivered', 'a-10')$$, 'P0001', 'lot_mismatch',
+  'The picker must match the case-sensitive physical batch label');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(5)::text, true);
+select throws_ok($$select pg_temp.confirm_paid_lot('Delivered')$$, 'P0001', 'forbidden', 'Inactive pickers cannot verify');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(6)::text, true);
+select throws_ok($$select pg_temp.confirm_paid_lot('Delivered')$$, 'P0001', 'forbidden', 'A picker from another hub cannot verify');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select ok(pg_temp.confirm_paid_lot('Delivered'), 'The city-center picker confirms the authoritative paid lot');
+select is(pg_temp.paid_lot_action('Delivered', 'pack'), 'packed', 'The verified order can pack');
+select ok(pg_temp.confirm_paid_lot('Delivered'), 'A retry after packing returns the recorded verification');
+select is(pg_temp.paid_lot_action('Delivered', 'assign_rider', pg_temp.paid_lot_actor(4)), 'packed',
+  'The dispatcher can assign the verified paid order');
+select is(pg_temp.paid_lot_action('Delivered', 'dispatch'), 'out_for_delivery', 'The assigned paid order can dispatch');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(1)::text, true);
+insert into paid_lot_handoff
+select public.get_order_delivery_pin_v1((select order_id from paid_lot_purchases where label = 'Delivered'));
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(4)::text, true);
+select is(pg_temp.paid_lot_action('Delivered', 'deliver', null, (select pin from paid_lot_handoff)), 'delivered',
+  'The rider confirms delivery of the paid order with the customer PIN');
+
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select is(pg_temp.paid_lot_action('Active', 'start_picking'), 'picking', 'The recall fixture reaches picking');
+select is(pg_temp.paid_lot_action('Evidence', 'start_picking'), 'picking', 'The evidence fixture reaches picking');
+reset role;
+
+update zooget_private.order_inventory_lots set quantity = 2
+where order_id = (select order_id from paid_lot_purchases where label = 'Evidence');
+set local role authenticated;
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select throws_ok($$select pg_temp.confirm_paid_lot('Evidence')$$, 'P0001', 'lot_not_eligible',
+  'A mismatched trace quantity cannot verify the paid item');
+reset role;
+update zooget_private.order_inventory_lots set quantity = 1
+where order_id = (select order_id from paid_lot_purchases where label = 'Evidence');
+update zooget_private.checkout_reservations set items = jsonb_set(items, '{0,name_en}', '"Changed fixture item"')
+where id = (select reservation_id from paid_lot_purchases where label = 'Evidence');
+set local role authenticated;
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select throws_ok($$select pg_temp.confirm_paid_lot('Evidence')$$, 'P0001', 'forbidden',
+  'Changed reservation evidence cannot be used for lot verification');
+reset role;
+update zooget_private.checkout_reservations r set items = o.items
+from zooget_private.checkout_orders o join paid_lot_purchases f on f.order_id = o.id
+where f.label = 'Evidence' and r.id = o.reservation_id;
+
+update zooget_private.pilot_checkout_policy set intake_enabled = false;
+update zooget_private.hubs set checkout_enabled = false where slug = 'ramanathapuram-city-center';
+update zooget_private.pilot_checkout_invites set revoked_at = statement_timestamp();
+set local role authenticated;
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select ok(pg_temp.confirm_paid_lot('Active'), 'Pausing intake and revoking the buyer invite preserves paid fulfillment');
+select is((select status from public.report_pilot_stock_discrepancy_v1(
+  (select order_id from paid_lot_purchases where label = 'Active'), pg_temp.paid_lot_product(), 1,
+    'c3614000-0000-4000-8000-000000000001')), 'open', 'The picker records a shortage after an earlier lot check');
+select throws_ok($$select pg_temp.confirm_paid_lot('Active')$$, 'P0001', 'stock_discrepancy_open',
+  'A picker cannot bypass an open shortage by verifying a lot');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(2)::text, true);
+select is((select status from public.resolve_pilot_stock_discrepancy_v1(
+  (select case_id from public.hub_pilot_stock_discrepancies_v1('ramanathapuram-city-center')
+    where order_id = (select order_id from paid_lot_purchases where label = 'Active')))), 'resolved',
+  'The admin resolves the held order with a valid replacement from the same active lot');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select throws_ok($$select pg_temp.paid_lot_action('Active', 'pack')$$, 'P0001', 'lot_confirmation_required',
+  'Replacement stock requires a new physical lot check before packing');
+select ok(pg_temp.confirm_paid_lot('Active'), 'The picker checks the replacement against the original lot');
+
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(2)::text, true);
+update paid_lot_receipt f set recall_id = (
+  select r.recall_id from public.start_pilot_product_recall_v1(f.id, 'Fixture recall') r
+);
+select ok((select not storefront_enabled and quarantined_units = 6 and recall_id = (select recall_id from paid_lot_receipt)
+  from public.hub_pilot_recall_lots_v1('ramanathapuram-city-center')),
+  'A paid-pilot recall pauses the SKU and retains the quarantined stock count');
+select is((select r.recall_id from paid_lot_receipt f
+  cross join lateral public.start_pilot_product_recall_v1(f.id, 'Fixture recall') r),
+  (select recall_id from paid_lot_receipt), 'Recall retry returns the original audit case');
+select throws_ok($$select * from public.start_pilot_product_recall_v1((select id from paid_lot_receipt), 'Changed recall')$$,
+  'P0001', 'request_conflict', 'Recall reason cannot change on retry');
+select ok(public.hub_pilot_recall_orders_v1((select recall_id from paid_lot_receipt)) @>
+  jsonb_build_object('total_count', 3, 'unverified_count', 0, 'orders', jsonb_build_array(
+    jsonb_build_object('order_id', (select order_id from paid_lot_purchases where label = 'Delivered'), 'status', 'delivered'),
+    jsonb_build_object('order_id', (select order_id from paid_lot_purchases where label = 'Active'), 'status', 'picking'))),
+  'Affected-order lookup includes previously delivered and still-held paid orders');
+select is(jsonb_array_length(public.hub_pilot_recall_orders_v1((select recall_id from paid_lot_receipt), 3)->'orders'),
+  0, 'The affected-order list honors its offset');
+select ok(not (public.hub_pilot_recall_orders_v1((select recall_id from paid_lot_receipt))::text
+  like '%Fixture private address%'), 'Recall summary excludes the delivery address');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select throws_ok($$select public.hub_pilot_recall_orders_v1((select recall_id from paid_lot_receipt))$$,
+  'P0001', 'forbidden', 'Picker cannot access the admin recall case list');
+select throws_ok($$select pg_temp.confirm_paid_lot('Active')$$, 'P0001', 'product_recall_hold',
+  'Prior verification cannot bypass a later recall');
+select throws_ok($$select pg_temp.paid_lot_action('Active', 'pack')$$, 'P0001', 'product_recall_hold',
+  'The server prevents packing an affected order after recall');
+reset role;
+
+select is(pg_temp.capture_paid_lot('Late'), 'refund_required',
+  'Capture of a payment bound before recall enters review without creating an order');
+select is((select order_id from paid_lot_purchases where label = 'Late'), null,
+  'A capture against quarantined stock has no order to fulfill');
+select is((select count(*) from zooget_private.pilot_capture_refunds), 0::bigint,
+  'Recall and late capture create no provider refund attempt');
+select is((select available_units from zooget_private.hub_catalog where product_id = pg_temp.paid_lot_product()),
+  6, 'Neither the held order nor the late capture consumes quarantined inventory');
+
+select * from finish();
+rollback;
