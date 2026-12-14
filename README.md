@@ -256,9 +256,16 @@ Select **Release hold** and check that the unit returns to the shopper catalog. 
 
 ### Checkout concurrency rehearsal
 
-Use a fresh local PostgreSQL 17 database with PostGIS, the Supabase roles and identity fixture, and all tracked migrations. Serve it through a private Unix socket. Seed a synthetic catalog, eligible delivery area, and staging testers. Run independent clients at 1, 8, and 16 connections with two-item baskets. Have half release their holds and half prepare, bind, and record a synthetic capture through the database RPCs. Replay the hold and final action with the original identifiers. Record per-step p95 and reconcile stock, reservations, orders, captures, and address snapshots after the run.
+Use the empty PostgreSQL 17 `zooget_recovery_seed` database from the [local recovery drill](docs/recovery.md#rehearse-locally). Apply all tracked migrations and use the private Unix socket.
 
-Have multiple buyers hold a SKU with one unit. Verify that one caller wins, and that the losing callers receive the stock-unavailable result. Repeat a single checkout and capture concurrently using the same keys. Verify one hold and one order. Releasing a hold before a synthetic capture must leave stock available and send the capture for refund review.
+```sh
+python3 -B scripts/recovery/rehearse-checkout-concurrency.py \
+  --pg-bin /path/to/postgresql-17/bin \
+  --socket-dir /path/to/private/socket \
+  --port 54998
+```
+
+The runner seeds a synthetic catalog, service area and buyers in `zooget_checkout_concurrency`. It uses 1, 8 and 16 independent connections to place two-item baskets, with an even mix of hold releases and synthetic captures. Each workload reconciles stock, reservations, orders, captures and address snapshots. The run also checks that one buyer can reserve the last unit, eight simultaneous retries produce one hold and one order, and a capture after release enters refund review with the stock available. The JSON report includes per-step p95 for local database round trips and commits. Use a fresh disposable fixture for each run.
 
 For the pilot gate, measure picking and rider peak throughput in the staffed shift. Use the lower validated rate to set the managed-environment test at twice peak. Record separate results for the HTTP, database, and Test Mode payment paths at a sustained arrival rate and during a burst. [QA and launch checklist](https://docs.google.com/document/d/1Lb_vFd_LCdtdCkX5jYsc8_lLwAZ_2AR0iznvHvxtGoA/edit)
 
