@@ -135,6 +135,9 @@ dialog::backdrop { background: rgb(11 34 69 / 55%); }
 .operation-overview-worker dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 14px; margin: 0; }
 .operation-overview-worker dt { color: var(--muted); font-size: 13px; }
 .operation-overview-worker dd { margin: 4px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.operation-overview-worker-alerts { border-radius: 8px; padding: 10px 14px; background: #fff0ec; color: #8c302c; font-size: 14px; }
+.operation-overview-worker-alerts ul { margin: 0; padding-inline-start: 18px; }
+.operation-overview-worker-alerts li + li { margin-top: 4px; }
 .checkout-windows { width: 100%; }
 .checkout-window-form { display: grid; }
 .checkout-window-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 10px; }

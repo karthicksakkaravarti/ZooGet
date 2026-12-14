@@ -211,6 +211,8 @@ select cron.schedule(
 
 Apply `20261210002000_staging_capture_worker_overview.sql` and deploy the staging web app. In [Hub Operations](https://zoo-get.vercel.app/operations), open **Operations overview** as a city-center admin. **Capture worker** shows pending captures, how many are due, the oldest pending receipt, and the number of cases needing review. It also shows the registered schedule state and the most recent successful scheduled run in the available Cron history. Refresh the overview to check a new snapshot. Investigate terminal cases against the Razorpay Test Mode ledger before taking further action.
 
+The capture worker card warns whenever captures need review. When a capture is due, it also flags a paused or missing schedule, unavailable scheduler telemetry, missing successful runs in the available history, or a successful run at least 60 seconds before the server snapshot. The 60-second staging threshold spans four scheduled worker intervals. Refresh after investigating to see whether the warning has cleared. Use a test snapshot with a future retry to verify that pending work only triggers a scheduler warning once it becomes due.
+
 Operators can verify the dashboard counts in a privileged SQL session.
 
 ```sql

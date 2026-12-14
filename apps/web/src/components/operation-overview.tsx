@@ -2,8 +2,28 @@
 
 import { useEffect, useState } from "react";
 import type { createStorefrontClient, HubOperationsOverview, Language, OperationsOverviewQueueKey } from "@zooget/core";
+import { getCaptureWorkerAlerts, type CaptureWorkerAlert } from "./capture-worker-alerts";
 import { copy } from "./copy";
 import { DeliveryDeadlines } from "./operation-delivery-deadlines";
+
+const captureWorkerAlertCopy = {
+  en: {
+    needs_review: "Review the flagged captures against the Razorpay Test Mode ledger.",
+    scheduler_paused: "Captures are due and the schedule is paused. Check Supabase Cron.",
+    scheduler_not_registered: "Captures are due and the schedule is missing. Check Supabase Cron.",
+    scheduler_unavailable: "Captures are due and the scheduler status is unavailable. Check Supabase Cron.",
+    no_recent_run: "Captures are due and there is no recorded successful run in the available history. Check Supabase Cron.",
+    stale_run: "Captures are due and the last successful run was at least one minute before this snapshot. Check Supabase Cron."
+  },
+  ta: {
+    needs_review: "ஆய்வு தேவைப்படும் கட்டணங்களை Razorpay சோதனைப் பதிவேட்டுடன் ஒப்பிடுங்கள்.",
+    scheduler_paused: "செயலாக்க வேண்டிய கட்டணங்கள் உள்ளன. தானியக்க அட்டவணை இடைநிறுத்தப்பட்டுள்ளது. Supabase Cron-ஐ சரிபாருங்கள்.",
+    scheduler_not_registered: "செயலாக்க வேண்டிய கட்டணங்கள் உள்ளன. தானியக்க அட்டவணை பதிவுசெய்யப்படவில்லை. Supabase Cron-ஐ சரிபாருங்கள்.",
+    scheduler_unavailable: "செயலாக்க வேண்டிய கட்டணங்கள் உள்ளன. தானியக்க இயக்க நிலை கிடைக்கவில்லை. Supabase Cron-ஐ சரிபாருங்கள்.",
+    no_recent_run: "செயலாக்க வேண்டிய கட்டணங்கள் உள்ளன. கிடைக்கும் வரலாற்றில் வெற்றிகரமான இயக்கம் பதிவாகவில்லை. Supabase Cron-ஐ சரிபாருங்கள்.",
+    stale_run: "செயலாக்க வேண்டிய கட்டணங்கள் உள்ளன. கடைசி வெற்றிகரமான இயக்கம் இந்த நிலை பதிவாவதற்கு குறைந்தது ஒரு நிமிடம் முன்பு நடந்தது. Supabase Cron-ஐ சரிபாருங்கள்."
+  }
+} satisfies Record<Language, Record<CaptureWorkerAlert, string>>;
 
 export const operationsOverviewCopy = {
   en: {
@@ -93,6 +113,7 @@ export function OperationsOverview({ storefront, accessToken, language, sectionL
   const overview = snapshot.state === "ready" ? snapshot.overview : undefined;
   const worker = overview?.captureWorker;
   const workerLabels = labels.captureWorker;
+  const workerAlerts = overview && worker ? getCaptureWorkerAlerts(worker, overview.observedAt) : [];
   return <section className="operation-queue" aria-labelledby="operations-overview-title">
     <div className="operation-card-heading operation-overview-heading">
       <h2 id="operations-overview-title">{labels.title}</h2>
@@ -116,6 +137,9 @@ export function OperationsOverview({ storefront, accessToken, language, sectionL
           <h3 id="operations-overview-worker">{workerLabels.title}</h3>
           {worker && <strong>{workerLabels.scheduler[worker.schedulerState]}</strong>}
         </div>
+        {workerAlerts.length > 0 && <div className="operation-overview-worker-alerts" role="alert">
+          <ul>{workerAlerts.map(alert => <li key={alert}>{captureWorkerAlertCopy[language][alert]}</li>)}</ul>
+        </div>}
         {worker ? <dl>
           <div><dt>{workerLabels.pending}</dt><dd>{number.format(worker.pendingCount)}</dd></div>
           <div><dt>{workerLabels.ready}</dt><dd>{number.format(worker.dueCount)}</dd></div>
