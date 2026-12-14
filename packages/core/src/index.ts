@@ -229,6 +229,7 @@ const pilotOrderCancellationErrors = [
 const pilotSafetyOrderCancellationErrors = [
   ...pilotOrderCancellationErrors, "mfa_required", "request_conflict"
 ] as const;
+const pilotSafetyHoldKinds = ["lot_date", "lot_recall"] as const;
 const itemRefundStatuses = ["pending", "processed", "failed"] as const;
 const captureReviewStatuses = ["needs_review", ...itemRefundStatuses] as const;
 const captureRefundErrors = ["capture_refund_disabled", "refund_not_found", "refund_not_started", "forbidden", "unauthorized"] as const;
@@ -720,14 +721,21 @@ export type PilotOrderCancellation = {
   refundStatus: PilotCancellationRefundStatus;
   refundAmountPaise: number;
 };
-export type PilotSafetyOrderCancellationRequest = { orderId: string; requestId: string; incidentReference: string };
+export type PilotSafetyHoldKind = (typeof pilotSafetyHoldKinds)[number];
+export type PilotSafetyOrderCancellationRequest = {
+  orderId: string;
+  requestId: string;
+  incidentReference: string;
+  holdKind?: PilotSafetyHoldKind;
+};
 export type HubPilotSafetyHeldOrder = {
   orderId: string;
-  status: "packed" | "out_for_delivery";
+  status: Exclude<OrderStatus, "delivered">;
   updatedAt: string;
   amountPaise: number | null;
   currency: "INR" | null;
   policyEligible: boolean;
+  holdKind?: PilotSafetyHoldKind;
 };
 export type HubPilotSafetyRefundRecovery = PilotOrderCancellation & { retryable: boolean };
 export type PilotCancellationStockHoldReason = (typeof pilotCancellationStockHoldReasons)[number];
@@ -1140,14 +1148,16 @@ function parsePilotOrderCancellationSummary(data: unknown, orderId: string): Pil
     refundAmountPaise: data.refundAmountPaise };
 }
 
-function parsePilotSafetyHeldOrder(row: unknown): HubPilotSafetyHeldOrder {
+function parsePilotSafetyHeldOrder(row: unknown, legacy: boolean): HubPilotSafetyHeldOrder {
   if (!isRecord(row)) throw new PilotSafetyOrderCancellationError("unknown");
-  const { order_id, status, updated_at, amount_paise, currency, policy_eligible } = row;
-  if (!isCheckoutQuoteUuid(order_id) || (status !== "packed" && status !== "out_for_delivery") ||
+  const { order_id, status, updated_at, amount_paise, currency, policy_eligible, hold_kind } = row;
+  if (!isCheckoutQuoteUuid(order_id) || !isMember(status, orderStatuses) || status === "delivered" ||
+      (legacy ? status === "confirmed" || status === "picking" : !isMember(hold_kind, pilotSafetyHoldKinds)) ||
       !isCheckoutQuoteTimestamp(updated_at) || typeof policy_eligible !== "boolean") {
     throw new PilotSafetyOrderCancellationError("unknown");
   }
-  const order = { orderId: order_id, status, updatedAt: updated_at, policyEligible: policy_eligible } as const;
+  const order = { orderId: order_id, status, updatedAt: updated_at, policyEligible: policy_eligible,
+    ...(!legacy && isMember(hold_kind, pilotSafetyHoldKinds) && { holdKind: hold_kind }) };
   if (amount_paise === null && currency === null && !policy_eligible) return { ...order, amountPaise: null, currency: null };
   if (!isCount(amount_paise) || amount_paise < 100 || currency !== "INR") {
     throw new PilotSafetyOrderCancellationError("unknown");
@@ -1907,12 +1917,17 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     return summary;
   }
 
-  async function pilotSafetyCancellationRequest(path: string, params: Record<string, unknown>, accessToken: string, timeoutMs?: number) {
+  async function pilotSafetyCancellationRequest(path: string, params: Record<string, unknown>, accessToken: string,
+    timeoutMs?: number, fallbackPath?: string): Promise<{ data: unknown; legacy: boolean }> {
     if (!usePilotSafetyCancellation) throw new PilotSafetyOrderCancellationError("cancellation_disabled");
     if (!accessToken?.trim()) throw new PilotSafetyOrderCancellationError("unauthorized");
     try {
       const { ok, status, data } = await postJson(path, params, accessToken, timeoutMs, "error");
-      if (ok) return data;
+      if (ok) return { data, legacy: false };
+      if (fallbackPath && isMissingRpc(status, data)) {
+        const fallback = await pilotSafetyCancellationRequest(fallbackPath, params, accessToken, timeoutMs);
+        return { data: fallback.data, legacy: true };
+      }
       const code = isRecord(data) ? data.code === "P0001" || data.code === "42501" ? data.message : data.code : undefined;
       throw new PilotSafetyOrderCancellationError(isMember(code, pilotSafetyOrderCancellationErrors) ? code
         : status === 401 ? "unauthorized" : status === 403 ? "forbidden" : "unknown");
@@ -1928,20 +1943,20 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
   ): Promise<PilotOrderCancellation> {
     const orderId = typeof request.orderId === "string" ? request.orderId.toLowerCase() : undefined;
     if (!isCheckoutQuoteUuid(orderId)) throw new PilotSafetyOrderCancellationError("invalid_request");
-    const params = { action: request.action, orderId };
-    let data: unknown;
+    let params: Record<string, unknown> = { action: request.action, orderId };
     const path = "/functions/v1/pilot-safety-order-cancellation";
     if (request.action === "cancel") {
       const requestId = typeof request.requestId === "string" ? request.requestId.toLowerCase() : undefined;
       const incidentReference = typeof request.incidentReference === "string"
         ? request.incidentReference.replace(/^ +| +$/g, "") : undefined;
-      if (!isCheckoutQuoteUuid(requestId) || !isInventoryLotDateReference(incidentReference)) {
+      const { holdKind } = request;
+      if (!isCheckoutQuoteUuid(requestId) || !isInventoryLotDateReference(incidentReference) ||
+          (holdKind !== undefined && !isMember(holdKind, pilotSafetyHoldKinds))) {
         throw new PilotSafetyOrderCancellationError("invalid_request");
       }
-      data = await pilotSafetyCancellationRequest(path, { ...params, requestId, incidentReference }, accessToken, 30_000);
-    } else {
-      data = await pilotSafetyCancellationRequest(path, params, accessToken, 30_000);
+      params = { ...params, requestId, incidentReference, ...(holdKind !== undefined && { holdKind }) };
     }
+    const { data } = await pilotSafetyCancellationRequest(path, params, accessToken, 30_000);
     const summary = parsePilotOrderCancellationSummary(data, orderId);
     if (!summary) throw new PilotSafetyOrderCancellationError("unknown");
     return summary;
@@ -2720,16 +2735,16 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     },
 
     async getHubPilotSafetyHeldOrders(accessToken: string): Promise<HubPilotSafetyHeldOrder[]> {
-      const rows = await pilotSafetyCancellationRequest("/rest/v1/rpc/hub_pilot_safety_held_orders_v1",
-        { p_hub_slug: cityCenterHubSlug }, accessToken);
+      const { data: rows, legacy } = await pilotSafetyCancellationRequest("/rest/v1/rpc/hub_pilot_safety_held_orders_v2",
+        { p_hub_slug: cityCenterHubSlug }, accessToken, undefined, "/rest/v1/rpc/hub_pilot_safety_held_orders_v1");
       if (!Array.isArray(rows) || rows.length > 50) throw new PilotSafetyOrderCancellationError("unknown");
-      const orders = rows.map(parsePilotSafetyHeldOrder);
+      const orders = rows.map(row => parsePilotSafetyHeldOrder(row, legacy));
       if (new Set(orders.map(order => order.orderId)).size !== orders.length) throw new PilotSafetyOrderCancellationError("unknown");
       return orders;
     },
 
     async getHubPilotSafetyRefundRecovery(accessToken: string): Promise<HubPilotSafetyRefundRecovery[]> {
-      const rows = await pilotSafetyCancellationRequest("/rest/v1/rpc/hub_pilot_safety_refund_recovery_v1",
+      const { data: rows } = await pilotSafetyCancellationRequest("/rest/v1/rpc/hub_pilot_safety_refund_recovery_v1",
         { p_hub_slug: cityCenterHubSlug }, accessToken);
       if (!Array.isArray(rows) || rows.length > 25) throw new PilotSafetyOrderCancellationError("unknown");
       const refunds = rows.map((row): HubPilotSafetyRefundRecovery => {

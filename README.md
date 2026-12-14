@@ -202,13 +202,13 @@ Migrations `20261210003600` and `20261210003610` add a Hub Operations queue for 
 
 For a recall, open the lot in **Product recalls** and record the reason. ZooGet quarantines the lot and holds fulfillment for affected orders. Review the affected orders and any capture routed to **Pilot payment exceptions**. Follow-up and refunds require the approved policy and the existing payment review workflow.
 
-### Recovering a paid order held past its sell-through date
+### Recovering paid orders on a lot date or recall hold
 
 Migrations `20261210004400`, `20261210004410`, and `20261210004420` record verified lot dates, hide stock past the approved cutoff, and pause picking and handoff for orders that contain the affected lot. Use **Receive stock lot** to copy the printed date and record the approved sell-through date and its evidence reference. At cutoff, record the units set aside separately from the ledger quantity.
 
-Migration `20261210004500_held_order_safety_cancellation.sql` adds a separate staff approval policy for held orders already packed or out for delivery. Obtain Finance and Operations approval for the refund and physical stock handling before activating a revision in the designated paid-pilot project. Leave the web and Edge switches off on staging. The migration creates no active policy.
+Migration `20261210004500_held_order_safety_cancellation.sql` adds staff cancellation for lot-date holds after packing. Migration `20261210004510_pre_delivery_safety_holds.sql` adds separate approval scopes for lot-date holds before packing and recall holds at any active stage. When both holds apply, ZooGet reviews the order as a recall. Obtain Finance and Operations approval for the refund and physical stock handling for each scope before activating its revision in the designated paid-pilot project. Leave the web and Edge switches off on staging. These migrations create no active policy.
 
-Under **Pilot cancellations**, a city-center admin with verified MFA can review an eligible order and confirm the original amount with an incident reference. Cancellation removes the delivery PIN and records the packed or dispatched units as withheld. ZooGet retains the accepted payment and lot history. Use **Check refund status** to read provider evidence. If the refund remains pending, select **Retry pending refund** and **Confirm refund retry** to continue the same attempt. The provider request retains the original receipt and amount. [Razorpay normal refunds](https://razorpay.com/docs/api/refunds/create-normal)
+Under **Pilot cancellations**, a city-center admin with verified MFA can review the hold, order stage, and full refund amount before entering the incident reference. For a recall, review affected orders in **Product recalls** and use the existing recall incident reference. If the hold changes while you review it, ZooGet refreshes the queue so you can review the current hold. Cancellation removes any delivery PIN and records all order units as withheld from sale. ZooGet retains the accepted payment and lot history. Use **Check refund status** to read provider evidence. If the refund remains pending, select **Retry pending refund** and **Confirm refund retry** to continue the same attempt. The provider request retains the original receipt and amount. [Razorpay normal refunds](https://razorpay.com/docs/api/refunds/create-normal)
 
 Enable `NEXT_PUBLIC_ENABLE_PILOT_SAFETY_ORDER_CANCELLATIONS=true` on the approved web build. Deploy `pilot-safety-order-cancellation` and set `ZOOGET_ENABLE_RAZORPAY_PILOT_SAFETY_ORDER_CANCELLATIONS=1` only on the exact approved paid project after the cancellation, stock disposition, and settlement rehearsal passes.
 
@@ -270,6 +270,8 @@ Before inviting paid customers, approve the privacy notice, data retention and d
 
 Use the [ZooGet recovery drill](docs/recovery.md) to repeat the isolated database, payment, deletion and private Storage checks. Before the paid pilot, confirm managed backup retention and the recovery target with the rollout owners. Measure the recovery time and the recovery point in the approved managed environment.
 
+Use the [Ramanathapuram pilot shift rehearsal](docs/pilot-shift-rehearsal.md) for opening, staff handoff, incident response, and finance close. Link the signed records in the existing paid-pilot evidence log.
+
 ### Weak connection rehearsal
 
 Use a dedicated staging buyer and a single-unit test SKU. In a mobile-sized browser, allow the stock hold request to commit and interrupt its response before the customer receives it. Select **Retry** and compare both requests and the returned hold and expiry. Verify that exactly one unit remains reserved and that checkout has created zero payments or orders.
@@ -288,6 +290,17 @@ python3 -B scripts/recovery/rehearse-checkout-concurrency.py \
 ```
 
 The runner seeds a synthetic catalog, service area and buyers in `zooget_checkout_concurrency`. It uses 1, 8 and 16 independent connections to place two-item baskets, with an even mix of hold releases and synthetic captures. Each workload reconciles stock, reservations, orders, captures and address snapshots. The run also checks that one buyer can reserve the last unit, eight simultaneous retries produce one hold and one order, and a capture after release enters refund review with the stock available. The JSON report includes per-step p95 for local database round trips and commits. Use a fresh disposable fixture for each run.
+
+Run the paced checkout rehearsal from the repository with Node 24 and the same private seed:
+
+```sh
+node scripts/recovery/rehearse-checkout-http.mjs \
+  --pg-bin /path/to/postgresql-17/bin \
+  --socket-dir /path/to/private/socket \
+  --port 54998
+```
+
+The runner uses a loopback HTTP listener, the staging checkout and signed-webhook handlers, an isolated PostgreSQL clone, and simulated Auth and Razorpay responses. It reports sustained and burst arrival rates, overlap, HTTP and database timings, and reconciled stock, orders, captures, and review cases. Successful runs verify webhook replays, missed-webhook recovery, and late captures after release, then remove their synthetic database. Use `--help` for the workload controls.
 
 For the pilot gate, measure picking and rider peak throughput in the staffed shift. Use the lower validated rate to set the managed-environment test at twice peak. Record separate results for the HTTP, database, and Test Mode payment paths at a sustained arrival rate and during a burst. [QA and launch checklist](https://docs.google.com/document/d/1Lb_vFd_LCdtdCkX5jYsc8_lLwAZ_2AR0iznvHvxtGoA/edit)
 

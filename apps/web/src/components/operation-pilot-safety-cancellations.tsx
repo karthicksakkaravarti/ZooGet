@@ -12,14 +12,16 @@ import { pilotCancellationCopy } from "./pilot-cancellation-copy";
 const safetyCopy = {
   en: {
     title: "Held orders", recovery: "Safety cancellation refunds", refresh: "Refresh held orders and refunds",
-    loading: "Loading…", unavailable: "This queue could not be loaded.", empty: "No packed or dispatched orders are on a lot date hold.",
+    loading: "Loading…", unavailable: "This queue could not be loaded.", empty: "No active orders are on a lot date or recall hold.",
     noRefunds: "No safety cancellation refunds are recorded.", cap: "Showing up to 50 of the oldest held orders.",
-    hold: "Lot date hold", review: "Review cancellation", back: "Back", total: "Full refund amount",
+    holds: { lot_date: "Lot date hold", lot_recall: "Product recall hold" },
+    review: "Review cancellation", back: "Back", total: "Full refund amount",
     missingCapture: "Verified payment amount unavailable",
-    unavailableAction: "Cancellation requires an approved safety policy and verified payment evidence.",
+    unavailableAction: "Cancellation requires verified payment and an approved policy for this hold and order stage.",
     incident: "Incident reference", incidentHelp: "Use the internal incident reference from the hub’s record.",
+    recallIncidentHelp: "Review the affected order in Product recalls and use the reference from its existing recall incident record.",
     invalidReference: "Enter an incident reference of up to 120 characters. Start with a letter or number and use letters, numbers, spaces, periods, slashes, underscores, or hyphens.",
-    confirmation: "This cancels the order, closes its delivery PIN, and keeps the packed goods out of sellable stock. The full refund goes to the original payment method.",
+    confirmation: "This cancels the order, removes any delivery PIN, and keeps the order’s units out of sellable stock. The full refund goes to the original payment method.",
     submit: "Cancel order and request full refund", retryCancel: "Retry same cancellation",
     status: "Check refund status", retry: "Retry pending refund", retryConfirm: "Confirm refund retry",
     retryHelp: "ZooGet will check the original refund attempt and retry it if the payment records still allow it.",
@@ -27,22 +29,24 @@ const safetyCopy = {
     uncertain: "The cancellation could not be confirmed. Check its status before retrying this order.",
     noAttempt: "No cancellation was recorded for this request. You can retry the same cancellation.",
     error: "This update is unavailable. Refresh to check the order and refund details.",
-    conflict: "The saved cancellation or payment evidence has changed. Refresh and review it before continuing.",
+    conflict: "The order hold, saved cancellation, or payment evidence has changed. Review the latest details before continuing.",
     access: "An active hub admin with a verified staff sign-in can manage these cancellations."
   },
   ta: {
     title: "நிறுத்தப்பட்ட ஆர்டர்கள்", recovery: "பாதுகாப்புக் காரண ரத்துகளின் திருப்புத் தொகைகள்",
     refresh: "நிறுத்தப்பட்ட ஆர்டர்களையும் திருப்புத் தொகைகளையும் புதுப்பிக்கவும்", loading: "ஏற்றப்படுகிறது…",
     unavailable: "இந்தப் பட்டியலை ஏற்ற முடியவில்லை.",
-    empty: "தொகுதித் தேதி காரணமாகப் பொதி செய்த அல்லது அனுப்பிய ஆர்டர்கள் எதுவும் நிறுத்தப்படவில்லை.",
+    empty: "தொகுதித் தேதி அல்லது பொருள் திரும்பப்பெறல் காரணமாகச் செயலில் உள்ள ஆர்டர்கள் எதுவும் நிறுத்தப்படவில்லை.",
     noRefunds: "பாதுகாப்புக் காரண ரத்துகளுக்கான திருப்புத் தொகைகள் பதிவாகவில்லை.",
     cap: "பழைய நிறுத்தப்பட்ட ஆர்டர்களில் 50 வரை காட்டப்படுகின்றன.",
-    hold: "தொகுதித் தேதி காரணமாக நிறுத்தப்பட்டது", review: "ரத்து செய்வதை ஆய்வு செய்", back: "பின்செல்",
+    holds: { lot_date: "தொகுதித் தேதி காரணமாக நிறுத்தப்பட்டது", lot_recall: "பொருள் திரும்பப்பெறல் காரணமாக நிறுத்தப்பட்டது" },
+    review: "ரத்து செய்வதை ஆய்வு செய்", back: "பின்செல்",
     total: "முழுத் திருப்புத் தொகை", missingCapture: "சரிபார்க்கப்பட்ட கட்டணத் தொகை கிடைக்கவில்லை",
-    unavailableAction: "ரத்து செய்ய அங்கீகரிக்கப்பட்ட பாதுகாப்புக் கொள்கையும் சரிபார்க்கப்பட்ட கட்டண ஆதாரமும் தேவை.",
+    unavailableAction: "ரத்து செய்யச் சரிபார்க்கப்பட்ட கட்டணமும், இந்தத் தடை மற்றும் ஆர்டர் நிலைக்கான அங்கீகரிக்கப்பட்ட கொள்கையும் தேவை.",
     incident: "சம்பவக் குறியீடு", incidentHelp: "மையப் பதிவில் உள்ள உள் சம்பவக் குறியீட்டைப் பயன்படுத்தவும்.",
+    recallIncidentHelp: "பொருள் திரும்பப்பெறல் பகுதியில் பாதிக்கப்பட்ட ஆர்டரைப் பார்த்து, ஏற்கெனவே உள்ள திரும்பப்பெறல் சம்பவப் பதிவின் குறியீட்டைப் பயன்படுத்தவும்.",
     invalidReference: "120 எழுத்துகள் வரை சம்பவக் குறியீட்டை உள்ளிடவும். எழுத்து அல்லது எண்ணில் தொடங்கவும். ஆங்கில எழுத்துகள், எண்கள், இடைவெளி, புள்ளி, சாய்வுக்கோடு, அடிக்கோடு அல்லது இணைப்புக்கோட்டைப் பயன்படுத்தவும்.",
-    confirmation: "ஆர்டர் ரத்து செய்யப்படும். விநியோக PIN முடக்கப்படும். பொதி செய்த பொருட்கள் விற்பனை இருப்பில் சேர்க்கப்படாது. முழுத் தொகையும் அசல் கட்டண முறைக்குத் திருப்பப்படும்.",
+    confirmation: "ஆர்டர் ரத்து செய்யப்படும். விநியோக PIN இருந்தால் நீக்கப்படும். இந்த ஆர்டரின் பொருட்கள் விற்பனை இருப்பில் சேர்க்கப்படாது. முழுத் தொகையும் அசல் கட்டண முறைக்குத் திருப்பப்படும்.",
     submit: "ஆர்டரை ரத்து செய்து முழுத் தொகையைக் கோரு", retryCancel: "இதே ரத்துக் கோரிக்கையை மீண்டும் முயல்",
     status: "திருப்புத் தொகையின் நிலையைப் பார்", retry: "நிலுவைத் திருப்புத் தொகையை மீண்டும் முயல்",
     retryConfirm: "திருப்புத் தொகையை மீண்டும் முயல்வதை உறுதிசெய்",
@@ -51,7 +55,7 @@ const safetyCopy = {
     uncertain: "ரத்து செய்ததை உறுதிசெய்ய முடியவில்லை. மீண்டும் முயல்வதற்கு முன் ஆர்டரின் நிலையைப் பார்க்கவும்.",
     noAttempt: "இந்தக் கோரிக்கைக்கு ரத்து பதிவு இல்லை. இதே ரத்துக் கோரிக்கையை மீண்டும் முயலலாம்.",
     error: "இந்தப் புதுப்பிப்பு கிடைக்கவில்லை. ஆர்டரையும் திருப்புத் தொகையையும் சரிபார்க்கப் புதுப்பிக்கவும்.",
-    conflict: "சேமித்த ரத்து அல்லது கட்டண ஆதாரம் மாறியுள்ளது. தொடரும் முன் புதுப்பித்துச் சரிபார்க்கவும்.",
+    conflict: "ஆர்டரின் தடை, சேமித்த ரத்து அல்லது கட்டண ஆதாரம் மாறியுள்ளது. தொடரும் முன் சமீபத்திய விவரங்களைச் சரிபார்க்கவும்.",
     access: "சரிபார்க்கப்பட்ட பணியாளர் உள்நுழைவுடன் செயலில் உள்ள மைய நிர்வாகியே இந்த ரத்துகளை நிர்வகிக்கலாம்."
   }
 };
@@ -75,7 +79,7 @@ export function PilotSafetyCancellations({ storefront, accessToken, language, on
   const [held, setHeld] = useState<Load<HubPilotSafetyHeldOrder>>({ state: "loading" });
   const [refunds, setRefunds] = useState<Load<HubPilotSafetyRefundRecovery>>({ state: "loading" });
   const [revision, setRevision] = useState(0);
-  const [review, setReview] = useState<string>();
+  const [review, setReview] = useState<HubPilotSafetyHeldOrder>();
   const [refundReview, setRefundReview] = useState<string>();
   const [invalidReference, setInvalidReference] = useState(false);
   const [uncertain, setUncertain] = useState<{ cancellation: Cancellation; notRecorded: boolean }>();
@@ -143,7 +147,7 @@ export function PilotSafetyCancellations({ storefront, accessToken, language, on
         setUncertain({ cancellation: uncertain.cancellation, notRecorded: true });
       } else {
         setNotice({ error: code === "forbidden" || code === "mfa_required" || code === "unauthorized" ? "access"
-          : code === "request_conflict" || code === "refund_conflict" ? "conflict" : "error" });
+          : code === "request_conflict" || code === "refund_conflict" || code === "not_cancellable" ? "conflict" : "error" });
         if (code === "request_conflict" || code === "refund_conflict" || code === "not_cancellable" || code === "order_not_found") {
           if (uncertain?.cancellation.orderId === orderId) setUncertain(undefined);
           refresh();
@@ -158,12 +162,13 @@ export function PilotSafetyCancellations({ storefront, accessToken, language, on
 
   function confirm(event: FormEvent<HTMLFormElement>, order: HubPilotSafetyHeldOrder) {
     event.preventDefault();
-    if (busy || uncertain || !order.policyEligible || order.amountPaise === null) return;
+    if (busy || uncertain || review !== order || !order.policyEligible || order.amountPaise === null) return;
     const incidentReference = String(new FormData(event.currentTarget).get("incidentReference") ?? "").replace(/^ +| +$/g, "");
     const valid = isInventoryLotDateReference(incidentReference);
     setInvalidReference(!valid);
     if (valid) void send({ action: "cancel", cancellation: {
-      orderId: order.orderId, amountPaise: order.amountPaise, requestId: crypto.randomUUID(), incidentReference
+      orderId: order.orderId, amountPaise: order.amountPaise, requestId: crypto.randomUUID(), incidentReference,
+      holdKind: order.holdKind
     } });
   }
 
@@ -179,6 +184,7 @@ export function PilotSafetyCancellations({ storefront, accessToken, language, on
       {uncertain && <div className="operation-card">
         <p role="status">{uncertain.notRecorded ? labels.noAttempt : labels.uncertain}</p>
         <strong className="order-id">{uncertain.cancellation.orderId}</strong>
+        <p>{labels.holds[uncertain.cancellation.holdKind ?? "lot_date"]}</p>
         <div className="operation-actions">
           <button type="button" className="quiet" disabled={busy} onClick={() => void send({
             action: "status", orderId: uncertain.cancellation.orderId, amountPaise: uncertain.cancellation.amountPaise
@@ -197,18 +203,18 @@ export function PilotSafetyCancellations({ storefront, accessToken, language, on
             <time dateTime={order.updatedAt}>{date.format(new Date(order.updatedAt))}</time>
           </div>
           <p className="order-id">{order.orderId}</p>
-          <p>{labels.hold}</p>
+          <p>{labels.holds[order.holdKind ?? "lot_date"]}</p>
           {order.amountPaise === null ? <p>{labels.missingCapture}</p> : <div className="order-total">
             <span>{labels.total}</span><strong>{amount(order.amountPaise)}</strong>
           </div>}
-          {!order.policyEligible ? <p>{labels.unavailableAction}</p> : review === order.orderId ?
+          {!order.policyEligible ? <p>{labels.unavailableAction}</p> : review === order ?
             <form className="operation-refund-review" onSubmit={event => confirm(event, order)}>
               <p>{labels.confirmation}</p>
               <label>{labels.incident}
                 <input name="incidentReference" required autoComplete="off"
                   spellCheck={false} disabled={busy} />
               </label>
-              <p>{labels.incidentHelp}</p>
+              <p>{order.holdKind === "lot_recall" ? labels.recallIncidentHelp : labels.incidentHelp}</p>
               {invalidReference && <p className="error" role="alert">{labels.invalidReference}</p>}
               <div className="operation-actions">
                 <button type="submit" className="primary" disabled={busy}>{labels.submit}</button>
@@ -217,7 +223,7 @@ export function PilotSafetyCancellations({ storefront, accessToken, language, on
             </form> : <div className="operation-actions">
               <button type="button" className="quiet" disabled={busy || Boolean(uncertain)} onClick={() => {
                 setInvalidReference(false);
-                setReview(order.orderId);
+                setReview(order);
                 setRefundReview(undefined);
                 setNotice(undefined);
               }}>{labels.review}</button>

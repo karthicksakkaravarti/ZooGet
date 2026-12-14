@@ -4,7 +4,8 @@ import { cancellationDatabaseFault, parseCancellation, pilotCancellationCors, re
 import { liveKeyId } from './razorpay.ts';
 
 type SafetyCancellationRequest = { orderId: string } & (
-  { action: 'cancel'; requestId: string; incidentReference: string } | { action: 'retry' | 'status' }
+  { action: 'cancel'; requestId: string; incidentReference: string; holdKind?: 'lot_date' | 'lot_recall' } |
+  { action: 'retry' | 'status' }
 );
 
 function canonicalUuid(value: unknown): value is string {
@@ -12,13 +13,17 @@ function canonicalUuid(value: unknown): value is string {
 }
 
 function parseRequest(body: Record<string, unknown>): SafetyCancellationRequest {
-  const { action, orderId, requestId, incidentReference: rawReference } = body;
+  const { action, orderId, requestId, incidentReference: rawReference, holdKind } = body;
   if (canonicalUuid(orderId)) {
     const fields = Object.keys(body).length;
     if ((action === 'retry' || action === 'status') && fields === 2) return { action, orderId };
-    if (action === 'cancel' && fields === 4 && canonicalUuid(requestId) && typeof rawReference === 'string') {
+    if (action === 'cancel' && canonicalUuid(requestId) && typeof rawReference === 'string') {
       const incidentReference = rawReference.trim();
-      if (/^[A-Za-z0-9][A-Za-z0-9 ./_-]{0,119}$/.test(incidentReference)) return { action, orderId, requestId, incidentReference };
+      if (/^[A-Za-z0-9][A-Za-z0-9 ./_-]{0,119}$/.test(incidentReference)) {
+        const intent = { action, orderId, requestId, incidentReference } as const;
+        if (fields === 4 && holdKind === undefined) return intent;
+        if (fields === 5 && (holdKind === 'lot_date' || holdKind === 'lot_recall')) return { ...intent, holdKind };
+      }
     }
   }
   throw new PaymentFault(400, 'invalid_request');
@@ -48,19 +53,24 @@ export function pilotSafetyOrderCancellationHandler(config: PilotPaymentConfig |
       const input = parseRequest(parseJson(await readBody(request, 1024)));
       const actorId = await signedInPilotStaffUser(fetcher, config.databaseUrl, config.anonKey, request);
       const scope = { p_actor_id: actorId, p_order_id: input.orderId };
+      const holdKind = input.action === 'cancel' ? input.holdKind : undefined;
+      const cancellationRpc = holdKind === undefined ? 'pilot_safety_order_cancellation_v1' : 'pilot_safety_order_cancellation_v2';
       const evidence = input.action === 'cancel'
-        ? { p_request_id: input.requestId, p_incident_reference: input.incidentReference }
+        ? {
+          p_request_id: input.requestId, p_incident_reference: input.incidentReference,
+          ...(holdKind === undefined ? {} : { p_hold_kind: holdKind })
+        }
         : {};
 
-      async function rpc(name: 'pilot_safety_order_cancellation_v1' | 'record_pilot_safety_order_refund_v1', args: Record<string, unknown>) {
+      async function rpc(name: typeof cancellationRpc | 'record_pilot_safety_order_refund_v1', args: Record<string, unknown>) {
         const { response, data } = await pilotPaymentRpc(credentials, fetcher, name, { ...args, ...scope });
         if (!response.ok) throw safetyCancellationDatabaseFault(data);
         return parseCancellation(data, input.orderId);
       }
 
       const action = input.action === 'cancel' ? 'prepare' : input.action === 'retry' ? 'resume' : 'status';
-      const original = await rpc('pilot_safety_order_cancellation_v1', { p_action: action, ...evidence });
-      const authorize = input.action === 'status' ? undefined : () => rpc('pilot_safety_order_cancellation_v1', {
+      const original = await rpc(cancellationRpc, { p_action: action, ...evidence });
+      const authorize = input.action === 'status' ? undefined : () => rpc(cancellationRpc, {
         p_action: input.action === 'retry' ? 'authorize_resume' : 'authorize', ...evidence
       });
       return await reconcileOrderCancellation(config.razorpay, fetcher, original, authorize,

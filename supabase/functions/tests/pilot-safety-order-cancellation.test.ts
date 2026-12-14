@@ -62,7 +62,8 @@ function fixture() {
   const providerPosts: Array<{ key: string | null; body: unknown }> = [];
   const ledger = { prepared: false, status: 'pending', providerRefund: null as string | null, reference: null as string | null };
   const controls = { staffDenied: false, revokedAtAuthorize: false, invalidAttemptAtAuthorize: false,
-    providerOutage: false, providerOrderMismatch: false, lostProviderResponse: false, lostRecord: false, processed: false };
+    providerOutage: false, providerOrderMismatch: false, lostProviderResponse: false, lostRecord: false, processed: false,
+    currentHoldKind: null as 'lot_date' | 'lot_recall' | null };
   let providerHasRefund = false;
 
   function row(shouldSubmit: boolean, attempt = attemptId) {
@@ -98,12 +99,19 @@ function fixture() {
       rpcRequests.push(body);
       assert([admin, nextShiftAdmin].includes(body.p_actor_id));
       assert.equal(body.p_order_id, orderId);
-      if (url.pathname.endsWith('/pilot_safety_order_cancellation_v1')) {
+      const legacy = url.pathname.endsWith('/pilot_safety_order_cancellation_v1');
+      const reviewed = url.pathname.endsWith('/pilot_safety_order_cancellation_v2');
+      if (legacy || reviewed) {
         const { p_action: action } = body;
         events.push(action);
         if (controls.staffDenied) return domainFault('forbidden', '42501');
         if (action === 'prepare' || action === 'authorize') {
-          assert.deepEqual(Object.keys(body).sort(), ['p_action', 'p_actor_id', 'p_incident_reference', 'p_order_id', 'p_request_id']);
+          const fields = ['p_action', 'p_actor_id', 'p_incident_reference', 'p_order_id', 'p_request_id'];
+          if (reviewed) {
+            fields.push('p_hold_kind');
+            if (body.p_hold_kind !== controls.currentHoldKind) return domainFault('not_cancellable');
+          }
+          assert.deepEqual(Object.keys(body).sort(), fields.sort());
           assert.equal(body.p_request_id, requestId);
           if (ledger.reference !== null && ledger.reference !== body.p_incident_reference) return domainFault('request_conflict');
           ledger.reference = body.p_incident_reference;
@@ -183,6 +191,8 @@ test('rejects extra fields and invalid evidence before Auth, then enforces AAL2 
   for (const bad of [
     request('cancel', { actorId: admin }), request('cancel', { amountPaise: amount }), request('status', { requestId }),
     request('retry', { incidentReference }), request('cancel', { requestId: requestId.toUpperCase() }),
+    request('retry', { holdKind: 'lot_recall' }), request('cancel', { holdKind: 'recall_hold' }),
+    request('cancel', { holdKind: null }), request('cancel', { holdKind: 'lot_recall', actorId: admin }),
     request('cancel', { orderId: `${orderId}\n` }), request('cancel', { incidentReference: 'bad\nref' }),
     request('cancel', { incidentReference: 'X'.repeat(121) }), request('cancel', { incidentReference: '#unsafe' }),
     request('authorize'), request('cancel', { requestId: undefined })
@@ -213,6 +223,24 @@ test('uses exact committed evidence and authorizes immediately before one idempo
   assert.equal(conflict.status, 409);
   assert.deepEqual(await conflict.json(), { code: 'request_conflict' });
   assert.equal(providerPosts.length, 1);
+});
+
+test('binds recalled-order confirmation to the same category in preparation and provider authorization', async () => {
+  const { handler, controls, events, rpcRequests, providerPosts } = fixture();
+  controls.currentHoldKind = 'lot_recall';
+  const stale = await handler(request('cancel', { holdKind: 'lot_date' }));
+  assert.equal(stale.status, 409);
+  assert.deepEqual(await stale.json(), { code: 'not_cancellable' });
+  assert.deepEqual(events, ['auth', 'prepare']);
+  assert.equal(providerPosts.length, 0);
+
+  events.length = 0;
+  rpcRequests.length = 0;
+  const confirmed = await handler(request('cancel', { holdKind: 'lot_recall' }));
+  assert.deepEqual(await confirmed.json(), summary());
+  assert.deepEqual(events, ['auth', 'prepare', 'provider_payment', 'provider_list', 'authorize', 'provider_post', 'record']);
+  assert.deepEqual(rpcRequests.slice(0, 2).map(body => body.p_hold_kind), ['lot_recall', 'lot_recall']);
+  assert.deepEqual(providerPosts, [{ key: receipt, body: { amount, speed: 'normal', receipt } }]);
 });
 
 test('status cannot start a refund, but a new shift can explicitly resume the same attempt without browser evidence', async () => {

@@ -44,7 +44,8 @@ select kind, buyer::uuid, units, paid, refund, 'order_RefundRecovery' || suffix,
 from (values
   ('cancelled_order', 'a8530000-0000-4000-8000-000000000001', 1, 3200, 3200, 'Cancel'),
   ('order_item', 'a8530000-0000-4000-8000-000000000002', 2, 5720, 2520, 'Item'),
-  ('late_capture', 'a8530000-0000-4000-8000-000000000003', 1, 3200, 3200, 'Late')
+  ('late_capture', 'a8530000-0000-4000-8000-000000000003', 1, 3200, 3200, 'Late'),
+  ('safety_cancelled_order', 'a8530000-0000-4000-8000-000000000007', 1, 3200, 3200, 'Safety')
 ) f(kind, buyer, units, paid, refund, suffix);
 grant select on refund_fixture to authenticated, service_role;
 grant update (reservation_id, quote_id) on refund_fixture to authenticated;
@@ -72,12 +73,13 @@ $$;
 
   insert into auth.users (id, phone, phone_confirmed_at)
   select pg_temp.refund_fixture_id(n::text), '917' || lpad((538500000 + n)::text, 9, '0'), now()
-  from generate_series(1, 6) n;
+  from generate_series(1, 8) n;
   insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, active, display_name) values
     ('ramanathapuram-city-center', pg_temp.refund_fixture_id('4'), 'admin', true, null),
     ('ramanathapuram-city-center', pg_temp.refund_fixture_id('5'), 'picker', true, null),
     ('ramanathapuram-city-center', pg_temp.refund_fixture_id('5'), 'dispatcher', true, null),
-    ('ramanathapuram-city-center', pg_temp.refund_fixture_id('6'), 'rider', true, 'Synthetic recovery rider');
+    ('ramanathapuram-city-center', pg_temp.refund_fixture_id('6'), 'rider', true, 'Synthetic recovery rider'),
+    ('ramanathapuram-city-center', pg_temp.refund_fixture_id('8'), 'admin', true, null);
 
   update zooget_private.hubs set enabled = true, checkout_enabled = true where slug = 'ramanathapuram-city-center';
   insert into zooget_private.service_zones (id, hub_slug, area, enabled)
@@ -95,23 +97,34 @@ $$;
   select buyer, now() - interval '30 minutes', now() + interval '1 hour' from refund_fixture;
 
   insert into zooget_private.products (id, slug, name_en, name_ta, pack_size, category, enabled)
-  values (pg_temp.refund_fixture_id('12'), 'refund-recovery-rice', 'Synthetic recovery rice', 'சோதனை அரிசி', '1 kg', 'pantry', true);
-  insert into zooget_private.hub_catalog (hub_slug, product_id, price_paise, available_units, enabled)
-  values ('ramanathapuram-city-center', pg_temp.refund_fixture_id('12'), 2500, 10, true);
+  values (pg_temp.refund_fixture_id('12'), 'refund-recovery-rice', 'Synthetic recovery rice', 'சோதனை அரிசி', '1 kg', 'pantry', true),
+    (pg_temp.refund_fixture_id('15'), 'refund-recovery-dated', 'Synthetic dated stock', 'சோதனை இருப்பு', '1 kg', 'pantry', true);
+  insert into zooget_private.hub_catalog (hub_slug, product_id, price_paise, available_units, enabled, requires_lot_dates)
+  values ('ramanathapuram-city-center', pg_temp.refund_fixture_id('12'), 2500, 10, true, false),
+    ('ramanathapuram-city-center', pg_temp.refund_fixture_id('15'), 2500, 5, true, true);
   insert into zooget_private.inventory_lots (lot_id, hub_slug, product_id, lot_code, supplier, received_units, received_by)
   values (pg_temp.refund_fixture_id('13'), 'ramanathapuram-city-center', pg_temp.refund_fixture_id('12'),
     'REFUND-RECOVERY-LOT', 'Synthetic recovery supplier', 10, pg_temp.refund_fixture_id('4'));
+  insert into zooget_private.inventory_lots (lot_id, hub_slug, product_id, lot_code, supplier, received_units, received_by,
+    expiry_kind, printed_expiry, sell_through_on, date_evidence_reference, date_verified_at, date_verified_by)
+  values (pg_temp.refund_fixture_id('16'), 'ramanathapuram-city-center', pg_temp.refund_fixture_id('15'),
+    'REFUND-RECOVERY-DATED', 'Synthetic recovery supplier', 5, pg_temp.refund_fixture_id('4'), 'expiry',
+    to_char((now() at time zone 'Asia/Kolkata')::date + 30, 'YYYY-MM-DD'), (now() at time zone 'Asia/Kolkata')::date + 1,
+    'Synthetic printed date', now(), pg_temp.refund_fixture_id('4'));
   insert into zooget_private.pilot_pricing_policies
     (revision, hub_slug, delivery_fee_paise, delivery_included_tax_paise, delivery_additional_tax_paise, approval_reference)
   values (pg_temp.refund_fixture_id('14'), 'ramanathapuram-city-center', 650, 40, 30, 'Synthetic recovery pricing approval');
   insert into zooget_private.pilot_product_prices
     (pricing_revision, product_id, unit_price_paise, included_tax_paise, additional_tax_paise)
-  values (pg_temp.refund_fixture_id('14'), pg_temp.refund_fixture_id('12'), 2500, 100, 20);
+  values (pg_temp.refund_fixture_id('14'), pg_temp.refund_fixture_id('12'), 2500, 100, 20),
+    (pg_temp.refund_fixture_id('14'), pg_temp.refund_fixture_id('15'), 2500, 100, 20);
   update zooget_private.pilot_pricing_policies set active = true where revision = pg_temp.refund_fixture_id('14');
   insert into zooget_private.pilot_order_cancellation_policies (approval_reference, approved_by, approved_at, active)
   values ('Synthetic recovery cancellation approval', pg_temp.refund_fixture_id('4'), now(), true);
   insert into zooget_private.pilot_item_refund_policies (approval_reference, approved_by, approved_at, allow_missing, active)
   values ('Synthetic recovery item refund approval', pg_temp.refund_fixture_id('4'), now(), true, true);
+  insert into zooget_private.pilot_safety_cancellation_policies (approval_reference, approved_by, approved_at, active)
+  values ('Synthetic recovery safety approval', pg_temp.refund_fixture_id('4'), now(), true);
 
   set local role authenticated;
   do $$
@@ -123,7 +136,9 @@ $$;
     for f in select * from refund_fixture loop
       perform set_config('request.jwt.claim.sub', f.buyer::text, true);
       select r.reservation_id into strict held from public.reserve_checkout_v2(9.5, 78.5,
-        jsonb_build_array(jsonb_build_object('product_id', pg_temp.refund_fixture_id('12'), 'quantity', f.units)),
+        jsonb_build_array(jsonb_build_object(
+          'product_id', pg_temp.refund_fixture_id(case when f.kind = 'safety_cancelled_order' then '15' else '12' end),
+          'quantity', f.units)),
         gen_random_uuid(), 'Synthetic recovery address', 'Synthetic recovery landmark') r;
       quoted := (public.customer_checkout_quote_v1(held)->>'quote_id')::uuid;
       perform pg_temp.refund_require((public.accept_checkout_quote_v1(held, quoted)->>'payable_paise')::bigint = f.paid_paise,
@@ -193,7 +208,7 @@ where r.user_id = f.buyer and f.provider_order_id = p.provider_order_id and f.pr
     or (f.kind <> 'late_capture' and c.disposition = 'confirmed' and o.id is not null));
 do $$
 begin
-  perform pg_temp.refund_require((select count(*) from refund_fixture where case_id is not null) = 3,
+  perform pg_temp.refund_require((select count(*) from refund_fixture where case_id is not null) = 4,
     'The refund fixture lacks its original captures, orders or review cases');
 end;
 $$;
@@ -210,25 +225,35 @@ $$;
     rider constant uuid := pg_temp.refund_fixture_id('6');
     pin text;
   begin
-    select * into strict f from refund_fixture where kind = 'order_item';
-    perform set_config('request.jwt.claim.sub', staff::text, true);
-    perform pg_temp.refund_require((select status from public.advance_order_fulfillment_v1(
-      f.order_id, 'start_picking', gen_random_uuid(), null, null)) = 'picking', 'The picker could not start the item order');
-    perform public.confirm_pilot_picked_lot_v1(f.order_id, pg_temp.refund_fixture_id('12'), 'REFUND-RECOVERY-LOT');
-    perform pg_temp.refund_require((select status from public.advance_order_fulfillment_v1(
-      f.order_id, 'pack', gen_random_uuid(), null, null)) = 'packed', 'Packing lacked the exact lot confirmation');
-    perform pg_temp.refund_require((select status from public.advance_order_fulfillment_v1(
-      f.order_id, 'assign_rider', gen_random_uuid(), rider, null)) = 'packed', 'The dispatcher could not assign the item order');
-    perform pg_temp.refund_require((select status from public.advance_order_fulfillment_v1(
-      f.order_id, 'dispatch', gen_random_uuid(), null, null)) = 'out_for_delivery', 'The dispatcher could not dispatch the item order');
-    perform set_config('request.jwt.claim.sub', f.buyer::text, true);
-    pin := public.get_order_delivery_pin_v1(f.order_id);
-    perform set_config('request.jwt.claim.sub', rider::text, true);
-    perform pg_temp.refund_require((select status from public.advance_order_fulfillment_v1(
-      f.order_id, 'deliver', gen_random_uuid(), null, pin)) = 'delivered', 'The rider could not confirm the item order handoff');
+    for f in select * from refund_fixture where kind in ('order_item', 'safety_cancelled_order') loop
+      perform set_config('request.jwt.claim.sub', staff::text, true);
+      perform pg_temp.refund_require((select status from public.advance_order_fulfillment_v1(
+        f.order_id, 'start_picking', gen_random_uuid(), null, null)) = 'picking', 'The picker could not start a recovery order');
+      perform public.confirm_pilot_picked_lot_v1(f.order_id,
+        pg_temp.refund_fixture_id(case when f.kind = 'order_item' then '12' else '15' end),
+        case when f.kind = 'order_item' then 'REFUND-RECOVERY-LOT' else 'REFUND-RECOVERY-DATED' end);
+      perform pg_temp.refund_require((select status from public.advance_order_fulfillment_v1(
+        f.order_id, 'pack', gen_random_uuid(), null, null)) = 'packed', 'Packing lacked the exact lot confirmation');
+      perform pg_temp.refund_require((select status from public.advance_order_fulfillment_v1(
+        f.order_id, 'assign_rider', gen_random_uuid(), rider, null)) = 'packed', 'The dispatcher could not assign a recovery order');
+      perform pg_temp.refund_require((select status from public.advance_order_fulfillment_v1(
+        f.order_id, 'dispatch', gen_random_uuid(), null, null)) = 'out_for_delivery', 'The dispatcher could not dispatch a recovery order');
+      perform set_config('request.jwt.claim.sub', f.buyer::text, true);
+      pin := public.get_order_delivery_pin_v1(f.order_id);
+      perform pg_temp.refund_require(pin ~ '^[0-9]{6}$', 'The dispatched fixture did not receive a valid PIN');
+      if f.kind = 'order_item' then
+        perform set_config('request.jwt.claim.sub', rider::text, true);
+        perform pg_temp.refund_require((select status from public.advance_order_fulfillment_v1(
+          f.order_id, 'deliver', gen_random_uuid(), null, pin)) = 'delivered', 'The rider could not confirm the item order handoff');
+      end if;
+    end loop;
   end;
   $$;
   reset role;
+
+  -- Simulate the India-time cutoff after dispatch without waiting overnight.
+  update zooget_private.inventory_lots set sell_through_on = (clock_timestamp() at time zone 'Asia/Kolkata')::date - 1
+  where lot_id = pg_temp.refund_fixture_id('16');
 
   set local role service_role;
   do $$
@@ -236,6 +261,7 @@ $$;
     f refund_fixture;
     admin constant uuid := pg_temp.refund_fixture_id('4');
     prepared record;
+    authorized record;
   begin
     select * into strict f from refund_fixture where kind = 'cancelled_order';
     select * into strict prepared from public.pilot_order_cancellation_v1(f.buyer, f.order_id, 'prepare');
@@ -252,6 +278,15 @@ $$;
       'Synthetic released hold', pg_temp.refund_fixture_id('22'));
     perform pg_temp.refund_require(prepared.should_submit and prepared.status = 'pending'
       and prepared.amount_paise = f.refund_paise, 'Late capture did not prepare the original full refund');
+    select * into strict f from refund_fixture where kind = 'safety_cancelled_order';
+    select * into strict prepared from public.pilot_safety_order_cancellation_v1(
+      admin, f.order_id, 'prepare', pg_temp.refund_fixture_id('23'), 'Synthetic safety incident');
+    select * into strict authorized from public.pilot_safety_order_cancellation_v1(
+      admin, f.order_id, 'authorize', pg_temp.refund_fixture_id('23'), 'Synthetic safety incident');
+    perform pg_temp.refund_require(prepared.should_submit and prepared.refund_status = 'pending'
+      and prepared.amount_paise = f.refund_paise and prepared.refund_receipt = authorized.refund_receipt
+      and prepared.attempt_id = authorized.attempt_id and authorized.should_submit and authorized.provider_refund_id is null,
+      'The dispatched safety cancellation did not authorize one stable pending refund before the snapshot');
   end;
   $$;
   reset role;
@@ -270,6 +305,9 @@ $$;
           'status', null, null, null);
       when 'late_capture' then
         select * into strict found_refund from public.pilot_capture_refund_v1(admin, f.case_id, 'status', null, null);
+      when 'safety_cancelled_order' then
+        select * into strict found_refund from public.pilot_safety_order_cancellation_v1(
+          pg_temp.refund_fixture_id('8'), f.order_id, 'status');
     end case;
     return to_jsonb(found_refund) - 'refund_status' || jsonb_build_object('status',
       coalesce(to_jsonb(found_refund)->'refund_status', to_jsonb(found_refund)->'status'));
@@ -298,6 +336,9 @@ $$;
       when 'late_capture' then
         select * into strict reconciled from public.record_pilot_capture_refund_v1(admin, f.case_id, attempt,
           provider_payment, provider_order, provider_refund, amount, currency, receipt, observed_status);
+      when 'safety_cancelled_order' then
+        select * into strict reconciled from public.record_pilot_safety_order_refund_v1(pg_temp.refund_fixture_id('8'),
+          f.order_id, attempt, provider_payment, provider_order, provider_refund, receipt, amount, currency, observed_status);
     end case;
     return to_jsonb(reconciled) - 'refund_status' || jsonb_build_object('status',
       coalesce(to_jsonb(reconciled)->'refund_status', to_jsonb(reconciled)->'status'));
@@ -320,12 +361,30 @@ $$;
   begin
     perform pg_temp.refund_require(zooget_private.production_pilot_is_designated()
       and not public.storefront_checkout_status_v1('ramanathapuram-city-center')
-      and (select count(*) from zooget_private.checkout_orders) = 2
-      and (select count(*) from zooget_private.checkout_captures) = 3
-      and (select count(*) from zooget_private.pilot_razorpay_capture_receipts) = 3
+      and (select count(*) from zooget_private.checkout_orders) = 3
+      and (select count(*) from zooget_private.checkout_captures) = 4
+      and (select count(*) from zooget_private.pilot_razorpay_capture_receipts) = 4
       and (select available_units from zooget_private.hub_catalog where product_id = pg_temp.refund_fixture_id('12')) = 8
       and not exists (select 1 from zooget_private.pilot_provider_refund_bindings),
-      'Expected a paused checkout snapshot with two orders, stable stock and three pending refund attempts');
+      'Expected a paused checkout snapshot with three orders, stable stock and four pending refund attempts');
+    perform pg_temp.refund_require((select o.status = 'cancelled' and o.rider_id = pg_temp.refund_fixture_id('6')
+        and a.cancelled_by = pg_temp.refund_fixture_id('4') and a.safety_previous_status = 'out_for_delivery'
+        and a.safety_incident_reference = 'Synthetic safety incident' and a.safety_policy_revision is not null
+        and a.policy_revision is null and a.refund_status = 'pending' and a.provider_refund_id is null
+        and t.picked_at is not null and t.lot_id = pg_temp.refund_fixture_id('16')
+        and a.safety_lot_evidence @> jsonb_build_array(jsonb_build_object('lot_id', t.lot_id))
+        and s.original_lot_id = t.lot_id and s.outcome = 'safety_withheld' and s.quantity = f.units
+        and not exists (select 1 from zooget_private.order_delivery_challenges c where c.order_id = o.id)
+      from refund_fixture f
+      join zooget_private.checkout_orders o on o.id = f.order_id
+      join zooget_private.pilot_order_cancellations a on a.order_id = o.id
+      join zooget_private.order_inventory_lots t on t.order_id = o.id
+      join zooget_private.pilot_order_cancellation_stock s on s.order_id = o.id and s.product_id = t.product_id
+      where f.kind = 'safety_cancelled_order')
+      and (select available_units from zooget_private.hub_catalog where product_id = pg_temp.refund_fixture_id('15')) = 4
+      and not zooget_private.catalog_lot_date_available(
+        'ramanathapuram-city-center', pg_temp.refund_fixture_id('15'), statement_timestamp()),
+      'The restored safety order lost its incident, lot trace, withheld stock, or revoked handoff');
   end;
   $$;
 
@@ -388,13 +447,13 @@ $$;
       insert into refund_outcomes values (f.kind, pg_temp.refund_evidence(f, state, state->>'provider_refund_id', state->>'status'));
     end loop;
 
-    perform pg_temp.refund_require((select count(*) = 3 and bool_and(e.kind = 'refund' and e.verified
+    perform pg_temp.refund_require((select count(*) = 4 and bool_and(e.kind = 'refund' and e.verified
         and e.provider_payment_id = expected_refund.provider_payment_id and e.provider_order_id = expected_refund.provider_order_id
         and e.case_id = expected_refund.case_id and e.amount_paise = expected_refund.refund_paise and e.currency = 'INR')
       from public.pilot_settlement_evidence_v1(pg_temp.refund_fixture_id('4'), '{}'::text[],
         array(select provider_refund_id from refund_fixture)) e
       join refund_fixture expected_refund on expected_refund.provider_refund_id = e.provider_id),
-      'Settlement could not verify all three original refunds');
+      'Settlement could not verify all four original refunds');
   end;
   $$;
   reset role;
@@ -411,8 +470,12 @@ $$;
       perform pg_temp.refund_require((receipt->>'paid_total_paise')::bigint = f.paid_paise
         and (receipt->>'processed_refund_paise')::bigint = f.refund_paise
         and (receipt->>'pending_refund_paise')::bigint = 0
-        and receipt->>'status' = case when f.kind = 'cancelled_order' then 'cancelled' else 'delivered' end,
+        and receipt->>'status' = case when f.kind = 'order_item' then 'delivered' else 'cancelled' end,
         'Customer receipt lost the original paid amount, processed refund or fulfillment state');
+      if f.kind = 'safety_cancelled_order' then
+        perform pg_temp.refund_require(public.get_order_delivery_pin_v1(f.order_id) is null,
+          'The safety-cancelled owner could reveal a restored delivery PIN');
+      end if;
       perform set_config('request.jwt.claim.sub', pg_temp.refund_fixture_id('3')::text, true);
       perform pg_temp.refund_require(public.customer_pilot_order_receipt_v1(f.order_id) is null,
         'An unrelated buyer could read a restored refund receipt');
@@ -423,23 +486,33 @@ $$;
 
   do $$
   begin
-    perform pg_temp.refund_require((select count(*) from zooget_private.checkout_orders) = 2
-      and (select count(*) from zooget_private.checkout_captures) = 3
-      and (select count(*) from zooget_private.pilot_razorpay_capture_receipts) = 3
+    perform pg_temp.refund_require((select count(*) from zooget_private.checkout_orders) = 3
+      and (select count(*) from zooget_private.checkout_captures) = 4
+      and (select count(*) from zooget_private.pilot_razorpay_capture_receipts) = 4
       and (select available_units from zooget_private.hub_catalog where product_id = pg_temp.refund_fixture_id('12')) = 8
-      and (select count(*) from zooget_private.pilot_order_cancellations) = 1
+      and (select count(*) from zooget_private.pilot_order_cancellations) = 2
       and (select count(*) from zooget_private.pilot_item_refunds) = 1
       and (select count(*) from zooget_private.pilot_capture_refunds) = 1
       and (select count(*) from zooget_private.pilot_provider_refund_bindings b join refund_outcomes f
-        on b.ledger = f.kind and b.attempt_id = (f.evidence->>'attempt_id')::uuid
-        and b.provider_refund_id = f.evidence->>'provider_refund_id') = 3
-      and (select count(*) from zooget_private.pilot_provider_refund_bindings) = 3
-      and (select count(*) from zooget_private.pilot_order_refund_events) = 2
+        on b.ledger = case when f.kind = 'safety_cancelled_order' then 'cancelled_order' else f.kind end
+        and b.attempt_id = (f.evidence->>'attempt_id')::uuid
+        and b.provider_refund_id = f.evidence->>'provider_refund_id') = 4
+      and (select count(*) from zooget_private.pilot_provider_refund_bindings) = 4
+      and (select count(*) from zooget_private.pilot_order_refund_events) = 5
       and (select count(*) from zooget_private.pilot_item_refund_events) = 2
       and (select count(*) from zooget_private.pilot_capture_refund_events) = 2
       and (select count(*) from zooget_private.pilot_order_cancellation_stock where outcome = 'restored' and quantity = 1) = 1
       and exists (select 1 from refund_fixture f join zooget_private.pilot_payment_review_summary s using (case_id)
         where f.kind = 'late_capture' and s.status = 'resolved' and not s.can_refund)
+      and (select count(*) = 2 from refund_outcomes f
+        join zooget_private.pilot_order_refund_events e on e.attempt_id = (f.evidence->>'attempt_id')::uuid
+        where f.kind = 'safety_cancelled_order' and (
+          (e.event_kind = 'safety_authorized' and e.actor_id = pg_temp.refund_fixture_id('4'))
+          or (e.refund_status = 'processed' and e.actor_id = pg_temp.refund_fixture_id('8'))
+        ))
+      and (select available_units from zooget_private.hub_catalog where product_id = pg_temp.refund_fixture_id('15')) = 4
+      and not exists (select 1 from refund_fixture f join zooget_private.order_delivery_challenges c using (order_id)
+        where f.kind = 'safety_cancelled_order')
       and not public.storefront_checkout_status_v1('ramanathapuram-city-center'),
       'Refund reconciliation repeated stock or accounting changes, reopened checkout or left the late case unresolved');
   end;
@@ -447,8 +520,9 @@ $$;
   commit;
 
   select jsonb_build_object('evidence', (select jsonb_agg(evidence order by kind) from refund_outcomes),
-    'checks', jsonb_build_object('processedRefunds', 3, 'refundedPaise', 8920, 'remainingStock', 8,
-      'providerBindings', 3, 'auditEvents', 6, 'settlementEvidenceVerified', true,
+    'checks', jsonb_build_object('processedRefunds', 4, 'refundedPaise', 12120, 'remainingStock', 8,
+      'providerBindings', 4, 'auditEvents', 9, 'settlementEvidenceVerified', true,
+      'safetyOrderPinRevoked', true, 'safetyOrderStockWithheld', true, 'safetyRefundReconciledBySecondAdmin', true,
       'receiptOwnerBoundaryVerified', true, 'lateCaseResolved', true, 'staleAndExactReplaysStable', true,
       'changedAmountDenied', true, 'missingAttemptDenied', true, 'checkoutPaused', true, 'providerCalls', 0));
 \endif

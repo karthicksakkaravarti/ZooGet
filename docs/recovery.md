@@ -18,6 +18,8 @@ node --test scripts/verify-storage-recovery.test.mjs
 
 The driver creates three source and target pairs and leaves them available for inspection. It rejects an existing rehearsal database or a nonempty seed. Each archive uses one whole-database snapshot. The staging archive includes the active queue, archive and sequence. The driver restores into an empty target and compares table contents and access metadata before reconciling post-backup captures, refunds and deletions. For an application-schema-only backup, follow the same-snapshot capture queue procedure. [Capture queue recovery](../README.md#logical-recovery-for-the-capture-queue) · [PostgreSQL backup snapshots](https://www.postgresql.org/docs/17/app-pgdump.html)
 
+The refund drill includes a dispatched order stopped after its lot-date cutoff. Another verified admin reconciles the original pending attempt after restore. The check verifies that the PIN stays revoked, the traced units stay withheld, and settlement includes the processed refund once.
+
 Keep the archives and synthetic refund and deletion evidence in the private workspace. The aggregate `recovery-proof.json` reports the local PostgreSQL results. The Storage test uses a local HTTP fixture and an independent object copy.
 
 ## Prepare a managed recovery target
