@@ -198,12 +198,12 @@ function OrderCard({ order, riders, language, blocked, deliveryPartner, onAction
   </li>;
 }
 
-function FulfillmentQueue({ storefront, accessToken, language, partnerId, paidPilot = false }: {
+function FulfillmentQueue({ storefront, accessToken, language, partnerId, paidPilot }: {
   storefront: ReturnType<typeof createStorefrontClient>;
   accessToken: string;
   language: Language;
   partnerId?: string;
-  paidPilot?: boolean;
+  paidPilot: boolean;
 }) {
   const [queue, setQueue] = useState<Queue>({ status: "loading" });
   const [update, setUpdate] = useState<UpdateStatus>();
@@ -548,7 +548,7 @@ export function Operations({ deliveryPartner = false }: { deliveryPartner?: bool
       {client && !session && <p>{signIn}</p>}
       {client && authClient && session && (deliveryPartner ?
         <FulfillmentQueue key={session.user.id} storefront={client} accessToken={session.access_token}
-          language={language} partnerId={session.user.id} /> :
+          language={language} partnerId={session.user.id} paidPilot={pilotFulfillmentEnabled} /> :
         <HubWorkspace key={session.user.id} storefront={client} authClient={authClient} session={session} language={language} />
       )}
     </main>

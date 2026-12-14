@@ -33,6 +33,10 @@
 	</array>
 	<key>ZooGetStagingEmailSignIn</key>
 	<string>$(ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN)</string>
+	<key>ZooGetPilotFulfillment</key>
+	<string>$(ZOOGET_ENABLE_PILOT_FULFILLMENT)</string>
+	<key>ZooGetPilotQuoteProjectURL</key>
+	<string>$(ZOOGET_PILOT_QUOTE_SUPABASE_URL)</string>
 	<key>ZooGetSupabasePublishableKey</key>
 	<string>$(ZOOGET_SUPABASE_PUBLISHABLE_KEY)</string>
 	<key>ZooGetSupabaseURL</key>

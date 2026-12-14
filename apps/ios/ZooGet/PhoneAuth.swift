@@ -31,17 +31,20 @@ struct PhoneAuthClient {
     let baseURL: URL
     private let key: String
     let allowsStagingEmailSignIn: Bool
+    private let allowsAccountCreation: Bool
     private let transport: Transport
 
     init(
         baseURL: URL,
         key: String,
         stagingEmailOptIn: Bool = Bundle.main.object(forInfoDictionaryKey: "ZooGetStagingEmailSignIn") as? String == "1",
+        allowsAccountCreation: Bool = true,
         transport: @escaping Transport = { try await ZooGetHTTPTransport.session.data(for: $0) }
     ) {
         self.baseURL = baseURL
         self.key = key
         allowsStagingEmailSignIn = stagingEmailOptIn && baseURL.absoluteString == "https://ylmsejecbgavymaqscjt.supabase.co"
+        self.allowsAccountCreation = allowsAccountCreation
         self.transport = transport
     }
 
@@ -60,9 +63,9 @@ struct PhoneAuthClient {
     func requestCode(for phone: String) async throws {
         struct Body: Encodable {
             let phone: String
-            let create_user = true
+            let create_user: Bool
         }
-        _ = try await post("otp", body: Body(phone: phone))
+        _ = try await post("otp", body: Body(phone: phone, create_user: allowsAccountCreation))
     }
 
     func verifyCode(_ code: String, for phone: String) async throws -> PhoneSession {

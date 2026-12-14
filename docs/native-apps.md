@@ -49,6 +49,12 @@ Sign in to the staging build and choose the delivery address. Search or pick a c
 
 In [Hub Operations](https://zoo-get.vercel.app/operations), open **Products**, edit the SKU, and enter a direct public HTTPS image link in **Product photo URL**. Use an approved photo of the exact item and save. Refresh the iPhone storefront to see the change. Clear the field to remove the catalog photo. The staging build includes illustrative photos for its four sample SKUs.
 
+## Verify the Android storefront
+
+Open the Android sample build on an emulator. Pick a category, search by product name or pack size, and adjust an item using **Add**, **−**, and **+** on its card. Confirm that the sticky basket and the open basket show the same count and item subtotal. Toggle Tamil and relaunch to check that the language and basket are restored. Repeat with larger system text to check the category labels and quantity controls on a narrow screen.
+
+In the configured staging build, sign in and select the delivery bar. Verify the drop-off using precise location, add an address, and check that the basket opens with the same address. Verify that the catalog displays the approved product photo from Hub Operations. Unavailable photos show a placeholder or an illustrative image for the matching staging sample SKU. The app reads catalog photos through `storefront_catalog_v2` and uses the older catalog response when the v2 function is absent.
+
 ## Verify Expo checkout and payment recovery
 
 Use the **ZooGet Expo** comparison app with bundle ID `app.zooget.customer.expo`. For Android, use Node 24, the Android SDK and NDK versions declared by React Native, and the existing emulator. Set the exact staging Supabase URL and publishable key in `apps/mobile/.env.local`. Enable `EXPO_PUBLIC_ENABLE_STAGING_EMAIL_SIGN_IN=1`, `EXPO_PUBLIC_ENABLE_DELIVERY_ADDRESS=1`, and `EXPO_PUBLIC_ENABLE_STAGING_RAZORPAY_CHECKOUT=1`. From `apps/mobile`, run `pnpm exec expo run:android` to generate and launch the custom build. This build includes the native Razorpay module. [Expo development builds](https://docs.expo.dev/develop/development-builds/introduction/) [Razorpay React Native SDK](https://github.com/razorpay/react-native-razorpay)
@@ -212,6 +218,15 @@ For a hosted rehearsal with staff, apply the checkout, payment, and fulfillment 
 Build the `ZooGetDelivery` scheme with the ZooGet staging URL, publishable key, and `ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN=1`. Install both apps from TestFlight on the tester’s iPhone. Sign into **ZooGet Delivery** with the staged account that has the city-center rider role. The two apps keep separate Keychain sessions.
 
 In [Hub Operations](https://zoo-get.vercel.app/operations), pick and pack a test order and assign it to the rider. Refresh **My deliveries** in ZooGet Delivery and open the matching order reference. The partner can view the drop-off in Maps, and the handoff confirmation appears after staff dispatch the order. Open **Orders** in the customer app, refresh, and choose **Show delivery PIN**. Enter that PIN in ZooGet Delivery and confirm. Refresh the customer order to see **Delivered**. Recheck an interrupted confirmation from ZooGet Delivery before retrying another handoff. The app keeps the original request ID for this recovery.
+
+### Verify paid pilot delivery handoff
+
+Use the `ZooGetDelivery` scheme with the approved pilot Supabase URL and publishable key. Set `ZOOGET_ENABLE_PILOT_FULFILLMENT=1` and set `ZOOGET_PILOT_QUOTE_SUPABASE_URL` to that same approved Supabase origin. Leave `ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN` unset for the pilot build. The web `/delivery` portal uses the same pilot project approval and `NEXT_PUBLIC_ENABLE_PILOT_FULFILLMENT` setting as Hub Operations. The native app uses a separate Keychain session per project and stores interrupted handoffs by project and rider.
+
+1. Provision two rider accounts with an active Ramanathapuram city-center rider membership. Verify the pilot SMS provider with their registered phone numbers. Install the approved native build from **ZooGet Delivery Internal** and sign in with an SMS code. Rider sign-in uses existing accounts.
+2. Assign a verified paid pilot order to the first rider in Hub Operations. Check the matching reference, drop-off, and landmark in the native app and on `/delivery`. Sign in as the second rider and confirm the first rider’s order is absent. Check that only verified paid assignments appear.
+3. Dispatch the order, then complete the handoff using the customer’s six-digit delivery PIN. Refresh the customer order to verify **Delivered**. For an interrupted confirmation, refresh the paid queue before retrying. If the assignment has left the queue, verify its final state in Hub Operations.
+4. In an isolated pilot rehearsal, place an assigned order on recall hold after opening its details. Refresh the rider queue and check that the hold is visible and the app removes both the Maps action and the PIN form. Verify a cached valid PIN is rejected by the server while the hold is active. Record the operator follow-up in the pilot evidence log.
 
 ## Distribution
 

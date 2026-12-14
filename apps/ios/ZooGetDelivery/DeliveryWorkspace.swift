@@ -19,6 +19,8 @@ struct DeliveryWorkspace: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(16)
                             .background(Brand.goldWash, in: RoundedRectangle(cornerRadius: 16))
+                    } else if case let .assignmentEnded(orderID) = model.notice {
+                        DeliveryAssignmentEnded(orderID: orderID)
                     }
                     if let failure = model.refreshFailure {
                         refreshState(failure)
@@ -47,7 +49,7 @@ struct DeliveryWorkspace: View {
                     }
                     ForEach(model.orders) { order in
                         NavigationLink(value: order.id) {
-                            DeliveryCard(order: order)
+                            DeliveryCard(order: order, recallHeld: model.isRecallHeld(order.id))
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("delivery-order-\(order.reference)")
@@ -121,6 +123,7 @@ struct DeliveryWorkspace: View {
 
 private struct DeliveryCard: View {
     let order: DeliveryOrder
+    let recallHeld: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -132,6 +135,10 @@ private struct DeliveryCard: View {
                     .accessibilityHidden(true)
             }
             DeliveryBadges(order: order)
+            if recallHeld {
+                Label("Recall hold", systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote.weight(.semibold))
+            }
             Text(order.items.map(\.nameEn).joined(separator: ", "))
                 .font(.subheadline)
                 .foregroundStyle(Brand.muted)
@@ -150,6 +157,7 @@ private struct DeliveryDetail: View {
 
     private var savedHandoff: Bool { model.pending?.orderID == id }
     private var order: DeliveryOrder? { model.orders.first { $0.id == id } }
+    private var recallHeld: Bool { model.isRecallHeld(id) }
 
     var body: some View {
         ScrollView {
@@ -162,6 +170,8 @@ private struct DeliveryDetail: View {
                     )
                     .deliveryPanel()
                     .accessibilityIdentifier("delivery-confirmation")
+                } else if case let .assignmentEnded(endedID) = model.notice, endedID == id {
+                    DeliveryAssignmentEnded(orderID: id)
                 } else {
                     if let order {
                         orderSummary(order)
@@ -172,8 +182,18 @@ private struct DeliveryDetail: View {
                             symbol: "shippingbox"
                         )
                     }
-                    if model.refreshFailure != .forbidden, savedHandoff || order?.canConfirmDelivery == true {
-                        confirmHandoff
+                    if model.refreshFailure != .forbidden {
+                        if recallHeld {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Label("Fulfillment paused for a product recall.", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.subheadline.weight(.semibold))
+                                    .accessibilityIdentifier("delivery-recall-hold")
+                                refreshDeliveries
+                            }
+                            .deliveryPanel()
+                        } else if savedHandoff || order?.canConfirmDelivery == true {
+                            confirmHandoff
+                        }
                     }
                     if case let .handoff(failedID, failure) = model.notice, failedID == id {
                         Label(handoffMessage(failure), systemImage: "exclamationmark.circle")
@@ -191,6 +211,9 @@ private struct DeliveryDetail: View {
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { pin = ""; pinFocused = false }
+        }
+        .onChange(of: model.canSubmitHandoff(id)) { _, canSubmit in
+            if !canSubmit { pin = ""; pinFocused = false }
         }
     }
 
@@ -217,8 +240,9 @@ private struct DeliveryDetail: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            if let latitude = order.latitude, let longitude = order.longitude {
+            if !recallHeld, let latitude = order.latitude, let longitude = order.longitude {
                 Button {
+                    guard !model.isRecallHeld(id) else { return }
                     let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
                     let destination = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
                     destination.name = "ZooGet \(order.reference)"
@@ -257,12 +281,17 @@ private struct DeliveryDetail: View {
             Text(savedHandoff ? "Check handoff" : "Confirm delivery")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            Text(savedHandoff
-                 ? "Enter the same PIN to check your previous confirmation."
-                 : "Ask the customer for the six-digit PIN shown in their order.")
-                .font(.subheadline)
-                .foregroundStyle(Brand.muted)
-            if model.pending == nil || savedHandoff {
+            if (savedHandoff || model.pending == nil) && !model.canSubmitHandoff(id) {
+                Text("Refresh deliveries to check this assignment.")
+                    .font(.subheadline)
+                    .foregroundStyle(Brand.muted)
+                refreshDeliveries
+            } else if model.pending == nil || savedHandoff {
+                Text(savedHandoff
+                     ? "Enter the same PIN to check your previous confirmation."
+                     : "Ask the customer for the six-digit PIN shown in their order.")
+                    .font(.subheadline)
+                    .foregroundStyle(Brand.muted)
                 SecureField("6-digit PIN", text: $pin)
                     .keyboardType(.numberPad)
                     .autocorrectionDisabled()
@@ -292,6 +321,14 @@ private struct DeliveryDetail: View {
         .deliveryPanel()
     }
 
+    private var refreshDeliveries: some View {
+        Button("Refresh deliveries", systemImage: "arrow.clockwise") {
+            Task { await model.refresh() }
+        }
+        .buttonStyle(Brand.Action(fill: Brand.goldWash))
+        .disabled(model.isRefreshing || model.isConfirming)
+    }
+
     private func submit() {
         let submittedPIN = pin
         pin = ""
@@ -299,12 +336,13 @@ private struct DeliveryDetail: View {
         Task { await model.confirm(id, pin: submittedPIN) }
     }
 
-    private func handoffMessage(_ failure: DeliveryClient.Failure) -> String {
+    private func handoffMessage(_ failure: DeliveryClient.Failure) -> LocalizedStringKey {
         switch failure {
         case .invalidPIN: "That PIN doesn’t match. Ask the customer to check their PIN."
         case .lockedPIN: "Too many incorrect attempts. Try again in 15 minutes."
         case .forbidden, .staleOrder: "This delivery can no longer be confirmed here."
         case .sessionExpired: "Refresh your session and check this delivery again."
+        case .recallHold: "Fulfillment paused for a product recall."
         case .invalidRequest: "This delivery could not be confirmed. Refresh and try again."
         case .requestFailed: "Couldn’t reach ZooGet. Check your connection and try again."
         }
@@ -315,9 +353,27 @@ private struct DeliveryDetail: View {
     }
 }
 
+private struct DeliveryAssignmentEnded: View {
+    let orderID: UUID
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(orderID.deliveryReference).monospaced()
+                Text("This order is no longer in your queue. Check Hub Operations for its status.")
+            }
+        } icon: {
+            Image(systemName: "info.circle")
+        }
+        .font(.subheadline.weight(.semibold))
+        .deliveryPanel()
+        .accessibilityIdentifier("delivery-assignment-ended")
+    }
+}
+
 struct DeliveryScreenState: View {
-    let title: String
-    let message: String
+    let title: LocalizedStringKey
+    let message: LocalizedStringKey
     let symbol: String
 
     var body: some View {

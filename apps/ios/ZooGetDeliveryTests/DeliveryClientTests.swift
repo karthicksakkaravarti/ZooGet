@@ -9,6 +9,7 @@ final class DeliveryClientTests: XCTestCase {
     private let otherOrder = UUID(uuidString: "0583D1AA-F324-45C5-BA80-BE8F60239544")!
     private let requestID = UUID(uuidString: "004BD17E-BE4B-4C76-AC0B-A9ADDB79B91F")!
     private let staging = URL(string: DeliveryClient.stagingOrigin)!
+    private let pilot = URL(string: "https://abcdefghijklmnopqrst.supabase.co")!
     private let key = "sb_publishable_test"
     private let accessToken = "test-bearer"
     private let address = #"{"address_line":"12 கடற்கரை தெரு","landmark":"Opposite the library"}"#
@@ -172,6 +173,82 @@ final class DeliveryClientTests: XCTestCase {
         } catch let failure as DeliveryClient.Failure {
             XCTAssertEqual(failure, .invalidRequest)
         }
+    }
+
+    func testPaidRiderRequiresTheApprovedProjectAndNeverCreatesAnAccount() async throws {
+        for (url, approval, stagingEnabled, enabled, publishableKey) in [
+            (pilot, nil, false, true, key),
+            (pilot, staging.absoluteString, false, true, key),
+            (pilot, pilot.absoluteString, true, true, key),
+            (pilot, pilot.absoluteString, false, false, key),
+            (staging, staging.absoluteString, false, true, key),
+            (pilot, pilot.absoluteString, false, true, "sb_secret_test"),
+            (pilot.appending(path: "path"), pilot.appending(path: "path").absoluteString, false, true, key)
+        ] {
+            let invalid = DeliveryClient(baseURL: url, key: publishableKey, stagingEmailOptIn: stagingEnabled,
+                                         paidPilotOptIn: enabled, pilotProjectURL: approval) { _ in
+                XCTFail("An unapproved project received an authenticated request")
+                throw URLError(.badURL)
+            }
+            XCTAssertNil(invalid.authClient())
+            do {
+                _ = try await invalid.orders(accessToken: accessToken, riderID: rider)
+                XCTFail("Expected the queue to remain disabled")
+            } catch let failure as DeliveryClient.Failure {
+                XCTAssertEqual(failure, .invalidRequest)
+            }
+        }
+
+        let client = paidClient { request in
+            XCTAssertEqual(request.url?.host(), self.pilot.host())
+            XCTAssertEqual(request.url?.path(), "/auth/v1/otp")
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+            XCTAssertEqual(body["phone"] as? String, "+919876543210")
+            XCTAssertEqual(body["create_user"] as? Bool, false)
+            return try self.response(request, body: "{}")
+        }
+        let auth = try XCTUnwrap(client.authClient())
+        XCTAssertFalse(auth.allowsStagingEmailSignIn)
+        XCTAssertEqual(client.handoffNamespace, pilot.host())
+        try await auth.requestCode(for: "+919876543210")
+    }
+
+    func testPaidQueueOnlyAcceptsVerifiedPaidAssignmentsAndBlocksARecall() async throws {
+        let assigned = orderRow(id: order, riderID: rider)
+        let other = orderRow(id: otherOrder, riderID: otherRider)
+        let paidHeld = assigned.replacingOccurrences(of: #""is_test_order":true"#,
+            with: #""is_test_order":false,"is_paid_pilot_order":true,"recall_hold":true"#)
+        let missingTestFlag = assigned.replacingOccurrences(of: #""is_test_order":true"#,
+            with: #""is_paid_pilot_order":true"#)
+        let stagingWithPaidFlag = assigned.replacingOccurrences(of: #""is_test_order":true"#,
+            with: #""is_test_order":true,"is_paid_pilot_order":true"#)
+        var payload = paidHeld + "," + other
+        let client = paidClient { request in
+            XCTAssertEqual(request.url?.path(), "/rest/v1/rpc/hub_pilot_fulfillment_v1")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer " + self.accessToken)
+            return try self.response(request, body: "{\"roles\":[\"dispatcher\",\"rider\"],\"orders\":[\(payload)]}")
+        }
+        let orders = try await client.orders(accessToken: accessToken, riderID: rider)
+        XCTAssertEqual(orders.map(\.id), [order])
+        let heldOrder = try XCTUnwrap(orders.first)
+        XCTAssertTrue(heldOrder.isPaidPilotOrder)
+        XCTAssertTrue(heldOrder.recallHold)
+        XCTAssertFalse(heldOrder.canConfirmDelivery)
+
+        for invalid in [assigned, missingTestFlag, stagingWithPaidFlag] {
+            payload = invalid
+            do {
+                _ = try await client.orders(accessToken: accessToken, riderID: rider)
+                XCTFail("Accepted an order without explicit paid evidence")
+            } catch let failure as DeliveryClient.Failure {
+                XCTAssertEqual(failure, .requestFailed)
+            }
+        }
+    }
+
+    private func paidClient(transport: @escaping DeliveryClient.Transport) -> DeliveryClient {
+        DeliveryClient(baseURL: pilot, key: key, stagingEmailOptIn: false, paidPilotOptIn: true,
+                       pilotProjectURL: pilot.absoluteString, transport: transport)
     }
 
     private func orderRow(id: UUID, riderID: UUID, deliveryAddress: String? = nil) -> String {

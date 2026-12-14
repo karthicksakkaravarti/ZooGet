@@ -10,19 +10,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -35,14 +33,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
@@ -54,18 +48,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -201,7 +197,7 @@ private fun ZooGetStorefront(store: StorefrontViewModel) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun CatalogScreen(store: StorefrontViewModel, language: Language, strings: Resources) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -209,15 +205,23 @@ private fun CatalogScreen(store: StorefrontViewModel, language: Language, string
     var basketOpen by rememberSaveable { mutableStateOf(false) }
     var accountOpen by rememberSaveable { mutableStateOf(false) }
     var ordersOpen by rememberSaveable(store.ordersOwner) { mutableStateOf(false) }
+    var addressOpen by rememberSaveable(store.ordersOwner) { mutableStateOf(false) }
     if (ordersOpen) {
         OrdersScreen(store, language, strings) { ordersOpen = false }
         return
     }
+
     val category = Category.entries.firstOrNull { it.name == categoryName }
     val products = store.catalog
     val filtered = remember(products, category, query) { visibleProducts(products, category, query) }
     val basket = if (store.catalogReady) store.basket else Basket()
-    val minimumCardWidth = (150 * LocalDensity.current.fontScale.coerceIn(1f, 1.7f)).dp
+    val fontScale = LocalDensity.current.fontScale
+    val columns = if (fontScale >= 1.55f) {
+        GridCells.Fixed(1)
+    } else {
+        GridCells.Adaptive((145 * fontScale.coerceAtLeast(1f)).dp)
+    }
+    val focus = LocalFocusManager.current
     val requestLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         store.checkLocation()
     }
@@ -228,147 +232,101 @@ private fun CatalogScreen(store: StorefrontViewModel, language: Language, string
             store.checkLocation()
         }
     }
+    val held = (store.checkoutState as? CheckoutState.Held)?.reservation
+    val pending = store.razorpayPendingOrder
+    val itemCount = held?.items?.sumOf { it.quantity } ?: pending?.quantities?.values?.sum() ?: basket.count
+    val subtotal = held?.subtotalPaise ?: pending?.subtotalPaise ?: basket.subtotal(products)
 
     Scaffold(
+        modifier = Modifier.semantics { testTagsAsResourceId = true },
         containerColor = Cream,
         bottomBar = {
-            Surface(color = Cream) {
-                Column(Modifier.navigationBarsPadding()) {
-                    HorizontalDivider(color = Border)
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            strings.getString(checkoutLabel(store)),
-                            Modifier.weight(1f),
-                            color = Muted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Button(
-                            onClick = { basketOpen = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = Marigold, contentColor = Navy),
-                        ) { Text(strings.getString(R.string.basket_count, basket.count)) }
-                    }
-                }
-            }
+            CatalogBasketBar(
+                status = strings.getString(checkoutLabel(store)),
+                label = strings.getString(R.string.basket_count, itemCount),
+                subtotal = formatPrice(subtotal, language),
+                subtotalLabel = strings.getString(R.string.subtotal),
+                open = {
+                    focus.clearFocus()
+                    basketOpen = true
+                },
+            )
         },
     ) { insets ->
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minimumCardWidth),
-            modifier = Modifier.padding(insets),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                FlowRow(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        Modifier.semantics(mergeDescendants = true) {
-                            contentDescription = "ZooGet"
-                        },
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+        Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
+            LazyVerticalGrid(
+                columns = columns,
+                modifier = Modifier.widthIn(max = CatalogMaxWidth).fillMaxWidth().testTag("catalog-grid"),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    CatalogHeader(language, strings, store::changeLanguage, { ordersOpen = true },
+                        openAccount = if (store.account != null) ({ accountOpen = true }) else null)
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    val address = store.deliveryAddress.takeIf { store.deliveryAddressEnabled }
+                    val showAddress = store.deliveryAddressEnabled
+                    CatalogDeliveryHeader(
+                        caption = strings.getString(if (address != null) R.string.catalog_deliver_to else R.string.city_center),
+                        title = address?.addressLine ?: strings.getString(
+                            if (showAddress) R.string.delivery_address_title else R.string.check_location,
+                        ),
+                        status = store.locationMessage?.let(strings::getString),
+                        enabled = !store.basketLocked && store.locationMessage != R.string.location_checking,
                     ) {
-                        Image(painterResource(R.drawable.zooget_mark), null, Modifier.size(28.dp, 36.dp))
-                        Image(painterResource(R.drawable.zooget_wordmark), null, Modifier.width(110.dp).height(28.dp))
+                        focus.clearFocus()
+                        if (showAddress) addressOpen = true else checkLocation()
                     }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { ordersOpen = true }) {
-                            Text(strings.getString(R.string.orders))
-                        }
-                        if (store.account != null) {
-                            TextButton(onClick = { accountOpen = true }) {
-                                Text(strings.getString(R.string.auth_account))
-                            }
-                        }
-                        TextButton(onClick = store::changeLanguage) {
-                            Text(if (language == Language.English) "தமிழ்" else "English")
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    CatalogSearch(query, { query = it }, strings)
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    CatalogCategoryPicker(category, strings) {
+                        categoryName = it?.name
+                        focus.clearFocus()
+                    }
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(strings.getString(R.string.shop_title), Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                        if (store.isPreview) {
+                            Text(strings.getString(R.string.sample_catalog), style = MaterialTheme.typography.bodySmall, color = Muted)
                         }
                     }
                 }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Navy, contentColor = Cream),
-                ) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(strings.getString(R.string.city_center), color = Marigold, fontWeight = FontWeight.Bold)
-                        Text(
-                            strings.getString(R.string.hero_title),
-                            Modifier.semantics { heading() },
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                        )
-                        Text(strings.getString(R.string.hero_copy))
-                        Button(
-                            onClick = checkLocation,
-                            enabled = !store.basketLocked && store.locationMessage != R.string.location_checking,
-                            colors = ButtonDefaults.buttonColors(containerColor = Marigold, contentColor = Navy),
-                        ) { Text(strings.getString(R.string.check_location)) }
-                        store.locationMessage?.let { message ->
-                            Text(strings.getString(message), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                        }
-                    }
-                }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        strings.getString(R.string.shop_title),
-                        Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    if (store.isPreview) Text(strings.getString(R.string.sample_catalog), color = Muted)
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text(strings.getString(R.string.search_groceries)) },
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (option in listOf(null) + Category.entries) {
-                            FilterChip(
-                                selected = category == option,
-                                onClick = { categoryName = option?.name },
-                                label = { Text(strings.getString(option?.label ?: R.string.all_categories)) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Navy,
-                                    selectedLabelColor = Cream,
-                                ),
-                            )
-                        }
-                    }
-                }
-            }
-            val message = store.catalogMessage
-            when {
-                message != null -> item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-                        Text(strings.getString(message), color = Muted)
-                        if (message == R.string.catalog_error) {
-                            TextButton(onClick = store::loadCatalog) {
-                                Text(strings.getString(R.string.try_again))
+                val message = store.catalogMessage
+                when {
+                    message != null -> item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                            Text(strings.getString(message), color = Muted)
+                            if (message == R.string.catalog_error) {
+                                TextButton(onClick = store::loadCatalog) { Text(strings.getString(R.string.try_again)) }
                             }
                         }
                     }
-                }
-                filtered.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
-                    val empty = if (products.isEmpty()) R.string.catalog_empty else R.string.search_empty
-                    Text(strings.getString(empty), color = Muted)
-                }
-                else -> items(filtered, key = { it.id }) { product ->
-                    ProductCard(product, basket.quantity(product.id), language, strings, store.basketLocked) {
-                        store.changeQuantity(product.id, 1)
+                    filtered.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
+                        val empty = when {
+                            products.isEmpty() -> R.string.catalog_empty
+                            query.isNotBlank() -> R.string.search_empty
+                            else -> R.string.catalog_category_empty
+                        }
+                        Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                            Text(strings.getString(empty), color = Muted)
+                            if (products.isEmpty() && !store.isPreview) {
+                                TextButton(onClick = store::loadCatalog) {
+                                    Text(strings.getString(R.string.catalog_refresh))
+                                }
+                            }
+                        }
+                    }
+                    else -> items(filtered, key = { it.id }) { product ->
+                        CatalogProductCard(product, basket.quantity(product.id), language, strings, store.basketLocked) {
+                            store.changeQuantity(product.id, it)
+                        }
                     }
                 }
             }
@@ -386,34 +344,25 @@ private fun CatalogScreen(store: StorefrontViewModel, language: Language, string
     if (accountOpen) {
         store.account?.let { AccountSheet(it, language, strings, onClose = { accountOpen = false }) }
     }
-}
-
-@Composable
-private fun ProductCard(
-    product: Product,
-    quantity: Int,
-    language: Language,
-    strings: Resources,
-    locked: Boolean,
-    add: () -> Unit,
-) {
-    val name = product.name(language)
-    val addLabel = strings.getString(R.string.add_item, name)
-    Card(
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        shape = RoundedCornerShape(16.dp),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(strings.getString(product.category.label), color = Muted, style = MaterialTheme.typography.labelMedium)
-            Text(name, fontWeight = FontWeight.SemiBold)
-            Text(product.packSize, color = Muted, style = MaterialTheme.typography.bodySmall)
-            Text(formatPrice(product.pricePaise.toLong(), language), fontWeight = FontWeight.Bold)
-            Button(
-                onClick = add,
-                enabled = !locked && quantity < 99,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = addLabel },
-                colors = ButtonDefaults.buttonColors(containerColor = GoldWash, contentColor = Navy),
-            ) { Text(strings.getString(R.string.add)) }
+    if (addressOpen && store.deliveryAddressEnabled) {
+        ModalBottomSheet(onDismissRequest = { addressOpen = false }, containerColor = Cream) {
+            LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
+                item {
+                    DeliveryAddressSection(
+                        strings = strings,
+                        address = store.deliveryAddress,
+                        locationMessage = store.locationMessage,
+                        locationVerified = store.locationVerified,
+                        checking = store.locationMessage == R.string.location_checking,
+                        locked = store.basketLocked,
+                        onCheckLocation = checkLocation,
+                        onConfirm = {
+                            store.confirmDeliveryAddress(it)
+                            addressOpen = false
+                        },
+                    )
+                }
+            }
         }
     }
 }
@@ -467,26 +416,14 @@ private fun BasketContents(
         } else {
             items(lines, key = { it.id }) { product ->
                 val name = product.name(language)
-                val remove = strings.getString(R.string.remove_item, name)
-                val add = strings.getString(R.string.add_item, name)
                 val count = basket.quantity(product.id)
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text(name, fontWeight = FontWeight.SemiBold)
                         Text(formatPrice(product.pricePaise.toLong(), language), color = Muted)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(
-                                onClick = { store.changeQuantity(product.id, -1) },
-                                enabled = !store.basketLocked,
-                                modifier = Modifier.semantics { contentDescription = remove },
-                            ) { Text("−") }
-                            Text(count.toString())
-                            TextButton(
-                                onClick = { store.changeQuantity(product.id, 1) },
-                                enabled = !store.basketLocked && count < 99,
-                                modifier = Modifier.semantics { contentDescription = add },
-                            ) { Text("+") }
-                        }
+                        CatalogQuantity(product.id, name, count, strings, store.basketLocked,
+                            adjust = { store.changeQuantity(product.id, it) },
+                            modifier = Modifier.widthIn(max = 164.dp), tagPrefix = "basket-")
                     }
                 }
             }
