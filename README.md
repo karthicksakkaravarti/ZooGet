@@ -42,7 +42,15 @@ Set the project URL and publishable key together for each storefront. Copy the r
 | Next.js | `apps/web/.env.local` | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` |
 | Expo | `apps/mobile/.env.local` | `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` |
 
-These client variables are public by design. Keep database passwords, secret keys, service-role keys, and deployment credentials out of this repository and client builds. Configure Supabase phone authentication and its SMS provider before testing OTP on the staging app.
+These client variables are public by design. Keep database passwords, secret keys, service-role keys, and deployment credentials out of this repository and client builds.
+
+### Phone sign-in for rollout
+
+Supabase Auth issues and verifies the OTP. The signed `send-sms` Edge Function sends it through the approved MSG91 SMS flow template. The ZooGet staging project rejects SMS dispatch. Rehearse provider acceptance and retry handling with `node --test supabase/functions/tests/auth-sms.test.ts` after installing workspace dependencies. [Supabase Send SMS Hook](https://supabase.com/docs/guides/auth/auth-hooks/send-sms-hook) · [MSG91 Send SMS](https://docs.msg91.com/en/sms/send-sms)
+
+When live SMS is approved, apply `20261210002500_auth_sms_delivery.sql` and deploy `send-sms` to the approved production project. In that project's Edge Function secrets, set `ZOOGET_MSG91_AUTH_PROJECT_URL` to the exact project API origin, `ZOOGET_AUTH_SMS_HOOK_SECRET` to the Supabase-generated `v1,whsec_…` signing secret, and `MSG91_AUTH_KEY`, `MSG91_AUTH_SMS_TEMPLATE_ID`, and `MSG91_AUTH_SMS_OTP_VARIABLE` to the approved MSG91 credentials and template settings. Register the project's `/functions/v1/send-sms` URL as its Send SMS hook using the same signing secret. Set `ZOOGET_ENABLE_MSG91_AUTH_SMS` to `1` for the approved rollout. Remove the flag and disable the hook to stop dispatch.
+
+Verify sign-in with an approved physical-device test number and confirm handset delivery using MSG91's delivery reports. The Edge Function logs provider acceptance, rejection, and throttling without logging phone numbers or OTPs. The private replay ledger stores a hashed delivery identifier, state, and timestamp.
 
 ### Checkout reservations
 
