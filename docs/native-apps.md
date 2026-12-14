@@ -43,6 +43,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 For staging, pass `ZOOGET_SUPABASE_URL` and `ZOOGET_SUPABASE_PUBLISHABLE_KEY` as Xcode build settings for iOS or export them as environment variables before running Gradle for Android. Supply both together. The native apps use the existing city-center catalog and coverage RPCs.
 
+## Verify the iPhone storefront
+
+Sign in to the staging build and choose the delivery address. Search or pick a category, then use **Add**, **−**, and **+** on a product card. Confirm that the basket count and item subtotal update together. Open the basket, check the address and quantities, and complete a Razorpay Test Mode order. Repeat shopping with the Tamil language toggle and check the layout at a larger Dynamic Type size.
+
+In [Hub Operations](https://zoo-get.vercel.app/operations), open **Products**, edit the SKU, and enter a direct public HTTPS image link in **Product photo URL**. Use an approved photo of the exact item and save. Refresh the iPhone storefront to see the change. Clear the field to remove the catalog photo. The staging build includes illustrative photos for its four sample SKUs.
+
 ## Verify Expo checkout and payment recovery
 
 Use the **ZooGet Expo** comparison app with bundle ID `app.zooget.customer.expo`. For Android, use Node 24, the Android SDK and NDK versions declared by React Native, and the existing emulator. Set the exact staging Supabase URL and publishable key in `apps/mobile/.env.local`. Enable `EXPO_PUBLIC_ENABLE_STAGING_EMAIL_SIGN_IN=1`, `EXPO_PUBLIC_ENABLE_DELIVERY_ADDRESS=1`, and `EXPO_PUBLIC_ENABLE_STAGING_RAZORPAY_CHECKOUT=1`. From `apps/mobile`, run `pnpm exec expo run:android` to generate and launch the custom build. This build includes the native Razorpay module. [Expo development builds](https://docs.expo.dev/develop/development-builds/introduction/) [Razorpay React Native SDK](https://github.com/razorpay/react-native-razorpay)

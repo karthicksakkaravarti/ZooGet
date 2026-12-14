@@ -116,11 +116,12 @@ struct CheckoutCopy {
 struct StorefrontCopy {
     let area: String
     let preview: String
-    let title: String
-    let subtitle: String
+    let deliverTo: String
     let checkLocation: String
+    let categories: String
     let catalog: String
     let search: String
+    let clearSearch: String
     let add: String
     let remove: String
     let basket: String
@@ -140,11 +141,12 @@ struct StorefrontCopy {
     static let english = Self(
         area: "Ramanathapuram city center",
         preview: "Sample catalog",
-        title: "Groceries for the city center",
-        subtitle: "Browse everyday essentials for our first delivery area.",
+        deliverTo: "Deliver to",
         checkLocation: "Check my location",
+        categories: "Shop by category",
         catalog: "Shop essentials",
         search: "Search groceries",
+        clearSearch: "Clear search",
         add: "Add",
         remove: "Remove",
         basket: "Basket",
@@ -165,11 +167,12 @@ struct StorefrontCopy {
     static let tamil = Self(
         area: "இராமநாதபுரம் நகர மையம்",
         preview: "மாதிரி பட்டியல்",
-        title: "நகர மையத்திற்கான மளிகை",
-        subtitle: "எங்கள் முதல் விநியோகப் பகுதிக்கான அத்தியாவசியப் பொருட்களைப் பாருங்கள்.",
+        deliverTo: "விநியோக இடம்",
         checkLocation: "என் இருப்பிடத்தைச் சரிபார்",
+        categories: "வகை வாரியாக வாங்குங்கள்",
         catalog: "அத்தியாவசியப் பொருட்கள்",
         search: "மளிகைப் பொருட்களைத் தேடுங்கள்",
+        clearSearch: "தேடலை அழி",
         add: "சேர்",
         remove: "நீக்கு",
         basket: "கூடை",

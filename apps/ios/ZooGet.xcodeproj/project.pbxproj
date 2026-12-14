@@ -40,6 +40,7 @@
 		91EF87A3EB1AD2B055FA685A /* PilotCheckoutQuote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03A73E3D9F0554927987F4E0 /* PilotCheckoutQuote.swift */; };
 		97CDB1AB00C8BA2CD521E4A3 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = DA06AC2D8452271149F7867F /* PrivacyInfo.xcprivacy */; };
 		9A01F683B6BDD0AD77DD6AB9 /* StagingTestOrder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 078105E5D281C47CF02234CB /* StagingTestOrder.swift */; };
+		A0D3A26BDF296AB1FB49A171 /* StorefrontProductPhoto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EEACDFFB0DC6EC5CF1D8860 /* StorefrontProductPhoto.swift */; };
 		A479403E4B2464FD2468A8CB /* PhoneAccountModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11A065F9BB9F86ECC90C5792 /* PhoneAccountModel.swift */; };
 		A4A645D36DACEA5C627FA17A /* StagingTestOrderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6717DD03DCCFD1BF71D24836 /* StagingTestOrderTests.swift */; };
 		ABED9B346A5FB7CC913D423A /* StorefrontModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81F9342D0E6D2F8465318D28 /* StorefrontModel.swift */; };
@@ -57,6 +58,7 @@
 		DD0F994730820B73BE6EE8F7 /* StorefrontFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E041589BDCDBF800D25E33C /* StorefrontFixture.swift */; };
 		EC0A36DAB30A5352E93EDF36 /* Brand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 312D7ACF00EA14227C87C6C4 /* Brand.swift */; };
 		ECAC0D6838237AABD0351AFA /* PhoneAccountModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11A065F9BB9F86ECC90C5792 /* PhoneAccountModel.swift */; };
+		EF0D150C70F046BBEB86AD56 /* StorefrontCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C143CE386C00EA056B0C27B9 /* StorefrontCatalogTests.swift */; };
 		F06C74495900127BE41FAAFE /* BasketView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F48786719501DE603FBC1708 /* BasketView.swift */; };
 		FA944782D8D0832B44B973C1 /* CustomerOrdersTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36E10C7FFB89368E98D0A190 /* CustomerOrdersTests.swift */; };
 		FB77AF648D380CBEDEBA7FCB /* PhoneSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6B412E81BF288155884FE48 /* PhoneSessionStore.swift */; };
@@ -96,6 +98,7 @@
 		11A065F9BB9F86ECC90C5792 /* PhoneAccountModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAccountModel.swift; sourceTree = "<group>"; };
 		1537BA6F9072716EAD5D914A /* CustomerOrderAftercare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomerOrderAftercare.swift; sourceTree = "<group>"; };
 		19566AE9F844A26BD60C6D93 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		1EEACDFFB0DC6EC5CF1D8860 /* StorefrontProductPhoto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontProductPhoto.swift; sourceTree = "<group>"; };
 		24DBCA367B7535D4B7FB3449 /* ZooGetApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZooGetApp.swift; sourceTree = "<group>"; };
 		2A02A42311A5B6E92168BC6D /* RazorpayTestPaymentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RazorpayTestPaymentTests.swift; sourceTree = "<group>"; };
 		30A7AA1BE1E96C2D159E0ACC /* DeliveryClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryClientTests.swift; sourceTree = "<group>"; };
@@ -127,6 +130,7 @@
 		B7E96E92DCBFE00A90D20D45 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		BA1B91600E1AE46BF63FAF7B /* StorefrontEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontEntryView.swift; sourceTree = "<group>"; };
 		BA7445F6B77C1BCF699079C7 /* DeliveryWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryWorkspace.swift; sourceTree = "<group>"; };
+		C143CE386C00EA056B0C27B9 /* StorefrontCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontCatalogTests.swift; sourceTree = "<group>"; };
 		C84B79B2A1DD34FEECF3EAFE /* ZooGetUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ZooGetUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		CFF49EB5CAA304C3EF59529F /* ZooGetDeliveryTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ZooGetDeliveryTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D6B412E81BF288155884FE48 /* PhoneSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSessionStore.swift; sourceTree = "<group>"; };
@@ -197,6 +201,7 @@
 				BA1B91600E1AE46BF63FAF7B /* StorefrontEntryView.swift */,
 				4E041589BDCDBF800D25E33C /* StorefrontFixture.swift */,
 				81F9342D0E6D2F8465318D28 /* StorefrontModel.swift */,
+				1EEACDFFB0DC6EC5CF1D8860 /* StorefrontProductPhoto.swift */,
 				47593A2D0001B79CE4EA4F6F /* StorefrontView.swift */,
 				24DBCA367B7535D4B7FB3449 /* ZooGetApp.swift */,
 				78CD1A17513393C446C96D45 /* ZooGetHTTPTransport.swift */,
@@ -248,6 +253,7 @@
 				E1AA4B0FEBC61FF79E982BDD /* PhoneAccountTests.swift */,
 				2A02A42311A5B6E92168BC6D /* RazorpayTestPaymentTests.swift */,
 				6717DD03DCCFD1BF71D24836 /* StagingTestOrderTests.swift */,
+				C143CE386C00EA056B0C27B9 /* StorefrontCatalogTests.swift */,
 			);
 			path = ZooGetTests;
 			sourceTree = "<group>";
@@ -528,6 +534,7 @@
 				D2CACA1F20CF9956043D60EE /* PhoneAccountTests.swift in Sources */,
 				0F6AC78BE23FE217372FE8E8 /* RazorpayTestPaymentTests.swift in Sources */,
 				A4A645D36DACEA5C627FA17A /* StagingTestOrderTests.swift in Sources */,
+				EF0D150C70F046BBEB86AD56 /* StorefrontCatalogTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -569,6 +576,7 @@
 				34F3DD3A7FB1EFC537532543 /* StorefrontEntryView.swift in Sources */,
 				DD0F994730820B73BE6EE8F7 /* StorefrontFixture.swift in Sources */,
 				ABED9B346A5FB7CC913D423A /* StorefrontModel.swift in Sources */,
+				A0D3A26BDF296AB1FB49A171 /* StorefrontProductPhoto.swift in Sources */,
 				8EA84346D9576968B79D88EC /* StorefrontView.swift in Sources */,
 				5CA4D6C13B1DBB149CCD17C4 /* ZooGetApp.swift in Sources */,
 				61C961C957BAFF0C0EFEAFE6 /* ZooGetHTTPTransport.swift in Sources */,

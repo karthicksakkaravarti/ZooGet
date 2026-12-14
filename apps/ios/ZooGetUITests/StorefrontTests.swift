@@ -490,12 +490,10 @@ final class StorefrontTests: XCTestCase {
         app.buttons["delivery-check"].tap()
         XCTAssertTrue(app.staticTexts["delivery-result"].exists)
 
-        app.swipeUp()
         app.buttons["category-produce"].tap()
         let search = app.textFields["catalog-search"]
         search.tap()
-        search.typeText("tom")
-        app.swipeUp()
+        search.typeText("tom\n")
 
         let add = app.buttons["add-tomatoes"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
@@ -514,6 +512,37 @@ final class StorefrontTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["தக்காளி"].waitForExistence(timeout: 5))
         app.buttons["remove-tomatoes"].tap()
         XCTAssertTrue(app.staticTexts["உங்கள் கூடை காலியாக உள்ளது."].exists)
+    }
+
+    @MainActor
+    func testStorefrontQuantityControlsKeepTheBasketSubtotalInSync() {
+        let app = launch("--uitest")
+        defer { app.terminate() }
+
+        let produce = app.buttons["category-produce"]
+        XCTAssertTrue(produce.waitForExistence(timeout: 5))
+        produce.tap()
+        let add = app.buttons["add-tomatoes"]
+        if !add.isHittable { app.swipeUp() }
+        XCTAssertEqual(add.label, "Add Tomatoes")
+        add.tap()
+        let quantity = app.staticTexts["quick-quantity-tomatoes"]
+        XCTAssertTrue(quantity.waitForExistence(timeout: 5))
+        XCTAssertEqual(quantity.label, "Tomatoes, 1")
+        add.tap()
+        XCTAssertEqual(quantity.label, "Tomatoes, 2")
+        let basket = app.buttons["open-basket"]
+        XCTAssertTrue(basket.label.contains("Basket (2)"))
+        XCTAssertTrue(basket.label.contains("₹56"))
+
+        let remove = app.buttons["quick-remove-tomatoes"]
+        XCTAssertEqual(remove.label, "Remove Tomatoes")
+        remove.tap()
+        XCTAssertTrue(basket.label.contains("₹28"))
+        remove.tap()
+        XCTAssertFalse(quantity.exists)
+        XCTAssertTrue(add.exists)
+        XCTAssertTrue(basket.label.contains("Basket (0)"))
     }
 
     @MainActor

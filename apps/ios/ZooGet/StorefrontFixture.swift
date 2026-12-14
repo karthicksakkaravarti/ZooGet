@@ -90,7 +90,8 @@ enum StorefrontFixture {
             result = (200, session)
         case ("/auth/v1/logout", "scope=local") where authenticated:
             result = (204, "")
-        case ("/rest/v1/rpc/storefront_catalog_v1", nil) where authenticated:
+        case ("/rest/v1/rpc/storefront_catalog_v1", nil) where authenticated,
+             ("/rest/v1/rpc/storefront_catalog_v2", nil) where authenticated:
             result = (200, await catalogResponse())
         case ("/rest/v1/rpc/check_serviceability_v1", nil) where authenticated && checkoutFixture:
             result = (200, #"[{"serviceable":true}]"#)
@@ -163,14 +164,14 @@ enum StorefrontFixture {
     @MainActor private static func catalogResponse() -> String {
         if checkoutFixture {
             return """
-            [{"id":"\(checkoutProductID)","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"}]
+            [{"id":"\(checkoutProductID)","slug":"tomatoes","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"}]
             """
         }
         if restockingCatalog, !didReadCatalog {
             didReadCatalog = true
             return "[]"
         }
-        return #"[{"id":"tomatoes","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"}]"#
+        return #"[{"id":"tomatoes","slug":"tomatoes","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"}]"#
     }
 
     @MainActor private static func placeTestOrder() -> (Int, String) {

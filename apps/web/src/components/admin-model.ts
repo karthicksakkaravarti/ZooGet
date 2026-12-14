@@ -13,6 +13,7 @@ export type AdminProduct = {
   name_ta: string;
   pack_size: string;
   category: AdminCategory;
+  image_url?: string | null;
   price_paise: number;
   available_units: number;
   enabled: boolean;
@@ -27,7 +28,7 @@ export type AdminArea = {
 };
 
 export const adminErrorCodes = [
-  "forbidden", "stale_product", "duplicate_slug", "invalid_product", "insufficient_stock",
+  "forbidden", "stale_product", "duplicate_slug", "invalid_product", "invalid_product_image", "insufficient_stock",
   "product_shared", "lot_not_eligible", "product_recall_hold", "stale_area", "invalid_polygon", "legacy_zones_active"
 ] as const;
 export type AdminErrorCode = typeof adminErrorCodes[number] | "unknown";

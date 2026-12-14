@@ -22,6 +22,16 @@ export type CatalogProduct = {
   category: "pantry" | "produce" | "household";
 };
 
+export const maxProductImageUrlLength = 512;
+
+const productImageUrl = /^https:\/\/(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}\/(?:[A-Za-z0-9._~!$&'()*+,;=:@/-]|%[A-Fa-f0-9]{2})+$/;
+const privateProductImageHost = /^https:\/\/[^/]+\.(?:local|localhost|internal)\//i;
+
+export function isProductImageUrl(value: string): boolean {
+  return value.length <= maxProductImageUrlLength && value === value.trim() &&
+    productImageUrl.test(value) && !privateProductImageHost.test(value);
+}
+
 export type CheckoutRequest = {
   latitude: number;
   longitude: number;

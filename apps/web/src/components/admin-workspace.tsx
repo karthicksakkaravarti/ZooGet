@@ -1,7 +1,7 @@
 "use client";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { formatPrice, type Language } from "@zooget/core";
+import { formatPrice, isProductImageUrl, maxProductImageUrlLength, type Language } from "@zooget/core";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AdminBoundaryMap } from "./admin-boundary-map";
 import { adminCopy, type AdminLabels } from "./admin-copy";
@@ -142,9 +142,14 @@ function ProductEditor({ client, hubSlug, labels, product, close, onSaved }: Sha
     const slug = read("slug") || productSlug(nameEn);
     const price = paiseFromRupees(read("price"));
     const stock = stockFromInput(read("available_units"));
+    const imageUrl = read("image_url");
     if (slug.length > 80 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || price === null || stock === null ||
         !nameEn || !read("name_ta") || !read("pack_size")) {
       setError("invalid_product");
+      return;
+    }
+    if (imageUrl && !isProductImageUrl(imageUrl)) {
+      setError("invalid_product_image");
       return;
     }
 
@@ -157,7 +162,7 @@ function ProductEditor({ client, hubSlug, labels, product, close, onSaved }: Sha
         p_product: {
           id: product?.id ?? null, revision: product?.revision ?? null, slug,
           name_en: nameEn, name_ta: read("name_ta"), pack_size: read("pack_size"), category: read("category"),
-          price_paise: price, available_units: stock, enabled: fields.has("enabled")
+          price_paise: price, available_units: stock, enabled: fields.has("enabled"), image_url: imageUrl || null
         }
       });
       if (failure || !data) setError(adminError(failure?.message));
@@ -198,6 +203,12 @@ function ProductEditor({ client, hubSlug, labels, product, close, onSaved }: Sha
           defaultValue={product?.slug} readOnly={!!product} disabled={saving} />
         {!product && <span className="admin-help">{labels.slugHelp}</span>}
       </label>
+      <label className="admin-field">{labels.productImage}
+        <input name="image_url" inputMode="url" autoCapitalize="none" spellCheck={false}
+          aria-describedby="admin-product-image-help" maxLength={maxProductImageUrlLength}
+          defaultValue={product?.image_url ?? undefined} disabled={saving} />
+      </label>
+      <p className="admin-help" id="admin-product-image-help">{labels.productImageHelp}</p>
       <div>
         <label className="admin-checkbox"><input type="checkbox" name="enabled" defaultChecked={product?.enabled ?? false} disabled={saving} />
           {labels.listProduct}

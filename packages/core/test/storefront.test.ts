@@ -1,8 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cityCenterHubSlug, createStorefrontClient, formatPrice } from "../src/index.ts";
+import { cityCenterHubSlug, createStorefrontClient, formatPrice, isProductImageUrl } from "../src/index.ts";
 
 const storefront = createStorefrontClient({ url: "https://example.invalid/", publishableKey: "sb_publishable_test" });
+
+test("admin product photo links require an HTTPS hostname and a direct public path", () => {
+  assert.ok(isProductImageUrl("https://media.example.com/catalog/ponni%20rice.webp"));
+  assert.ok(isProductImageUrl("https://zoo-get.vercel.app/catalog/rice@2x.png"));
+  for (const value of [
+    "http://media.example.com/product.webp",
+    "https://user:secret@media.example.com/product.webp",
+    "https://media.example.com:8080/product.webp",
+    "https://media.example.com/product.webp?token=secret",
+    "https://media.example.com/product.webp#fragment",
+    "https://media.example.com/",
+    "https://images.Internal/product.webp",
+    "https://127.0.0.1/product.webp",
+    "https://media.example.com/product.webp\n",
+    "https://media.example.com/product%co.webp",
+    `https://media.example.com/${"x".repeat(512)}`
+  ]) assert.equal(isProductImageUrl(value), false, value);
+});
 
 test("catalog reads only the city-center hub and translates database fields", async (context) => {
   const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json([{

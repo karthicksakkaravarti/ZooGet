@@ -9,19 +9,55 @@ enum Category: String, CaseIterable, Decodable, Identifiable {
 
 struct Product: Decodable, Identifiable {
     let id: String
+    let slug: String?
     let nameEn: String
     let nameTa: String
     let packSize: String
     let pricePaise: Int
     let category: Category
+    let imageURL: URL?
 
     enum CodingKeys: String, CodingKey {
-        case id
+        case id, slug
         case nameEn = "name_en"
         case nameTa = "name_ta"
         case packSize = "pack_size"
         case pricePaise = "price_paise"
         case category
+        case imageURL = "image_url"
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        id = try fields.decode(String.self, forKey: .id)
+        slug = try? fields.decode(String.self, forKey: .slug)
+        nameEn = try fields.decode(String.self, forKey: .nameEn)
+        nameTa = try fields.decode(String.self, forKey: .nameTa)
+        packSize = try fields.decode(String.self, forKey: .packSize)
+        pricePaise = try fields.decode(Int.self, forKey: .pricePaise)
+        category = try fields.decode(Category.self, forKey: .category)
+        imageURL = (try? fields.decode(String.self, forKey: .imageURL)).flatMap(Self.validImageURL)
+    }
+
+    private init(id: String, nameEn: String, nameTa: String, packSize: String, pricePaise: Int, category: Category) {
+        self.id = id
+        slug = id
+        self.nameEn = nameEn
+        self.nameTa = nameTa
+        self.packSize = packSize
+        self.pricePaise = pricePaise
+        self.category = category
+        imageURL = nil
+    }
+
+    private static func validImageURL(_ value: String) -> URL? {
+        let pattern = #"\Ahttps://(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}/(?:[A-Za-z0-9._~!$&'()*+,;=:@/-]|%[A-Fa-f0-9]{2})+\z"#
+        guard value.utf8.count <= 512,
+              value.range(of: pattern, options: .regularExpression) != nil,
+              let url = URL(string: value, encodingInvalidCharacters: false),
+              let suffix = url.host()?.lowercased().split(separator: ".").last,
+              !["local", "localhost", "internal"].contains(suffix) else { return nil }
+        return url
     }
 
     static let samples = [
@@ -138,9 +174,13 @@ struct StorefrontClient {
     }
 
     func catalog(accessToken: String? = nil) async throws -> [Product] {
-        let products: [Product] = try await rpc("storefront_catalog_v1", [
-            "p_hub_slug": "ramanathapuram-city-center"
-        ], accessToken: accessToken)
+        let parameters = ["p_hub_slug": "ramanathapuram-city-center"]
+        let products: [Product]
+        do {
+            products = try await rpc("storefront_catalog_v2", parameters, accessToken: accessToken)
+        } catch StorefrontError.catalogVersionUnavailable {
+            products = try await rpc("storefront_catalog_v1", parameters, accessToken: accessToken)
+        }
         guard products.allSatisfy({ product in
             !product.id.isEmpty && !product.nameEn.isEmpty && !product.nameTa.isEmpty &&
                 !product.packSize.isEmpty && product.pricePaise > 0 &&
@@ -348,6 +388,10 @@ struct StorefrontClient {
         let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse else { throw StorefrontError.requestFailed }
         if !(200..<300).contains(http.statusCode) {
+            if function == "storefront_catalog_v2", http.statusCode == 404,
+               let issue = try? JSONDecoder().decode(RPCError.self, from: data), issue.code == "PGRST202" {
+                throw StorefrontError.catalogVersionUnavailable
+            }
             if ["customer_checkout_quote_v1", "accept_checkout_quote_v1"].contains(function),
                let issue = try? JSONDecoder().decode(RPCError.self, from: data),
                issue.code == "P0001", issue.message == "reservation_expired" {
@@ -402,5 +446,5 @@ struct StorefrontClient {
         let refundAmountPaise: Int
         let cancelledAt: String?
     }
-    private enum StorefrontError: Error { case invalidResponse, requestFailed }
+    private enum StorefrontError: Error { case invalidResponse, requestFailed, catalogVersionUnavailable }
 }
