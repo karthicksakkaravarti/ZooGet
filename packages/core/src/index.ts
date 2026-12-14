@@ -56,6 +56,8 @@ const orderStatuses = ["confirmed", "picking", "packed", "out_for_delivery", "de
 const operationsOverviewQueueKeys = [
   "confirmed", "picking", "packed", "out_for_delivery", "stock_discrepancies", "payment_review", "order_support"
 ] as const;
+const deliveryDeadlineModes = ["razorpay_test", "sandbox"] as const;
+const deliveryDeadlineOpenStatuses = ["confirmed", "picking", "packed", "out_for_delivery"] as const;
 const captureWorkerSchedulerStates = ["active", "paused", "not_registered", "unavailable"] as const;
 const hubRoles = ["picker", "dispatcher", "rider"] as const;
 const fulfillmentActions = ["start_picking", "pack", "assign_rider", "dispatch", "deliver"] as const;
@@ -116,6 +118,34 @@ export type HubOperationsOverview = {
   orderingOpen: boolean;
   queues: { key: OperationsOverviewQueueKey; count: number; oldestAt: string | null }[];
   captureWorker?: CaptureWorkerOverview;
+};
+export type DeliveryDeadlineMode = (typeof deliveryDeadlineModes)[number];
+export type DeliveryDeadlineSample = {
+  mode: DeliveryDeadlineMode;
+  accepted: number;
+  onTime: number;
+  late: number;
+  cancelled: number;
+  openOverdue: number;
+  openWithinWindow: number;
+  unverified: number;
+};
+export type HubDeliveryDeadlines = {
+  observedAt: string;
+  serviceDate: string;
+  deadlineMinutes: 20;
+  unmeasuredAccepted: number;
+  samples: DeliveryDeadlineSample[];
+  overdue: {
+    count: number;
+    oldestDeadlineAt: string | null;
+    orders: {
+      orderReference: string;
+      mode: DeliveryDeadlineMode;
+      status: (typeof deliveryDeadlineOpenStatuses)[number];
+      deadlineAt: string;
+    }[];
+  };
 };
 export type HubRole = (typeof hubRoles)[number];
 export type FulfillmentAction = (typeof fulfillmentActions)[number];
@@ -800,6 +830,76 @@ function parseOperationsOverview(data: unknown, hasCaptureWorker: boolean): HubO
     observedAt: observed_at, orderingOpen: ordering_open, queues: rows,
     ...(hasCaptureWorker && { captureWorker: parseCaptureWorkerOverview(data.capture_worker, observed_at) })
   };
+}
+
+export function formatIstServiceDate(value: Date): string {
+  const formatter = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit"
+  });
+  const parts = Object.fromEntries(formatter.formatToParts(value).map(({ type, value }) => [type, value]));
+  return `${parts.year.padStart(4, "0")}-${parts.month}-${parts.day}`;
+}
+
+function isServiceDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000")) return false;
+  const midnight = `${value}T00:00:00Z`;
+  return isTimestamp(midnight) && new Date(midnight).toISOString().slice(0, 10) === value;
+}
+
+function isDeliveryDeadlineTimestamp(value: unknown): value is string {
+  return isTimestamp(value) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value);
+}
+
+function parseDeliveryDeadlineSample(data: unknown, mode: DeliveryDeadlineMode): DeliveryDeadlineSample {
+  if (!isRecord(data) || Object.keys(data).length !== 8 || data.mode !== mode) {
+    throw new Error("Invalid delivery deadline sample");
+  }
+  const { accepted, on_time, late, cancelled, open_overdue, open_within_window, unverified } = data;
+  if (!isCount(accepted) || !isCount(on_time) || !isCount(late) || !isCount(cancelled) ||
+      !isCount(open_overdue) || !isCount(open_within_window) || !isCount(unverified) ||
+      accepted !== on_time + late + cancelled + open_overdue + open_within_window + unverified) {
+    throw new Error("Invalid delivery deadline counts");
+  }
+  return { mode, accepted, onTime: on_time, late, cancelled, openOverdue: open_overdue, openWithinWindow: open_within_window, unverified };
+}
+
+function parseDeliveryDeadlineBacklog(data: unknown, observedAt: string): HubDeliveryDeadlines["overdue"] {
+  if (!isRecord(data) || Object.keys(data).length !== 3) throw new Error("Invalid overdue deliveries");
+  const { count, oldest_deadline_at, orders } = data;
+  if (!isCount(count) || !Array.isArray(orders) || orders.length !== Math.min(count, 10) ||
+      (count === 0 ? oldest_deadline_at !== null : !isDeliveryDeadlineTimestamp(oldest_deadline_at))) {
+    throw new Error("Invalid overdue deliveries");
+  }
+  const observed = Date.parse(observedAt);
+  const oldest = Date.parse(typeof oldest_deadline_at === "string" ? oldest_deadline_at : observedAt);
+  const parsed = orders.map(data => {
+    if (!isRecord(data) || Object.keys(data).length !== 4) throw new Error("Invalid overdue delivery");
+    const { order_reference, mode, status, deadline_at } = data;
+    if (typeof order_reference !== "string" || !/^[0-9A-F]{8}$/.test(order_reference) ||
+        !isMember(mode, deliveryDeadlineModes) || !isMember(status, deliveryDeadlineOpenStatuses) ||
+        !isDeliveryDeadlineTimestamp(deadline_at) || Date.parse(deadline_at) > observed || Date.parse(deadline_at) < oldest) {
+      throw new Error("Invalid overdue delivery");
+    }
+    return { orderReference: order_reference, mode, status, deadlineAt: deadline_at };
+  });
+  if (parsed.length && Date.parse(parsed[0].deadlineAt) !== oldest) throw new Error("Invalid oldest delivery deadline");
+  return { count, oldestDeadlineAt: typeof oldest_deadline_at === "string" ? oldest_deadline_at : null, orders: parsed };
+}
+
+function parseHubDeliveryDeadlines(data: unknown, selectedDate: string | null): HubDeliveryDeadlines {
+  if (!isRecord(data) || Object.keys(data).length !== 6) throw new Error("Invalid delivery deadlines");
+  const { observed_at, service_date, deadline_minutes, unmeasured_accepted, samples, overdue } = data;
+  if (!isDeliveryDeadlineTimestamp(observed_at) || !isServiceDate(service_date) ||
+      deadline_minutes !== 20 || !isCount(unmeasured_accepted) || !Array.isArray(samples) ||
+      samples.length !== deliveryDeadlineModes.length) {
+    throw new Error("Invalid delivery deadlines");
+  }
+  const observedDay = formatIstServiceDate(new Date(observed_at));
+  if (service_date !== (selectedDate ?? observedDay) || service_date > observedDay) throw new Error("Invalid service date");
+  return { observedAt: observed_at, serviceDate: service_date, deadlineMinutes: deadline_minutes,
+    unmeasuredAccepted: unmeasured_accepted,
+    samples: deliveryDeadlineModes.map((mode, index) => parseDeliveryDeadlineSample(samples[index], mode)),
+    overdue: parseDeliveryDeadlineBacklog(overdue, observed_at) };
 }
 
 function parseCheckoutControl(data: unknown): HubCheckoutControl {
@@ -1526,6 +1626,16 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
       const legacy = await postJson("/rest/v1/rpc/hub_operations_overview_v1", args, accessToken);
       if (!legacy.ok) throw new Error("Operations overview request failed");
       return parseOperationsOverview(legacy.data, false);
+    },
+
+    async getHubDeliveryDeadlines(serviceDate: string | null, accessToken: string): Promise<HubDeliveryDeadlines> {
+      if (!accessToken || base !== stagingProjectUrl) throw new Error("Delivery deadlines unavailable");
+      if (serviceDate !== null && !isServiceDate(serviceDate)) throw new Error("Invalid service date");
+      const { ok, data } = await postJson("/rest/v1/rpc/hub_delivery_deadlines_v1", {
+        p_hub_slug: cityCenterHubSlug, p_service_date: serviceDate
+      }, accessToken);
+      if (!ok) throw new Error("Delivery deadlines request failed");
+      return parseHubDeliveryDeadlines(data, serviceDate);
     },
 
     setHubCheckoutControl({ checkoutEnabled, expectedRevision, requestId, reason }: CheckoutControlRequest, accessToken: string) {

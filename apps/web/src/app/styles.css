@@ -150,6 +150,18 @@ dialog::backdrop { background: rgb(11 34 69 / 55%); }
 .operation-overview-queue dd { margin: 3px 0 0; font-size: 13px; }
 .operation-overview-queue .operation-overview-count { font-size: 24px; font-weight: 750; font-variant-numeric: tabular-nums; }
 .operation-overview-link { min-height: 44px; padding: 0; border: 0; background: none; color: var(--navy); font: inherit; text-align: start; text-decoration: underline; text-underline-offset: 3px; }
+.operation-delivery-deadlines { width: 100%; gap: 12px; }
+.operation-deadline-samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 12px; }
+.operation-deadline-sample { grid-template-rows: auto 1fr; gap: 12px; background: var(--cream); }
+.operation-deadline-sample dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+.operation-deadline-rate { grid-column: 1 / -1; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.operation-deadline-rate span { font-size: 16px; white-space: nowrap; }
+.operation-deadline-warning { padding: 9px 12px; border-radius: 8px; background: var(--gold-wash); font-size: 14px; }
+.operation-deadline-backlog { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.operation-deadline-backlog h4 { margin: 0; }
+.operation-deadline-backlog p, .operation-deadline-backlog li { font-size: 14px; }
+.operation-deadline-backlog ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.operation-deadline-backlog li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 8px 0; border-top: 1px solid var(--line); }
 .operation-test-label { padding: 4px 8px; border-radius: 6px; background: var(--navy-wash); font-size: 12px; font-weight: 700; }
 .operation-assignment { color: var(--muted); font-size: 14px; }
 .operation-assignment strong { color: var(--navy); }

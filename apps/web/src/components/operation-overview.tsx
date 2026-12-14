@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { createStorefrontClient, HubOperationsOverview, Language, OperationsOverviewQueueKey } from "@zooget/core";
 import { copy } from "./copy";
+import { DeliveryDeadlines } from "./operation-delivery-deadlines";
 
 export const operationsOverviewCopy = {
   en: {
@@ -92,8 +93,7 @@ export function OperationsOverview({ storefront, accessToken, language, sectionL
   const overview = snapshot.state === "ready" ? snapshot.overview : undefined;
   const worker = overview?.captureWorker;
   const workerLabels = labels.captureWorker;
-  return <section className="operation-queue" aria-labelledby="operations-overview-title"
-    aria-busy={snapshot.state === "loading"}>
+  return <section className="operation-queue" aria-labelledby="operations-overview-title">
     <div className="operation-card-heading operation-overview-heading">
       <h2 id="operations-overview-title">{labels.title}</h2>
       <button type="button" className="quiet" onClick={refresh} disabled={snapshot.state === "loading"}>{labels.refresh}</button>
@@ -157,5 +157,6 @@ export function OperationsOverview({ storefront, accessToken, language, sectionL
         })}
       </ul>
     </>}
+    <DeliveryDeadlines storefront={storefront} accessToken={accessToken} language={language} />
   </section>;
 }

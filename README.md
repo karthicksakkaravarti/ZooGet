@@ -175,6 +175,14 @@ Apply `20261210001700_staging_operations_overview.sql` to ZooGet staging. In [Hu
 
 Use **Refresh overview** to request a new snapshot. Open the linked staff sections to work individual cases. At launch readiness review, verify that the view matches the ledgers and test the separate checkout, webhook, worker, and delivery alerts with their on-call owners.
 
+### Staging delivery deadlines
+
+Apply `20261210002400_staging_delivery_deadlines.sql` and open **Delivery deadlines** under **Operations overview** in [Hub Operations](https://zoo-get.vercel.app/operations). Select the Indian Standard Time day on which orders were accepted. The report keeps Razorpay Test Mode and no-charge sandbox orders in separate cohorts. The active overdue queue spans acceptance days and shows up to ten references, oldest first.
+
+The server snapshots a 20-minute deadline for orders with a confirmed staging payment record. It starts the clock at the confirmed capture's server receipt time or an earlier matching, durable signed Test Mode webhook receipt, when available at the time of the snapshot. This includes queue delay when the signed receipt arrived first. Delivery completion uses a successful PIN handoff record. A handoff at the exact deadline is on time. Cancelled accepted orders remain in the denominator as misses. Missing payment and handoff evidence is visible in the report.
+
+Before the paid pilot, reconcile the dashboard against the capture and handoff ledgers and work the oldest overdue example in the staffed rehearsal. Use declared paid-pilot dates, verified paid orders, and the approved pilot scoring procedure for the 90% gate. Test Mode and sandbox counts are rehearsal evidence. [QA, Pilot and Launch Checklist](https://docs.google.com/document/d/1Lb_vFd_LCdtdCkX5jYsc8_lLwAZ_2AR0iznvHvxtGoA/edit)
+
 ### Replace a staging delivery partner after dispatch
 
 Apply `20261210001800_staging_delivery_reassignment.sql` to ZooGet staging. Use an **Out for delivery** test order at the Ramanathapuram city-center hub. The dispatcher should verify who has the parcel and arrange its transfer before selecting **Replace delivery partner** in [Hub Operations](https://zoo-get.vercel.app/operations). Select another active partner for the hub and record the reason.
