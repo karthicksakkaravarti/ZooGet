@@ -121,6 +121,7 @@ struct StorefrontCopy {
     let categories: String
     let catalog: String
     let search: String
+    let shortSearch: String
     let clearSearch: String
     let add: String
     let remove: String
@@ -146,6 +147,7 @@ struct StorefrontCopy {
         categories: "Shop by category",
         catalog: "Shop essentials",
         search: "Search groceries",
+        shortSearch: "Search",
         clearSearch: "Clear search",
         add: "Add",
         remove: "Remove",
@@ -172,6 +174,7 @@ struct StorefrontCopy {
         categories: "வகை வாரியாக வாங்குங்கள்",
         catalog: "அத்தியாவசியப் பொருட்கள்",
         search: "மளிகைப் பொருட்களைத் தேடுங்கள்",
+        shortSearch: "தேடுங்கள்",
         clearSearch: "தேடலை அழி",
         add: "சேர்",
         remove: "நீக்கு",

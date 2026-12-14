@@ -129,7 +129,7 @@ struct StorefrontView: View {
         if ordersSource != nil {
             toolbarButton(
                 language.ordersTitle,
-                icon: "receipt",
+                icon: "list.bullet.rectangle",
                 identifier: "open-orders"
             ) { ordersPresented = true }
         }
@@ -270,7 +270,9 @@ struct StorefrontView: View {
                 .font(.body.weight(.semibold))
                 .foregroundStyle(Brand.navy)
                 .accessibilityHidden(true)
-            TextField(labels.search, text: $search, prompt: Text(labels.search).foregroundStyle(Brand.muted))
+            let placeholder = typeSize.isAccessibilitySize ? labels.shortSearch : labels.search
+            TextField(labels.search, text: $search, prompt: Text(placeholder).foregroundStyle(Brand.muted))
+                .font(.body)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .focused($searchFocused)
