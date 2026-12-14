@@ -43,9 +43,9 @@ jobs:
         run: |
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
-          "$ANDROID_HOME/emulator/emulator" -accel-check
           system_image="system-images;android-35;google_apis;x86_64"
-          timeout 300 sdkmanager "$system_image"
+          timeout 300 sdkmanager --sdk_root="$ANDROID_HOME" --install emulator "$system_image"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
           printf 'no\n' | avdmanager create avd --name ZooGet_Store_Asset --package "$system_image" --device pixel_6
           if ! command -v magick && ! command -v convert; then
             sudo apt-get update -qq
