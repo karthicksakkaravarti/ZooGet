@@ -32,13 +32,13 @@ function CaseHeading({ summary, labels, date }: { summary: PilotCase; labels: La
   </div>;
 }
 
-export function PilotPaymentExceptions({ client, hubSlug, language }: Props) {
+export function PilotPaymentExceptions({ client, hubSlug, language, initialCaseId }: Props & { initialCaseId?: string }) {
   const labels = pilotPaymentCopy[language];
   const date = dateFormatter(language);
   const [filter, setFilter] = useState({ offset: 0, includeResolved: false });
   const [revision, setRevision] = useState(0);
   const [ledger, setLedger] = useState<Load<ReturnType<typeof parsePilotCases>>>({ state: "loading" });
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState(initialCaseId);
 
   useEffect(() => {
     const active = new AbortController();

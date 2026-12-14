@@ -142,6 +142,15 @@ const reconciliationErrors = [
   "reconciliation_disabled", "reconciliation_unavailable"
 ] as const;
 const reconciliationCheckStatuses = ["matched", "needs_review", "mismatch"] as const;
+const pilotSettlementErrors = [
+  "settlement_disabled", "settlement_unavailable", "settlement_limit", "invalid_request", "forbidden", "unauthorized"
+] as const;
+const pilotSettlementRowKinds = ["payment", "refund", "other"] as const;
+const pilotSettlementRowStatuses = ["matched", "needs_review", "pending"] as const;
+const pilotSettlementReasons = [
+  "ledger_conflict", "missing_refund", "value_mismatch", "adjustment", "on_hold", "awaiting_settlement", "batch_mismatch"
+] as const;
+const pilotSettlementBatchStatuses = ["created", "processed", "failed"] as const;
 export const orderSupportCategories = ["missing_or_damaged", "delivery", "payment", "other"] as const;
 const orderAftercareErrors = [
   "forbidden", "invalid_request", "request_conflict", "ticket_already_open", "aftercare_disabled"
@@ -374,6 +383,48 @@ export type ReconciliationCheck = {
   caseId: string;
   status: (typeof reconciliationCheckStatuses)[number];
   checkedAt: string;
+};
+
+export class PilotSettlementError extends Error {
+  readonly code: (typeof pilotSettlementErrors)[number] | "unknown";
+
+  constructor(code: PilotSettlementError["code"]) {
+    super(code);
+    this.name = "PilotSettlementError";
+    this.code = code;
+  }
+}
+
+export type PilotSettlementRow = {
+  kind: (typeof pilotSettlementRowKinds)[number];
+  caseId: string;
+  status: (typeof pilotSettlementRowStatuses)[number];
+  reason: (typeof pilotSettlementReasons)[number] | null;
+  grossPaise: number;
+  feePaise: number;
+  taxPaise: number;
+  netPaise: number;
+  settlementId: string | null;
+};
+
+export type PilotSettlementBatch = {
+  id: string;
+  utr: string | null;
+  status: (typeof pilotSettlementBatchStatuses)[number];
+  merchantAmountPaise: number;
+  pilotNetPaise: number;
+  unattributedNetPaise: number;
+  mismatch: boolean;
+};
+
+export type PilotSettlementReport = {
+  day: string;
+  currency: "INR";
+  rowCount: number;
+  unattributedRowCount: number;
+  unattributedNetPaise: number;
+  rows: PilotSettlementRow[];
+  batches: PilotSettlementBatch[];
 };
 
 export type InventoryLotReceipt = { productId: string; lotCode: string; supplier: string; units: number };
@@ -1169,6 +1220,70 @@ function parsePaymentReconciliation(data: unknown, day: string): PaymentReconcil
     sandboxNominalPaise: sandbox_nominal_paise, reviewCount: review_count }, entries };
 }
 
+function isSettlementId(value: unknown): value is string {
+  return typeof value === "string" && value === value.trim() && /^setl_[A-Za-z0-9]{1,64}$/.test(value);
+}
+
+function isSignedPaise(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value);
+}
+
+function parsePilotSettlementRow(row: unknown): PilotSettlementRow {
+  if (!isRecord(row)) throw new PilotSettlementError("unknown");
+  const { kind, caseId, status, reason, grossPaise, feePaise, taxPaise, netPaise, settlementId } = row;
+  if (!isMember(kind, pilotSettlementRowKinds) || !isCheckoutQuoteUuid(caseId) ||
+      !isMember(status, pilotSettlementRowStatuses) ||
+      (reason !== null && !isMember(reason, pilotSettlementReasons)) ||
+      (status === "matched" ? reason !== null || settlementId === null : reason === null) ||
+      (settlementId !== null && !isSettlementId(settlementId)) ||
+      !isCount(grossPaise) || !isCount(feePaise) || !isCount(taxPaise) || !isSignedPaise(netPaise)) {
+    throw new PilotSettlementError("unknown");
+  }
+  return { kind, caseId, status, reason, grossPaise, feePaise, taxPaise, netPaise, settlementId };
+}
+
+function parsePilotSettlementBatch(batch: unknown): PilotSettlementBatch {
+  if (!isRecord(batch)) throw new PilotSettlementError("unknown");
+  const { id, utr, status, merchantAmountPaise, pilotNetPaise, unattributedNetPaise, mismatch } = batch;
+  if (!isSettlementId(id) ||
+      (utr !== null && (typeof utr !== "string" || utr !== utr.trim() || !/^[A-Za-z0-9_-]{1,64}$/.test(utr))) ||
+      !isMember(status, pilotSettlementBatchStatuses) || !isCount(merchantAmountPaise) ||
+      !isSignedPaise(pilotNetPaise) || !isSignedPaise(unattributedNetPaise) || typeof mismatch !== "boolean" ||
+      (status === "processed" && !mismatch && BigInt(merchantAmountPaise) !== BigInt(pilotNetPaise) + BigInt(unattributedNetPaise))) {
+    throw new PilotSettlementError("unknown");
+  }
+  return { id, utr, status, merchantAmountPaise, pilotNetPaise, unattributedNetPaise, mismatch };
+}
+
+function parsePilotSettlementReport(data: unknown, day: string): PilotSettlementReport {
+  if (!isRecord(data) || data.day !== day || data.currency !== "INR" ||
+      !isCount(data.rowCount) || data.rowCount > 500 || !isCount(data.unattributedRowCount) ||
+      !isSignedPaise(data.unattributedNetPaise) || !Array.isArray(data.rows) ||
+      (data.rows.length === 0 && data.rowCount !== 0) || (data.unattributedRowCount === 0 && data.unattributedNetPaise !== 0) ||
+      data.rows.length + data.unattributedRowCount !== data.rowCount ||
+      !Array.isArray(data.batches) || data.batches.length > 20) throw new PilotSettlementError("unknown");
+
+  const rows = data.rows.map(parsePilotSettlementRow);
+  const batches = data.batches.map(parsePilotSettlementBatch);
+  const batchesById = new Map(batches.map(batch => [batch.id, batch]));
+  const linkedTotals = new Map<string, bigint>();
+  for (const row of rows) {
+    if (!row.settlementId) continue;
+    const batch = batchesById.get(row.settlementId);
+    if (!batch || (row.status === "matched" && (batch.status !== "processed" || !batch.utr || batch.mismatch))) {
+      throw new PilotSettlementError("unknown");
+    }
+    linkedTotals.set(batch.id, (linkedTotals.get(batch.id) ?? 0n) + BigInt(row.netPaise));
+  }
+  if (batchesById.size !== batches.length ||
+      batches.some(batch => linkedTotals.get(batch.id) !== BigInt(batch.pilotNetPaise)) ||
+      batches.reduce((sum, batch) => sum + BigInt(batch.unattributedNetPaise), 0n) !== BigInt(data.unattributedNetPaise)) {
+    throw new PilotSettlementError("unknown");
+  }
+  return { day, currency: "INR", rowCount: data.rowCount, unattributedRowCount: data.unattributedRowCount,
+    unattributedNetPaise: data.unattributedNetPaise, rows, batches };
+}
+
 function parseInventoryLot(row: unknown): InventoryLot {
   if (!isRecord(row)) throw new ProductRecallError("unknown");
   const {
@@ -1276,8 +1391,8 @@ function parseItemRefundOrder(row: unknown): ItemRefundOrder {
   return { orderId: order_id, createdAt: created_at, subtotalPaise: subtotal_paise, items, refunds };
 }
 
-export function createStorefrontClient({ url, publishableKey, pilotPaymentProjectUrl }: {
-  url: string; publishableKey: string; pilotPaymentProjectUrl?: string;
+export function createStorefrontClient({ url, publishableKey, pilotPaymentProjectUrl, pilotSettlementProjectUrl }: {
+  url: string; publishableKey: string; pilotPaymentProjectUrl?: string; pilotSettlementProjectUrl?: string;
 }) {
   const base = url.replace(/\/+$/, "");
 
@@ -1858,6 +1973,27 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
       } catch (error) {
         if (error instanceof PaymentReconciliationError) throw error;
         throw new PaymentReconciliationError("unknown");
+      }
+    },
+
+    async getPilotSettlementReport(day: string, accessToken: string): Promise<PilotSettlementReport> {
+      if (!accessToken) throw new PilotSettlementError("unauthorized");
+      if (url !== url.trim() || !isPilotCheckoutQuoteEnabled(url, pilotSettlementProjectUrl)) {
+        throw new PilotSettlementError("settlement_disabled");
+      }
+      if (!isServiceDate(day)) throw new PilotSettlementError("invalid_request");
+      try {
+        const { ok, status, data } = await postJson("/functions/v1/pilot-settlement-reconciliation", { day },
+          accessToken, 30_000, "error");
+        if (!ok) {
+          if (status === 401) throw new PilotSettlementError("unauthorized");
+          throw new PilotSettlementError(isRecord(data) && isMember(data.code, pilotSettlementErrors) ?
+            data.code : "unknown");
+        }
+        return parsePilotSettlementReport(data, day);
+      } catch (error) {
+        if (error instanceof PilotSettlementError) throw error;
+        throw new PilotSettlementError("unknown");
       }
     },
 

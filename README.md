@@ -96,6 +96,14 @@ For an eligible late or extra capture, review the full INR amount, enter a reaso
 
 `pilot-capture-refund` uses the approved `ZOOGET_PILOT_RAZORPAY_SUPABASE_URL`, the live Razorpay credentials and the dedicated `ZOOGET_ENABLE_RAZORPAY_PILOT_CAPTURE_REFUNDS=1` setting. Keep that setting unset during staging rehearsals. Before paid rollout, verify the refund operator workflow and settlement reconciliation with finance.
 
+### Pilot settlement reconciliation
+
+Migration `20261210003200_production_pilot_settlement_evidence.sql` lets the settlement Edge Function read verified capture and refund evidence for the active Ramanathapuram city-center admin. Hub Operations shows **Pilot settlements** when `NEXT_PUBLIC_ENABLE_RAZORPAY_PILOT_SETTLEMENTS=true` on the exact approved pilot project. The function `pilot-settlement-reconciliation` uses `ZOOGET_ENABLE_RAZORPAY_PILOT_SETTLEMENTS=1` and the existing approved project and live Razorpay settings. Leave both switches off on staging. Admins can check past settlements while intake is paused.
+
+Select the date of the Razorpay settlement report. The report looks up pilot payments and refunds by provider ID across capture dates, compares their amount and order with ZooGet evidence, and checks each relevant Razorpay batch and UTR. Net is provider credits less debits. The merchant batch amount can include entries outside ZooGet. The report groups those entries into unattributed totals without listing individual transactions. Missing refund evidence, conflicting amounts, and batch discrepancies require review. Reports with more than 500 merchant rows or 20 relevant batches for the selected day return a limit message. [Razorpay settlement report API](https://razorpay.com/docs/api/settlements/fetch-recon) · [Razorpay settlement details API](https://razorpay.com/docs/api/settlements/fetch-with-id)
+
+Finance must compare the merchant batch amount and UTR against the bank statement before signing off a payout. The report reads provider records and displays their status, including payouts that Razorpay has marked processed.
+
 ### Sandbox checkout and orders
 
 Apply the migrations through `20261210000700_staging_razorpay_checkout.sql` and deploy `checkout-payment` and `razorpay-webhook` to the ZooGet staging project. In the Razorpay dashboard's **Test Mode**, generate the API key and create a webhook for `payment.captured` at `https://ylmsejecbgavymaqscjt.supabase.co/functions/v1/razorpay-webhook`. Use a separate signing secret for the webhook. Verify that test payments are captured automatically.

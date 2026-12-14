@@ -19,6 +19,7 @@ import { PaymentReview, paymentReviewCopy } from "./operation-payment-review";
 import { PaymentReconciliationPanel, paymentReconciliationCopy } from "./operation-payment-reconciliation";
 import { PilotPaymentExceptions } from "./operation-pilot-payment-exceptions";
 import { pilotPaymentCopy } from "./operation-pilot-payment-copy";
+import { PilotSettlementPanel, pilotSettlementCopy } from "./operation-pilot-settlements";
 import { RiderReplacement, riderReplacementCopy } from "./operation-rider-replacement";
 import { OrderSupportQueue } from "./operation-order-support";
 import { orderAftercareCopy } from "./order-aftercare";
@@ -27,13 +28,17 @@ import { StockDiscrepancies, StockDiscrepancyReport, stockDiscrepancyCopy } from
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
-const client = url && publishableKey ? createStorefrontClient({ url, publishableKey }) : null;
+const pilotProjectUrl = process.env.NEXT_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL;
+const pilotPaymentExceptionsEnabled = isPilotCheckoutQuoteEnabled(url, pilotProjectUrl);
+const pilotSettlementsEnabled = pilotPaymentExceptionsEnabled && process.env.NEXT_PUBLIC_ENABLE_RAZORPAY_PILOT_SETTLEMENTS === "true";
+const client = url && publishableKey ? createStorefrontClient({
+  url, publishableKey, pilotSettlementProjectUrl: pilotSettlementsEnabled ? pilotProjectUrl : undefined
+}) : null;
 const authClient = url && publishableKey ? createClient(url, publishableKey, {
   auth: { storageKey: "zooget-staff-auth", persistSession: false, detectSessionInUrl: false }
 }) : null;
 const hubSlug = "ramanathapuram-city-center";
 const isStaging = url?.replace(/\/$/, "") === "https://ylmsejecbgavymaqscjt.supabase.co";
-const pilotPaymentExceptionsEnabled = isPilotCheckoutQuoteEnabled(url, process.env.NEXT_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL);
 const allowStaffEmail = process.env.NEXT_PUBLIC_ENABLE_STAGING_STAFF_EMAIL === "true" &&
   (isStaging ||
     (process.env.NODE_ENV === "development" && /^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/?$/.test(url ?? "")));
@@ -346,8 +351,10 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   const [access, setAccess] = useState<"loading" | "admin" | "staff" | "error">("loading");
   const [section, setSection] = useState<
     "overview" | "catalog" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview" |
-    "paymentReconciliation" | "pilotPaymentExceptions" | "stockDiscrepancies" | "productRecalls" | "orderSupport" | "checkoutControls"
+    "paymentReconciliation" | "pilotPaymentExceptions" | "pilotSettlements" | "stockDiscrepancies" | "productRecalls" |
+    "orderSupport" | "checkoutControls"
   >("catalog");
+  const [pilotCaseId, setPilotCaseId] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const labels = workspaceCopy[language];
 
@@ -395,7 +402,15 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   } else if (access === "admin" && isStaging && section === "paymentReconciliation") {
     content = <PaymentReconciliationPanel storefront={storefront} accessToken={session.access_token} language={language} />;
   } else if (access === "admin" && pilotPaymentExceptionsEnabled && section === "pilotPaymentExceptions") {
-    content = <PilotPaymentExceptions client={authClient} hubSlug={hubSlug} language={language} />;
+    content = <PilotPaymentExceptions key={pilotCaseId ?? "queue"} client={authClient} hubSlug={hubSlug}
+      language={language} initialCaseId={pilotCaseId} />;
+  } else if (access === "admin" && pilotSettlementsEnabled && section === "pilotSettlements") {
+    content = <PilotSettlementPanel storefront={storefront} accessToken={session.access_token} language={language}
+      openCase={id => {
+        setPilotCaseId(id);
+        setSection("pilotPaymentExceptions");
+        document.getElementById("staff-section-pilotPaymentExceptions")?.focus();
+      }} />;
   } else if (access === "admin" && isStaging && section === "orderSupport") {
     content = <OrderSupportQueue storefront={storefront} accessToken={session.access_token} language={language} />;
   } else if (access === "admin" && isStaging && section === "stockDiscrepancies") {
@@ -422,8 +437,13 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         onClick={() => setSection("paymentReview")}>{paymentReviewCopy[language].title}</button>}
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "paymentReconciliation"}
         onClick={() => setSection("paymentReconciliation")}>{paymentReconciliationCopy[language].title}</button>}
-      {pilotPaymentExceptionsEnabled && <button type="button" className="quiet" aria-pressed={section === "pilotPaymentExceptions"}
-        onClick={() => setSection("pilotPaymentExceptions")}>{pilotPaymentCopy[language].title}</button>}
+      {pilotPaymentExceptionsEnabled && <button id="staff-section-pilotPaymentExceptions" type="button" className="quiet"
+        aria-pressed={section === "pilotPaymentExceptions"} onClick={() => {
+          setPilotCaseId(undefined);
+          setSection("pilotPaymentExceptions");
+        }}>{pilotPaymentCopy[language].title}</button>}
+      {pilotSettlementsEnabled && <button type="button" className="quiet" aria-pressed={section === "pilotSettlements"}
+        onClick={() => setSection("pilotSettlements")}>{pilotSettlementCopy[language].title}</button>}
       {isStaging && <button id="staff-section-orderSupport" type="button" className="quiet" aria-pressed={section === "orderSupport"}
         onClick={() => setSection("orderSupport")}>{orderAftercareCopy[language].support}</button>}
       {isStaging && <button id="staff-section-stockDiscrepancies" type="button" className="quiet" aria-pressed={section === "stockDiscrepancies"}

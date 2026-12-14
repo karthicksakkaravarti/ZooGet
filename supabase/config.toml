@@ -25,6 +25,9 @@ verify_jwt = false
 [functions.pilot-capture-refund]
 verify_jwt = true
 
+[functions.pilot-settlement-reconciliation]
+verify_jwt = true
+
 [functions.staging-test-checkout]
 verify_jwt = true
 
