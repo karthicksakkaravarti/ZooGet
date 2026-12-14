@@ -372,6 +372,18 @@ On the ZooGet staging web deployment, set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBL
 
 Checkout has its own hub setting. An existing active area installed outside the portal stays in use until a database operator reviews and migrates it. The portal preserves stock held by active baskets when saving inventory changes.
 
+#### Import launch catalog drafts
+
+Apply `20261210004100_admin_catalog_draft_import.sql`. In Hub Operations, open **Catalog** and choose **Import CSV drafts**. Download the template and prepare up to 500 products in one UTF-8 CSV with these columns.
+
+```text
+slug,name_en,name_ta,pack_size,category,price_rupees,image_url
+```
+
+Use a unique, stable product code, verified English and Tamil names, a pack size, and a positive price in rupees with up to two decimal places. Choose `pantry`, `produce`, or `household`. Leave the photo URL empty or use a direct public HTTPS image URL. Preview the batch before importing.
+
+New products enter the Ramanathapuram hub catalog hidden with zero stock. The import keeps exact matches to existing drafts and rejects the whole batch if any other product code is already in use. If the response is interrupted, retry the same file to recover the result safely. Use the existing catalog and stock controls to prepare approved products for listing after review.
+
 ## Deploy the web app on Vercel
 
 Import the GitHub repository, select **Next.js**, and set the **Root Directory** to `apps/web`. Keep **Include files outside the root directory in the Build Step** enabled for the shared workspace package. Use Node.js 24.x and the detected pnpm lockfile. Set both `NEXT_PUBLIC_SUPABASE_*` values for the preview environment when staging is ready, then redeploy to bake them into the browser build. Vercel hosts the web storefront. Expo builds the Android and iOS clients.

@@ -10,6 +10,7 @@ import {
   polygonFromPoints, productSlug, stockFromInput, type AdminArea, type AdminErrorCode,
   type AdminProduct, type Coordinates
 } from "./admin-model";
+import { CatalogDraftImport, catalogDraftImportCopy } from "./catalog-draft-import";
 import "./admin.css";
 
 type HubAdminProps = {
@@ -20,6 +21,8 @@ type HubAdminProps = {
 };
 type SharedProps = Pick<HubAdminProps, "client" | "hubSlug"> & { labels: AdminLabels };
 type LoadResult<T> = { state: "loading" | "error" | "forbidden" } | { state: "ready"; data: T };
+type CatalogEditor = { kind: "product"; product: AdminProduct | null } | { kind: "import" };
+type CatalogSaved = "product" | { created: number; preserved: number };
 
 export function HubAdmin({ client, language, section, hubSlug }: HubAdminProps) {
   const props = { client, hubSlug, labels: adminCopy[language] };
@@ -30,8 +33,8 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
   const [result, setResult] = useState<LoadResult<AdminProduct[]>>({ state: "loading" });
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
-  const [editor, setEditor] = useState<{ product: AdminProduct | null }>();
-  const [saved, setSaved] = useState(false);
+  const [editor, setEditor] = useState<CatalogEditor>();
+  const [saved, setSaved] = useState<CatalogSaved>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -52,13 +55,13 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
 
   function reload() {
     setResult({ state: "loading" });
-    setSaved(false);
+    setSaved(undefined);
     setRefresh((value) => value + 1);
   }
 
   function openEditor(product: AdminProduct | null) {
-    setSaved(false);
-    setEditor({ product });
+    setSaved(undefined);
+    setEditor({ kind: "product", product });
   }
 
   function onSaved(product: AdminProduct) {
@@ -67,9 +70,16 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
       data: [...current.data.filter((item) => item.id !== product.id), product]
         .sort((a, b) => a.name_en.localeCompare(b.name_en))
     } : current);
-    if (!editor?.product) setSearch("");
+    if (editor?.kind === "product" && !editor.product) setSearch("");
     setEditor(undefined);
-    setSaved(true);
+    setSaved("product");
+  }
+
+  function onImported(counts: { created: number; preserved: number }) {
+    setEditor(undefined);
+    setSearch("");
+    reload();
+    setSaved(counts);
   }
 
   const needle = search.trim().toLowerCase();
@@ -81,10 +91,16 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
       <div><h2>{labels.catalog}</h2><p className="admin-help">{labels.catalogIntro}</p></div>
       {result.state === "ready" && <div className="admin-button-group">
         <button type="button" className="quiet" onClick={reload}>{labels.refreshCatalog}</button>
+        <button type="button" className="quiet" onClick={() => {
+          setSaved(undefined);
+          setEditor({ kind: "import" });
+        }}>{catalogDraftImportCopy[language].open}</button>
         <button type="button" className="primary" onClick={() => openEditor(null)}>{labels.addProduct}</button>
       </div>}
     </header>
-    {saved && <p role="status" className="admin-notice">{labels.savedProduct}</p>}
+    {saved && <p role="status" className="admin-notice">
+      {saved === "product" ? labels.savedProduct : labels.importedDrafts(saved.created, saved.preserved)}
+    </p>}
     {result.state === "loading" && <p role="status">{labels.loading}</p>}
     {result.state === "forbidden" && <p className="error" role="alert">{labels.errors.forbidden}</p>}
     {result.state === "error" && <div className="admin-panel">
@@ -115,8 +131,10 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
             })}</tbody>
           </table>}
       </div>)}
-    {editor && <ProductEditor client={client} hubSlug={hubSlug} labels={labels} product={editor.product}
+    {editor?.kind === "product" && <ProductEditor client={client} hubSlug={hubSlug} labels={labels} product={editor.product}
       close={() => setEditor(undefined)} onSaved={onSaved} />}
+    {editor?.kind === "import" && <CatalogDraftImport client={client} hubSlug={hubSlug} language={language}
+      close={() => setEditor(undefined)} onImported={onImported} />}
   </section>;
 }
 

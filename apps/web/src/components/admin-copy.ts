@@ -2,6 +2,7 @@ export const adminCopy = {
   en: {
     catalog: "Catalog", catalogIntro: "Manage products, selling prices, and stock for the city-center shop.",
     addProduct: "Add product", editProduct: "Edit product", product: "Product", price: "Price (₹)",
+    importedDrafts: (created: number, preserved: number) => `Added ${created} draft${created === 1 ? "" : "s"} and kept ${preserved} matching draft${preserved === 1 ? "" : "s"}.`,
     units: "Stock units", status: "Listing", search: "Search products", enabled: "Listed", hidden: "Hidden",
     emptyCatalog: "No products yet. Add your first item to build the shop catalog.",
     noMatches: "No products match that search.", loading: "Loading…", close: "Close", saveProduct: "Save product",
@@ -52,6 +53,7 @@ export const adminCopy = {
   ta: {
     catalog: "விற்பனைப் பட்டியல்", catalogIntro: "நகர மையக் கடைக்கான பொருட்கள், விலை மற்றும் இருப்பை நிர்வகிக்கவும்.",
     addProduct: "பொருளைச் சேர்", editProduct: "பொருளைத் திருத்து", product: "பொருள்", price: "விலை (₹)",
+    importedDrafts: (created: number, preserved: number) => `சேர்க்கப்பட்ட வரைவுகள் ${created}. ஏற்கெனவே இருந்த பொருந்தும் வரைவுகள் ${preserved}.`,
     units: "இருப்பு எண்ணிக்கை", status: "பட்டியல் நிலை", search: "பொருட்களைத் தேடு", enabled: "பட்டியலில் உள்ளது", hidden: "மறைக்கப்பட்டது",
     emptyCatalog: "இதுவரை பொருட்கள் இல்லை. முதல் பொருளைச் சேர்க்கவும்.",
     noMatches: "தேடலுக்குப் பொருந்தும் பொருட்கள் இல்லை.", loading: "ஏற்றப்படுகிறது…", close: "மூடு", saveProduct: "பொருளைச் சேமி",

@@ -1,0 +1,19 @@
+.catalog-draft-import .dialog-head { align-items: start; }
+.catalog-draft-import .dialog-head .quiet { flex-shrink: 0; }
+.catalog-draft-import .admin-form { gap: 12px; }
+.catalog-draft-template { justify-self: start; font-weight: 650; text-decoration: underline; }
+.catalog-draft-name { overflow-wrap: anywhere; font-weight: 650; }
+.catalog-draft-preview { display: grid; gap: 9px; min-width: 0; }
+.catalog-draft-preview h3 { font-size: 18px; }
+.catalog-draft-preview-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; }
+.catalog-draft-preview-table th { text-align: start; color: var(--muted); }
+.catalog-draft-preview-table td, .catalog-draft-preview-table th { vertical-align: top; padding: 8px 0; }
+.catalog-draft-preview-table td { border-block-start: 1px solid var(--line); }
+.catalog-draft-preview-table td:first-child { padding-inline-end: 10px; overflow-wrap: anywhere; }
+.catalog-draft-preview-table td:last-child, .catalog-draft-preview-table th:last-child {
+  width: min(34%, 130px); text-align: end; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.catalog-draft-preview-table td:first-child > :is(strong, span, code) { display: block; line-height: 1.45; }
+.catalog-draft-preview-table td:first-child > :is(span, code) { color: var(--muted); }
+.catalog-draft-preview-table details { margin-block-start: 4px; }
+.catalog-draft-preview-table summary { cursor: pointer; }
