@@ -137,7 +137,7 @@ private final class CheckoutFixture {
         StorefrontClient(baseURL: URL(string: "https://checkout.example.invalid")!, key: "sb_publishable_fixture", transport: send)
     }
 
-    private func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+    func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
         let step = try XCTUnwrap(steps.dropFirst(bodies.count).first, "Unexpected checkout request")
         XCTAssertEqual(request.url?.path, "/rest/v1/rpc/\(step.function)")
         XCTAssertEqual(request.httpMethod, "POST")
