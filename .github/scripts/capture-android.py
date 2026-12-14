@@ -34,11 +34,11 @@ class Emulator:
     def initialize(self, apk):
         if self.shell("getprop", "sys.boot_completed").strip() != b"1":
             raise ValueError("Wait for the disposable emulator to finish booting")
-        self.shell("cmd", "connectivity", "airplane-mode", "enable")
+        self.shell("settings", "put", "global", "heads_up_notifications_enabled", "0")
         self.shell("svc", "wifi", "disable")
         self.shell("svc", "data", "disable")
         self.shell("wm", "size", "1080x1920")
-        self.shell("wm", "density", "420")
+        self.shell("wm", "density", "360")
         self.shell("settings", "put", "system", "accelerometer_rotation", "0")
         self.shell("settings", "put", "system", "user_rotation", "0")
         self.shell("wm", "dismiss-keyguard")
@@ -119,6 +119,7 @@ def main():
 
     emulator.need("Sample catalog")
     emulator.need("Groceries for the city center")
+    emulator.need("Add Ponni rice")
     emulator.screenshot(args.output / "01-browse.png")
 
     emulator.tap("Search groceries")
