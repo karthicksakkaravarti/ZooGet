@@ -30,6 +30,11 @@ create function pg_temp.enqueue_fixture(n integer, p_payment text default null, 
 returns text language sql as $$
   select public.enqueue_staging_razorpay_capture_v1('order_Inbox' || n, coalesce(p_payment, 'pay_Inbox' || n), p_amount, 'INR')
 $$;
+create function pg_temp.inbox_stock(p_hub_slug text default 'ramanathapuram-city-center')
+returns integer language sql stable as $$
+  select c.available_units from zooget_private.hub_catalog c
+  where c.hub_slug = p_hub_slug and c.product_id = '3b000000-0000-4000-8000-000000000001';
+$$;
 
 insert into auth.users (id)
 select ('1b000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid from generate_series(1, 9) n;
@@ -38,7 +43,9 @@ values ('inbox-other-hub', 'ramanathapuram', 'Other', 'மற்றவை');
 insert into zooget_private.products (id, slug, name_en, name_ta, pack_size, category, enabled)
 values ('3b000000-0000-4000-8000-000000000001', 'inbox-rice', 'Rice', 'அரிசி', '1 kg', 'pantry', true);
 insert into zooget_private.hub_catalog (hub_slug, product_id, price_paise, available_units, enabled)
-values ('ramanathapuram-city-center', '3b000000-0000-4000-8000-000000000001', 2500, 20, true);
+values
+  ('ramanathapuram-city-center', '3b000000-0000-4000-8000-000000000001', 2500, 20, true),
+  ('inbox-other-hub', '3b000000-0000-4000-8000-000000000001', 2500, 20, true);
 
 insert into zooget_private.checkout_reservations
   (id, user_id, hub_slug, request_id, latitude, longitude, subtotal_paise, items, created_at, expires_at, released_at)
@@ -92,7 +99,8 @@ select ok((select i.state = 'acknowledged' and i.attempt_count = 1 and i.last_at
   and (select count(*) = 1 from pgmq.a_zooget_staging_razorpay_capture)
   and not exists (select 1 from pgmq.q_zooget_staging_razorpay_capture), 'The terminal inbox and queue archive agree');
 select ok((select count(*) = 1 from zooget_private.checkout_orders o where o.reservation_id = pg_temp.inbox_reservation(1))
-  and (select available_units = 19 from zooget_private.hub_catalog), 'Canonical capture creates one order and consumes one unit');
+  and pg_temp.inbox_stock() = 19 and pg_temp.inbox_stock('inbox-other-hub') = 20,
+  'Canonical capture creates one order and consumes one unit in its own hub');
 
 set local role service_role;
 select is(pg_temp.enqueue_fixture(1), 'acknowledged', 'Confirmed resend has no new queue work');
@@ -115,7 +123,7 @@ select is(zooget_private.process_staging_razorpay_webhook_queue_v1(),
   'The original checkout rules send a late capture to refund review');
 select ok((select state = 'refund_required' from zooget_private.staging_razorpay_webhook_inbox where provider_payment_id = 'pay_Inbox2')
   and not exists (select 1 from zooget_private.checkout_orders where reservation_id = pg_temp.inbox_reservation(2))
-  and (select available_units = 18 from zooget_private.hub_catalog), 'Late capture creates no order or stock deduction');
+  and pg_temp.inbox_stock() = 18, 'Late capture creates no order or stock deduction');
 
 create temporary table inbox_test_faults (reservation_id uuid primary key);
 insert into inbox_test_faults values (pg_temp.inbox_reservation(5)), (pg_temp.inbox_reservation(6));
@@ -148,7 +156,7 @@ select ok((select count(*) = 2 from zooget_private.staging_razorpay_webhook_inbo
     where i.provider_payment_id in ('pay_Inbox5','pay_Inbox6') and i.state = 'queued'
       and i.last_error = 'temporary_failure' and i.attempt_count = 1 and i.next_attempt_at = q.vt and q.vt > clock_timestamp())
   and not exists (select 1 from zooget_private.checkout_captures where provider_payment_id in ('pay_Inbox5','pay_Inbox6'))
-  and (select available_units = 17 from zooget_private.hub_catalog), 'Failed work keeps only bounded retry metadata and rolls back capture and stock');
+  and pg_temp.inbox_stock() = 17, 'Failed work keeps only bounded retry metadata and rolls back capture and stock');
 select is((zooget_private.process_staging_razorpay_webhook_queue_v1()->>'claimed')::integer, 0,
   'Failed messages are invisible until due');
 
@@ -164,7 +172,7 @@ select is((zooget_private.process_staging_razorpay_webhook_queue_v1()->>'acknowl
   'Due retry processes the original durable message after recovery');
 select ok((select state = 'acknowledged' and attempt_count = 2 and last_error is null
     from zooget_private.staging_razorpay_webhook_inbox where provider_payment_id = 'pay_Inbox5')
-  and (select available_units = 16 from zooget_private.hub_catalog), 'Successful retry settles and deducts stock exactly once');
+  and pg_temp.inbox_stock() = 16, 'Successful retry settles and deducts stock exactly once');
 
 do $$
 declare v_attempt integer;

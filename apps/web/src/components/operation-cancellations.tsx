@@ -27,7 +27,8 @@ export const pilotCancellationReportCopy = {
     withheld: "Items withheld from sellable stock",
     reasons: {
       missing_lot: "Original lot missing", quantity_mismatch: "Lot quantity mismatch", lot_retired: "Lot retired",
-      lot_recalled: "Lot recalled", catalog_disabled: "Listing disabled", capacity_conflict: "Stock capacity conflict"
+      lot_recalled: "Lot recalled", catalog_disabled: "Listing disabled", capacity_conflict: "Stock capacity conflict",
+      lot_date_hold: "Lot past its sell-through cutoff"
     }
   },
   ta: {
@@ -35,7 +36,8 @@ export const pilotCancellationReportCopy = {
     withheld: "விற்பனை இருப்பில் சேர்க்கப்படாத பொருட்கள்",
     reasons: {
       missing_lot: "அசல் தொகுதி இல்லை", quantity_mismatch: "தொகுதி எண்ணிக்கை பொருந்தவில்லை", lot_retired: "தொகுதி ஓய்வுபெற்றது",
-      lot_recalled: "தொகுதி திரும்பப் பெறப்பட்டது", catalog_disabled: "பொருள் பட்டியல் முடக்கப்பட்டது", capacity_conflict: "இருப்புத் திறன் முரண்பாடு"
+      lot_recalled: "தொகுதி திரும்பப் பெறப்பட்டது", catalog_disabled: "பொருள் பட்டியல் முடக்கப்பட்டது",
+      capacity_conflict: "இருப்புத் திறன் முரண்பாடு", lot_date_hold: "தொகுதியின் விற்பனைக் கடைசித் தேதி கடந்தது"
     }
   }
 };

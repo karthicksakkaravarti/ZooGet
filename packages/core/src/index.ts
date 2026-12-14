@@ -214,7 +214,7 @@ const fulfillmentActions = ["start_picking", "pack", "assign_rider", "dispatch",
 const cancellationRefundStatuses = ["pending", "processed", "failed", "not_required"] as const;
 const pilotCancellationRefundStatuses = ["pending", "processed", "failed", "needs_review"] as const;
 const pilotCancellationStockHoldReasons = [
-  "missing_lot", "quantity_mismatch", "lot_retired", "lot_recalled", "catalog_disabled", "capacity_conflict"
+  "missing_lot", "quantity_mismatch", "lot_retired", "lot_recalled", "catalog_disabled", "capacity_conflict", "lot_date_hold"
 ] as const;
 const pilotOrderCancellationErrors = [
   "invalid_request", "unauthorized", "forbidden", "order_not_found", "not_cancelled",

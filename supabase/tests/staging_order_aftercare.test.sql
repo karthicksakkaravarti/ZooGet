@@ -24,6 +24,12 @@ from generate_series(1, 6) n;
 
 insert into zooget_private.hubs (slug, city_slug, name_en, name_ta)
 values ('aftercare-other-hub', 'ramanathapuram', 'Other aftercare hub', 'மற்றொரு மையம்');
+insert into zooget_private.products (id, slug, name_en, name_ta, pack_size, category, enabled)
+values ('65000000-0000-4000-8000-000000000001', 'aftercare-test-rice', 'Test rice', 'சோதனை அரிசி', '1 kg', 'pantry', true);
+insert into zooget_private.hub_catalog (hub_slug, product_id, price_paise, available_units, enabled)
+values
+  ('ramanathapuram-city-center', '65000000-0000-4000-8000-000000000001', 2500, 30, true),
+  ('aftercare-other-hub', '65000000-0000-4000-8000-000000000001', 2500, 10, true);
 insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, active) values
   ('ramanathapuram-city-center', '15000000-0000-4000-8000-000000000003', 'admin', true),
   ('ramanathapuram-city-center', '15000000-0000-4000-8000-000000000004', 'admin', false),
