@@ -16,6 +16,12 @@ verify_jwt = true
 [functions.razorpay-webhook]
 verify_jwt = false
 
+[functions.pilot-checkout-payment]
+verify_jwt = true
+
+[functions.pilot-razorpay-webhook]
+verify_jwt = false
+
 [functions.staging-test-checkout]
 verify_jwt = true
 

@@ -72,9 +72,19 @@ Migration `20261210002700_production_pilot_checkout_quotes.sql` adds the approve
 
 `customer_checkout_quote_v1` gives the signed-in buyer the INR breakdown for their addressed reservation. `accept_checkout_quote_v1` records consent to the exact quote ID. The quote holds the merchandise subtotal, delivery fee, included tax, additional tax and payable total until the reservation expires. Included tax is part of the listed prices. Charges use the merchandise subtotal plus the delivery fee and additional tax. Payment preparation and first binding require consent to the saved amount. A confirmed order keeps the item subtotal, with the payable amount and pricing evidence linked through its payment.
 
-The customer web, Expo, native iOS and native Android Basket screens can show the breakdown and record consent. The web build reads `NEXT_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL`, Expo reads `EXPO_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL`, and both native builds read `ZOOGET_PILOT_QUOTE_SUPABASE_URL`. For an approved pilot build this value must match the connected Supabase project origin exactly. Leave it unset on staging. The quote screens show payment as unavailable until the provider flow is wired.
+The customer web, Expo, native iOS and native Android Basket screens can show the breakdown and record consent. The web build reads `NEXT_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL`, Expo reads `EXPO_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL`, and both native builds read `ZOOGET_PILOT_QUOTE_SUPABASE_URL`. For an approved pilot build this value must match the connected Supabase project origin exactly. Leave it unset on staging. The quote screens show payment as unavailable until the customer payment handoff is implemented.
 
 Rehearse with synthetic approved amounts and capture IDs. Production pricing, the customer quote on signed pilot builds, live provider configuration, and refund and settlement rules require approval and verification before paid intake opens.
+
+### Pilot Razorpay payment and capture
+
+Migrations `20261210002800_production_pilot_payment_adapter.sql` and `20261210002900_production_pilot_webhook_receipts.sql` add service-only payment and webhook RPCs for the designated pilot. The `pilot-checkout-payment` Edge Function authenticates the buyer and uses the accepted quote's exact INR payable. It returns a Razorpay order only after checking its receipt, binding that order to the quote, and rechecking pilot admission. Status and confirmation can reconcile existing bindings after a pause. Checkout uses a deterministic receipt for retry, and verified capture drives order creation and stock deduction. [Razorpay order API](https://razorpay.com/docs/api/orders/create)
+
+The separate `pilot-razorpay-webhook` Edge Function verifies the raw payload signature and expected merchant account. It commits the verified payment ID, provider order ID, amount, currency and outcome before acknowledging delivery. Exact retries preserve the original capture, and changed signed amounts or identifiers are retained for review. Capture evidence is private. Late or extra captures can require refunds, and unmatched receipts remain available for reconciliation. [Razorpay webhook verification](https://razorpay.com/docs/webhooks/validate-test)
+
+Use the approved Supabase origin for `ZOOGET_PILOT_RAZORPAY_SUPABASE_URL`. The customer adapter requires `ZOOGET_ENABLE_RAZORPAY_PILOT_PAYMENTS=1`, `RAZORPAY_LIVE_KEY_ID` and `RAZORPAY_LIVE_KEY_SECRET`. The webhook has its own enable setting `ZOOGET_ENABLE_RAZORPAY_PILOT_WEBHOOK=1` and requires `RAZORPAY_LIVE_ACCOUNT_ID` and a distinct `RAZORPAY_LIVE_WEBHOOK_SECRET`. Keep pilot settings unset in ZooGet staging. Pause new orders through the database intake control so that webhook capture and reconciliation can continue for existing bindings.
+
+Before enabling a paid pilot, verify the customer checkout handoff, approved finance configuration, late and unmatched payment handling, refunds, settlements, and the signed customer builds. The current Basket screens still show payment as unavailable in the pilot flow.
 
 ### Sandbox checkout and orders
 

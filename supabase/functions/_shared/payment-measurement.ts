@@ -1,6 +1,6 @@
 import { PaymentFault, zooGetStagingOrigin } from './payment-http.ts';
 
-type PaymentEndpoint = 'checkout-payment' | 'razorpay-webhook';
+type PaymentEndpoint = 'checkout-payment' | 'razorpay-webhook' | 'pilot-checkout-payment' | 'pilot-razorpay-webhook';
 export type PaymentAction = 'start' | 'confirm' | 'status' | 'capture' | 'other' | 'unknown';
 type PaymentOutcome = 'pending' | 'confirmed' | 'refund_required' | 'expected_denial' | 'checkout_paused' |
   'configuration_disabled' | 'dependency_failure' | 'unexpected_failure' | 'integrity_failure' |
@@ -32,7 +32,7 @@ export function measurePaymentOperation(endpoint: PaymentEndpoint, sink?: Paymen
       event: 'zooget_payment_operation', endpoint, action, outcome, http_status: response.status,
       duration_ms: Math.max(0, Math.round(performance.now() - startedAt))
     };
-    if (endpoint === 'razorpay-webhook' && action === 'capture' &&
+    if ((endpoint === 'razorpay-webhook' || endpoint === 'pilot-razorpay-webhook') && action === 'capture' &&
         (outcome === 'acknowledged' || outcome === 'refund_required' || outcome === 'queued' || outcome === 'needs_review') &&
         typeof eventCreatedAt === 'number' && Number.isSafeInteger(eventCreatedAt) && eventCreatedAt > 0) {
       const age = arrivalSeconds - eventCreatedAt;

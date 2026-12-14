@@ -4,6 +4,7 @@ const baseUrl = 'https://api.razorpay.com/v1';
 export const providerOrderId = /^order_[A-Za-z0-9]{1,64}$/;
 export const providerPaymentId = /^pay_[A-Za-z0-9]{1,64}$/;
 export const testKeyId = /^rzp_test_[A-Za-z0-9]+$/;
+export const liveKeyId = /^rzp_live_[A-Za-z0-9]+$/;
 const encoder = new TextEncoder();
 
 export type RazorpayConfig = { keyId: string; keySecret: string; webhookSecret: string };
@@ -31,14 +32,15 @@ export function parsePayment(value: unknown): VerifiedPayment {
   return { id, orderId: order_id, amountPaise: amount, currency, captured: status === 'captured' && captured === true };
 }
 
-export function razorpay(config: RazorpayConfig, fetcher: typeof fetch) {
+export function razorpay(config: Pick<RazorpayConfig, 'keyId' | 'keySecret'>, fetcher: typeof fetch) {
   const auth = `Basic ${btoa(`${config.keyId}:${config.keySecret}`)}`;
 
   async function api(path: string, body?: Record<string, unknown>) {
     const { response, data } = await fetchJson(fetcher, `${baseUrl}${path}`, {
       method: body ? 'POST' : 'GET',
       headers: { Authorization: auth, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      body: body ? JSON.stringify(body) : undefined
+      body: body ? JSON.stringify(body) : undefined,
+      redirect: 'error'
     });
     if (!response.ok) throw new PaymentFault(503, 'payment_pending');
     return data;
@@ -78,6 +80,15 @@ export function razorpay(config: RazorpayConfig, fetcher: typeof fetch) {
 
     async getPayment(id: string) {
       return parsePayment(await api(`/payments/${encodeURIComponent(id)}`));
+    },
+
+    async getOrder(id: string, receipt: string, amountPaise: number) {
+      const order = record(await api(`/orders/${encodeURIComponent(id)}`));
+      if (assertOrder(order, receipt, amountPaise) !== id) throw new PaymentFault(409, 'payment_mismatch');
+      const { status, amount_paid: paid, amount_due: due } = order;
+      if (status === 'paid' && paid === amountPaise && due === 0) return status;
+      if ((status === 'created' || status === 'attempted') && paid === 0 && due === amountPaise) return status;
+      throw new PaymentFault(409, 'payment_mismatch');
     },
 
     async listCapturedPayments(orderId: string) {
