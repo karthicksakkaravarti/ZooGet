@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import expoConfig from '../apps/mobile/app.json' with { type: 'json' };
 import { createPendingPayment, paymentJournalKey, readPendingPayment, removePurchasedItems, verifyTestPayment } from '../apps/mobile/src/paymentJournal.ts';
 
 const owner = '386c292d-9a7f-44ba-b680-79c9fbf20f90';
@@ -11,6 +12,13 @@ const hold = {
   items: [{ productId: item, quantity: 2, unitPricePaise: 1250, nameEn: 'Rice', nameTa: 'அரிசி' }],
   deliveryAddress: { addressLine: '12 QA Street', landmark: 'Test landmark' },
 };
+
+test('Expo declares both Photos purposes for the bundled iOS checkout SDK', () => {
+  const { infoPlist } = expoConfig.expo.ios;
+  for (const key of ['NSPhotoLibraryUsageDescription', 'NSPhotoLibraryAddUsageDescription']) {
+    assert.ok(typeof infoPlist?.[key] === 'string' && infoPlist[key].trim(), `${key} must describe its purpose`);
+  }
+});
 
 test('Expo resumes only an owner-scoped stock hold and stores no address or payment secrets', () => {
   assert.notEqual(paymentJournalKey(owner), paymentJournalKey(otherItem));
