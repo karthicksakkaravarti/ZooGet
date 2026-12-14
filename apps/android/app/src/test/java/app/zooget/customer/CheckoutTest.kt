@@ -6,14 +6,103 @@ import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CheckoutTest {
+    @Test
+    fun validatesAddressByServerCharacterAndWhitespaceRules() {
+        val address = DeliveryAddressDetails.validated("\u00a012 Main Road\u3000", "\u202fNear market ")
+        assertEquals(DeliveryAddressDetails("12 Main Road", "Near market"), address)
+        assertNotNull(DeliveryAddressDetails.validated("🏠".repeat(160), "🛒".repeat(120)))
+        assertNull(DeliveryAddressDetails.validated("🏠".repeat(161), "Near market"))
+        assertNull(DeliveryAddressDetails.validated("12 Main Road", "🛒".repeat(121)))
+        assertNull(DeliveryAddressDetails.validated("\t12 Main Road", "Near market"))
+        assertNull(DeliveryAddressDetails.validated("12 Main Road", "Near\u2028market"))
+        assertNull(DeliveryAddressDetails.validated("\u00a0\u3000", "Near market"))
+        assertNull(DeliveryAddressDetails.validated("12 Main Road", "\ud800"))
+    }
+
+    @Test
+    fun addressesUseV2WithExactServerSnapshotAndNoV1Fallback() = runBlocking {
+        val address = DeliveryAddressDetails("12 Main Road", "Near market")
+        val attempt = CheckoutRequest(inside, basket.quantities, deliveryAddress = address)
+        val row = JSONArray(quote).getJSONObject(0)
+        val addressedQuote = JSONObject().put("address_line", address.addressLine).put("landmark", address.landmark)
+        var calls = 0
+        var reply = StorefrontReply(200, JSONArray().put(row.put("delivery_address", addressedQuote)).toString())
+        val client = CheckoutClient(deliveryAddressEnabled = true) { name, body, _ ->
+            calls++
+            assertEquals("reserve_checkout_v2", name)
+            assertEquals(attempt.id.toString(), body.getString("p_request_id"))
+            assertEquals(address.addressLine, body.getString("p_address_line"))
+            assertEquals(address.landmark, body.getString("p_landmark"))
+            return@CheckoutClient reply
+        }
+
+        assertEquals(address, client.reserve(attempt, credential.accessToken).deliveryAddress)
+        assertNotNull(runCatching { client.reserve(attempt.copy(deliveryAddress = null), credential.accessToken) }.exceptionOrNull())
+        assertEquals(1, calls)
+
+        reply = StorefrontReply(200, JSONArray().put(row.put("delivery_address", addressedQuote.put("landmark", "Another landmark"))).toString())
+        assertNotNull(runCatching { client.reserve(attempt, credential.accessToken) }.exceptionOrNull())
+        reply = StorefrontReply(200, quote)
+        assertNotNull(runCatching { client.reserve(attempt, credential.accessToken) }.exceptionOrNull())
+        reply = StorefrontReply(404, """{"code":"PGRST202"}""")
+        val rejected = runCatching { client.reserve(attempt, credential.accessToken) }.exceptionOrNull() as CheckoutRejected
+        assertEquals(CheckoutFailure.Closed, rejected.failure)
+        assertEquals(4, calls)
+    }
+
+    @Test
+    fun sandboxUsesOnlyReservationAndAcceptsOnlyExactNoChargeResponses() = runBlocking {
+        var calls = 0
+        val orderId = UUID.fromString("40000000-0000-4000-8000-000000000001")
+        val success = """{"reservationId":"$reservationId","orderId":"$orderId","amountPaise":19800,"currency":"INR","test":true}"""
+        var reply = StorefrontReply(200, success)
+        val client = CheckoutClient(deliveryAddressEnabled = true, postSandbox = { body, token ->
+            calls++
+            assertEquals(credential.accessToken, token)
+            assertEquals(setOf("reservationId"), body.keys().asSequence().toSet())
+            assertEquals(reservationId.toString(), body.getString("reservationId"))
+            reply
+        }) { _, _, _ -> error("Sandbox should not write to an RPC directly") }
+        val disabled = CheckoutClient(postSandbox = { _, _ -> error("Must never request sandbox without addresses") }) { _, _, _ ->
+            error("Must never request sandbox without addresses")
+        }
+        assertFalse(disabled.stagingTestCheckoutEnabled)
+        assertNotNull(runCatching { disabled.placeStagingTestOrder(reservationId, 19_800, credential.accessToken) }.exceptionOrNull())
+        assertNotNull(runCatching { client.placeStagingTestOrder(reservationId, 19_800, "") }.exceptionOrNull())
+        assertEquals(0, calls)
+        assertEquals(SandboxOrder(orderId, reservationId, 19_800), client.placeStagingTestOrder(reservationId, 19_800, credential.accessToken))
+
+        for (malformed in listOf(
+            success.replace("19800", "19801"), success.replace("true", "\"true\""),
+            success.replace("INR", "USD"), success.replace(reservationId.toString(), orderId.toString()),
+        )) {
+            reply = StorefrontReply(200, malformed)
+            val error = runCatching { client.placeStagingTestOrder(reservationId, 19_800, credential.accessToken) }.exceptionOrNull()
+            assertNotNull(error)
+            assertFalse(error is SandboxOrderRejected)
+        }
+
+        for (failure in SandboxOrderFailure.entries) {
+            reply = StorefrontReply(failure.status, JSONObject().put("code", failure.backendCode).toString())
+            val error = runCatching { client.placeStagingTestOrder(reservationId, 19_800, credential.accessToken) }.exceptionOrNull() as SandboxOrderRejected
+            assertEquals(failure, error.failure)
+        }
+        reply = StorefrontReply(503, """{"code":"reservation_expired"}""")
+        val retryable = runCatching { client.placeStagingTestOrder(reservationId, 19_800, credential.accessToken) }.exceptionOrNull()
+        assertNotNull(retryable)
+        assertFalse(retryable is SandboxOrderRejected)
+    }
+
     @Test
     fun sendsOnlyAuthenticatedSnapshotAndUsesTheServerPrice() = runBlocking {
         val attempt = CheckoutRequest(inside, basket.quantities)

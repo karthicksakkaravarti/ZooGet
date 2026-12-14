@@ -3,6 +3,8 @@ package app.zooget.customer
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -29,6 +31,26 @@ class CustomerOrdersTest {
         assertEquals(Instant.parse("2026-12-11T06:00:00Z"), order.createdAt)
         assertEquals(5_600L, order.subtotalPaise)
         assertEquals("தக்காளி", order.items.single().name(Language.Tamil))
+    }
+
+    @Test
+    fun stagingOrderHistoryReadsThePlacedDeliveryAddressAndAcceptsLegacyRows() = runBlocking {
+        val address = DeliveryAddressDetails("12 சோதனைத் தெரு", "Sample blue gate")
+        val row = JSONArray(orders).getJSONObject(0)
+        val client = CheckoutClient(stagingAftercareEnabled = true) { name, body, token ->
+            assertEquals("customer_orders_v4", name)
+            assertEquals(0, body.length())
+            assertEquals("fixture-access", token)
+            StorefrontReply(200, JSONArray().put(row).toString())
+        }
+
+        assertNull(client.orders("fixture-access").single().deliveryAddress)
+        row.put("delivery_address", JSONObject.NULL)
+        assertNull(client.orders("fixture-access").single().deliveryAddress)
+        row.put("delivery_address", JSONObject()
+            .put("address_line", address.addressLine)
+            .put("landmark", address.landmark))
+        assertEquals(address, client.orders("fixture-access").single().deliveryAddress)
     }
 
     @Test
@@ -131,14 +153,14 @@ class CustomerOrdersTest {
             "created_at":"2026-12-11T06:10:00Z", "resolved_at":null, "status":"open"
         }"""
 
-        fun receipt() = org.json.JSONArray(orders).getJSONObject(0).apply {
+        fun receipt() = JSONArray(orders).getJSONObject(0).apply {
             remove("reservation_id")
             put("kind", "razorpay_test")
             put("status", "cancelled")
             put("processed_refund_paise", 5_600)
             put("pending_refund_paise", 0)
             put("failed_refund_paise", 0)
-            put("tickets", org.json.JSONArray("[$ticket]"))
+            put("tickets", JSONArray("[$ticket]"))
         }.toString()
     }
 }

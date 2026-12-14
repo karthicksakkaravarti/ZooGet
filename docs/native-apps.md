@@ -6,14 +6,14 @@ ZooGet has five client targets. The native builds are being evaluated alongside 
 | --- | --- | --- |
 | iOS customer | SwiftUI in `apps/ios` | iPhone simulator and internal TestFlight |
 | iOS delivery partner | SwiftUI in `apps/ios` | iPhone simulator and internal TestFlight |
-| Android customer | Kotlin and Jetpack Compose in `apps/android` | Android debug APK for the pilot team |
+| Android customer | Kotlin and Jetpack Compose in `apps/android` | Android emulator for QA and Google Play internal testing for distribution |
 | Cross-platform customer | React Native and Expo in `apps/mobile` | Expo Go for comparison |
 | Web storefront and staff dashboard | Next.js in `apps/web` | Vercel, with staff operations at `/operations` |
 
 ## Pilot phases
 
 1. Verify the native storefronts with the sample catalog. Check English and Tamil, search and categories, basket quantities, and persistence after relaunch.
-2. Install the native iOS beta from internal TestFlight and the Android debug APK. Compare the same tasks in all three mobile implementations on real devices.
+2. Install the native iOS beta from internal TestFlight and the Android beta from the Google Play internal testing track after it is available. Compare the same tasks in all three mobile implementations on real devices.
 3. Configure the native apps with the existing Supabase staging project's URL and publishable key. Verify catalog permissions and delivery coverage for the approved city-center polygon.
 4. Verify native sign-in and checkout stock reservations on both platforms, including retry, release, and expiry.
 5. Verify order history, delivery tracking, and the delivery partner handoff with a no-charge iPhone order. Then complete a Razorpay Test Mode payment on the staging web storefront and verify that the same test order appears in the customer app and Hub Operations. [Sandbox checkout setup](../README.md#sandbox-checkout-and-orders)
@@ -93,6 +93,17 @@ Use the earlier no-charge iOS beta or archive a build with `ZOOGET_ENABLE_STAGIN
 The rehearsal uses the Supabase stock hold and order workflow. The separate staging function checks the signed-in customer and a private allowlist, then settles the test reservation without contacting a payment provider. Test orders use a distinct sandbox identifier for reconciliation. Razorpay test card and webhook testing require the gateway setup in the [sandbox checkout runbook](../README.md#sandbox-checkout-and-orders).
 
 To enable the rehearsal, apply the staging test checkout migration, deploy `staging-test-checkout` to the ZooGet staging project, set the server flag `ZOOGET_ENABLE_STAGING_TEST_CHECKOUT=1`, and add the verified customer to the private tester allowlist. Then enable checkout for the existing city-center staging hub. To stop new test orders, turn off the function flag and the hub checkout switch.
+
+## Verify a no-charge Android order with a delivery address
+
+Build against the exact ZooGet staging URL and publishable key with `ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN=1`, `ZOOGET_ENABLE_DELIVERY_ADDRESS=1`, and `ZOOGET_ENABLE_STAGING_TEST_CHECKOUT=1`. Use the existing staging address and sandbox migrations and the server checkout opt-in. Enroll a disposable buyer in the staging checkout roster and use a dedicated in-stock fixture. [Sandbox checkout setup](../README.md#sandbox-checkout-and-orders)
+
+1. Sign in and open **Basket** with one fixture item. At the simulated drop-off, select **Use my location** and grant precise location. Check outside the city-center zone first and confirm that the app blocks address confirmation and stock reservation.
+2. Check a point inside the zone. Select **Add address details**, enter the street address and landmark, and select **Confirm address**. Select **Hold these items**. The saved address and landmark should appear with the hold.
+3. Select **Place test order**. Verify that the order shows ₹0 charged and appears in **Orders** with the same address and landmark. To test recovery, interrupt the connection during submission, relaunch, and use **Check test order**. The app uses the original reservation ID. Verify one order and one stock deduction.
+4. In **Hub Operations**, pick, pack, assign, and dispatch the test order. Confirm that the assigned rider receives the same address. Reveal the Android customer PIN after dispatch, complete the handoff, and refresh the order. The delivered order retains the address and hides the PIN.
+
+Android uses the device's current location as the drop-off point for this flow. Field verification on physical devices and managed Play distribution are rollout checks. [Google Play internal testing](https://support.google.com/googleplay/android-developer/answer/9845334)
 
 ## Pay for a staging order on iPhone
 
@@ -181,6 +192,8 @@ For the customer app, set `ZOOGET_ASC_KEY_ID` and `ZOOGET_ASC_KEY_PATH` to use a
 node scripts/assign-testflight-build.mjs 0.1.0 8
 ```
 
-For manual assignment, open **ZooGet Internal → Builds**, select **+**, choose the processed build, and verify it appears in the group. Use the debug APK for Android pilot devices. [ZooGet Internal builds](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6845697701/testflight/groups/b68207ee-9090-4933-9f4d-60ff77764e45/builds)
+For manual assignment, open **ZooGet Internal → Builds**, select **+**, choose the processed build, and verify it appears in the group. [ZooGet Internal builds](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6845697701/testflight/groups/b68207ee-9090-4933-9f4d-60ff77764e45/builds)
+
+Distribute Android pilot builds through the Google Play internal testing track once the ZooGet developer account and app signing are available. Use the emulator for local debug APK checks. [Google Play internal testing](https://support.google.com/googleplay/android-developer/answer/9845334)
 
 Keep Supabase service-role keys and distribution credentials out of the app and repository. Use the sample catalog when staging configuration is absent. For a configured app, treat errors or empty results as staging responses so testers can distinguish them from sample data.

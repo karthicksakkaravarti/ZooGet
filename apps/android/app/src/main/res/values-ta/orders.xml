@@ -20,6 +20,8 @@
     <string name="order_out_for_delivery">விநியோகத்திற்குப் புறப்பட்டது</string>
     <string name="order_delivered">விநியோகிக்கப்பட்டது</string>
     <string name="order_cancelled">ரத்து செய்யப்பட்டது</string>
+    <string name="order_delivery_address">விநியோக முகவரி</string>
+    <string name="order_delivery_landmark">அடையாளம் · %1$s</string>
     <string name="delivery_pin">விநியோகக் குறியீடு</string>
     <string name="show_delivery_pin">விநியோகக் குறியீட்டைக் காட்டு</string>
     <string name="hide_delivery_pin">குறியீட்டை மறை</string>

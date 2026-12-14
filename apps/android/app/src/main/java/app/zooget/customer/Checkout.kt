@@ -8,10 +8,33 @@ import org.json.JSONObject
 
 internal data class VerifiedLocation(val latitude: Double, val longitude: Double)
 
+internal data class DeliveryAddressDetails(val addressLine: String, val landmark: String) {
+    companion object {
+        // Match reserve_checkout_v2's whitespace, character limits, and control character checks.
+        private const val TrimSpaces = " \u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u202F\u205F\u3000"
+
+        fun validated(addressLine: String, landmark: String): DeliveryAddressDetails? {
+            val line = normalize(addressLine, 160) ?: return null
+            val near = normalize(landmark, 120) ?: return null
+            return DeliveryAddressDetails(line, near)
+        }
+
+        private fun normalize(value: String, maxCharacters: Int): String? {
+            if (value.codePoints().anyMatch { point ->
+                    point in 0x00..0x1f || point in 0x7f..0x9f || point in 0x2028..0x2029 || point in 0xd800..0xdfff
+                }
+            ) return null
+            val trimmed = value.trim { it in TrimSpaces }
+            return trimmed.takeIf { it.codePointCount(0, it.length) in 1..maxCharacters }
+        }
+    }
+}
+
 internal data class CheckoutRequest(
     val location: VerifiedLocation,
     val quantities: Map<String, Int>,
     val id: UUID = UUID.randomUUID(),
+    val deliveryAddress: DeliveryAddressDetails? = null,
 )
 
 internal data class ReservationLine(
@@ -30,6 +53,7 @@ internal data class CheckoutReservation(
     val expiresAt: Instant,
     val subtotalPaise: Long,
     val items: List<ReservationLine>,
+    val deliveryAddress: DeliveryAddressDetails? = null,
 )
 
 internal enum class CustomerOrderStatus(val backendValue: String, val messageId: Int) {
@@ -47,12 +71,14 @@ internal data class CustomerOrder(
     val subtotalPaise: Long,
     val createdAt: Instant,
     val items: List<ReservationLine>,
+    val deliveryAddress: DeliveryAddressDetails? = null,
 )
 
 internal enum class CheckoutFailure(val backendCode: String, val messageId: Int) {
     Closed("checkout_closed", R.string.hold_closed),
     OutsideZone("outside_zone", R.string.hold_outside_zone),
     InvalidBasket("invalid_basket", R.string.hold_invalid_basket),
+    InvalidDeliveryAddress("invalid_delivery_address", R.string.delivery_address_invalid),
     StockUnavailable("stock_unavailable", R.string.hold_stock_unavailable),
     RequestConflict("request_conflict", R.string.hold_request_conflict),
     Expired("reservation_expired", R.string.hold_expired),
@@ -60,6 +86,25 @@ internal enum class CheckoutFailure(val backendCode: String, val messageId: Int)
 }
 
 internal class CheckoutRejected(val failure: CheckoutFailure) : Exception(failure.backendCode)
+
+internal data class SandboxOrder(
+    val orderId: UUID,
+    val reservationId: UUID,
+    val amountPaise: Long,
+)
+
+internal enum class SandboxOrderFailure(val backendCode: String, val status: Int) {
+    InvalidRequest("invalid_request", 400),
+    Forbidden("forbidden", 403),
+    Closed("checkout_closed", 409),
+    OutsideZone("outside_zone", 409),
+    Expired("reservation_expired", 409),
+    PaymentConflict("payment_conflict", 409),
+    StockUnavailable("stock_unavailable", 409),
+    BelowMinimum("payment_amount_below_minimum", 409),
+}
+
+internal class SandboxOrderRejected(val failure: SandboxOrderFailure) : Exception(failure.backendCode)
 
 internal enum class ReceiptKind(val backendValue: String, val messageId: Int) {
     Sandbox("sandbox", R.string.order_receipt_sandbox),
@@ -114,15 +159,23 @@ internal data class StorefrontReply(val status: Int, val body: String)
 
 internal class CheckoutClient(
     val stagingAftercareEnabled: Boolean = false,
+    val deliveryAddressEnabled: Boolean = false,
+    private val postSandbox: (suspend (body: JSONObject, accessToken: String) -> StorefrontReply)? = null,
     private val post: suspend (name: String, body: JSONObject, accessToken: String) -> StorefrontReply,
 ) {
+    val stagingTestCheckoutEnabled: Boolean get() = deliveryAddressEnabled && postSandbox != null
+
     suspend fun reserve(request: CheckoutRequest, accessToken: String): CheckoutReservation {
-        val (location, quantities, requestId) = request
+        val (location, quantities, requestId, requestedAddress) = request
         require(location.latitude in -90.0..90.0 && location.longitude in -180.0..180.0)
         if (quantities.size !in 1..50 || quantities.any { (productId, quantity) ->
                 !uuidPattern.matches(productId) || quantity !in 1..99
             }
         ) throw CheckoutRejected(CheckoutFailure.InvalidBasket)
+        val address = requestedAddress?.let { DeliveryAddressDetails.validated(it.addressLine, it.landmark) }
+        if (deliveryAddressEnabled != (requestedAddress != null) || (requestedAddress != null && address == null)) {
+            throw CheckoutRejected(CheckoutFailure.InvalidDeliveryAddress)
+        }
 
         val items = JSONArray()
         for ((productId, quantity) in quantities.toSortedMap()) {
@@ -133,7 +186,11 @@ internal class CheckoutClient(
             .put("p_longitude", location.longitude)
             .put("p_request_id", requestId.toString())
             .put("p_items", items)
-        val rows = JSONArray(call("reserve_checkout_v1", body, accessToken))
+        if (address != null) {
+            body.put("p_address_line", address.addressLine).put("p_landmark", address.landmark)
+        }
+        val name = if (address == null) "reserve_checkout_v1" else "reserve_checkout_v2"
+        val rows = JSONArray(call(name, body, accessToken))
         require(rows.length() == 1)
         val row = rows.getJSONObject(0)
         val id = row.requiredUUID("reservation_id")
@@ -144,7 +201,9 @@ internal class CheckoutClient(
 
         val lines = parseSnapshot(itemRows, subtotal)
         require(lines.associate { it.productId to it.quantity } == quantities)
-        return CheckoutReservation(id, expiry, subtotal, lines)
+        val confirmedAddress = row.deliveryAddress()
+        require(confirmedAddress == address)
+        return CheckoutReservation(id, expiry, subtotal, lines, confirmedAddress)
     }
 
     suspend fun release(reservationId: UUID, accessToken: String): Boolean {
@@ -154,6 +213,26 @@ internal class CheckoutClient(
             "false" -> false
             else -> error("Invalid hold release response")
         }
+    }
+
+    suspend fun placeStagingTestOrder(reservationId: UUID, subtotalPaise: Long, accessToken: String): SandboxOrder {
+        check(stagingTestCheckoutEnabled)
+        require(accessToken.isNotBlank() && subtotalPaise > 0)
+        val body = JSONObject().put("reservationId", reservationId.toString())
+        val reply = checkNotNull(postSandbox).invoke(body, accessToken)
+        if (reply.status != 200) {
+            val code = runCatching { JSONObject(reply.body).opt("code") }.getOrNull()
+            SandboxOrderFailure.entries.firstOrNull { it.status == reply.status && it.backendCode == code }?.let {
+                throw SandboxOrderRejected(it)
+            }
+            error("Test checkout request failed")
+        }
+        val row = JSONObject(reply.body)
+        val actualReservation = row.requiredUUID("reservationId")
+        val amount = row.requiredInteger("amountPaise")
+        require(actualReservation == reservationId && amount == subtotalPaise && amount >= 100 &&
+            row.opt("currency") == "INR" && row.opt("test") == true)
+        return SandboxOrder(row.requiredUUID("orderId"), actualReservation, amount)
     }
 
     suspend fun orders(accessToken: String): List<CustomerOrder> {
@@ -227,7 +306,7 @@ internal class CheckoutClient(
             }
             CheckoutFailure.entries.firstOrNull { it.backendCode == message }?.let { throw CheckoutRejected(it) }
         }
-        if (name == "reserve_checkout_v1" && reply.status == 404 && code == "PGRST202") {
+        if ((name == "reserve_checkout_v1" || name == "reserve_checkout_v2") && reply.status == 404 && code == "PGRST202") {
             throw CheckoutRejected(CheckoutFailure.Closed)
         }
         error("Checkout request failed")
@@ -246,7 +325,18 @@ private fun parseOrder(row: JSONObject): CustomerOrder {
         subtotalPaise = subtotal,
         createdAt = OffsetDateTime.parse(row.requiredText("created_at")).toInstant(),
         items = parseSnapshot(row.getJSONArray("items"), subtotal),
+        deliveryAddress = row.deliveryAddress(),
     )
+}
+
+private fun JSONObject.deliveryAddress(): DeliveryAddressDetails? {
+    if (isNull("delivery_address")) return null
+    val row = getJSONObject("delivery_address")
+    val line = row.requiredText("address_line")
+    val landmark = row.requiredText("landmark")
+    val address = requireNotNull(DeliveryAddressDetails.validated(line, landmark))
+    require(address.addressLine == line && address.landmark == landmark)
+    return address
 }
 
 private fun parseSupportTicket(row: JSONObject, orderId: UUID): OrderSupportTicket {

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="delivery_address_title">விநியோக முகவரி</string>
+    <string name="delivery_address_location_hint">பொருட்களைப் பெறும் இடத்தில் இருக்கும்போது உங்கள் தற்போதைய இருப்பிடத்தைப் பயன்படுத்துங்கள்.</string>
+    <string name="delivery_address_location_verified">பொருட்களைப் பெறும் இடம் சரிபார்க்கப்பட்டது.</string>
+    <string name="delivery_location_precise_permission">பொருட்களைப் பெறும் இடத்தை உறுதிப்படுத்த துல்லியமான இருப்பிட அனுமதியை அளியுங்கள்.</string>
+    <string name="delivery_address_use_current">என் இருப்பிடத்தைப் பயன்படுத்து</string>
+    <string name="delivery_address_check_again">இருப்பிடத்தை மீண்டும் சரிபார்</string>
+    <string name="delivery_address_add">முகவரி விவரங்களைச் சேர்</string>
+    <string name="delivery_address_edit">முகவரி விவரங்களை மாற்று</string>
+    <string name="delivery_address_street">வீட்டு எண் மற்றும் தெரு</string>
+    <string name="delivery_address_landmark">அருகிலுள்ள அடையாள இடம்</string>
+    <string name="delivery_address_landmark_value">அடையாள இடம்: %1$s</string>
+    <string name="delivery_address_confirm">முகவரியை உறுதிப்படுத்து</string>
+    <string name="delivery_address_held">இந்த முகவரி பொருள் ஒதுக்கீட்டுடன் சேமிக்கப்பட்டுள்ளது.</string>
+    <string name="delivery_address_invalid">செல்லுபடியாகும் தெரு முகவரியையும் அருகிலுள்ள அடையாள இடத்தையும் உள்ளிடுங்கள்.</string>
+    <string name="sandbox_order_no_charge">சோதனை ஆர்டர் · கட்டணம் இல்லை</string>
+    <string name="sandbox_order_place">சோதனை ஆர்டர் செய்</string>
+    <string name="sandbox_order_submitting">சோதனை ஆர்டர் சரிபார்க்கப்படுகிறது…</string>
+    <string name="sandbox_order_retry">சோதனை ஆர்டரைச் சரிபார்</string>
+    <string name="sandbox_order_unconfirmed">ஆர்டரை உறுதிசெய்ய முடியவில்லை. அதே கோரிக்கையை மீண்டும் சரிபாருங்கள்.</string>
+    <string name="sandbox_order_confirmed">சோதனை ஆர்டர் #%1$s உறுதியானது</string>
+    <string name="sandbox_order_view">ஆர்டர்களைப் பார்</string>
+    <string name="sandbox_order_unavailable">இந்தக் கணக்கு அல்லது ஒதுக்கீட்டுக்குச் சோதனை ஆர்டர் வசதி இல்லை.</string>
+    <string name="sandbox_order_failed">சோதனை ஆர்டர் செய்ய முடியவில்லை. கூடையைச் சரிபார்த்து மீண்டும் முயலுங்கள்.</string>
+    <string name="sandbox_order_conflict">இந்த ஒதுக்கீட்டுடன் வேறொரு ஆர்டர் கோரிக்கை இணைக்கப்பட்டுள்ளது.</string>
+    <string name="sandbox_order_save_failure">இந்தச் சாதனத்தில் சோதனை ஆர்டரைச் சேமிக்க முடியவில்லை. மீண்டும் முயலுங்கள்.</string>
+    <string name="sandbox_order_recovery_unavailable">இந்தச் சோதனை ஆர்டரைச் சரிபார்க்க முடியவில்லை. ஆர்டர்களைப் பாருங்கள் அல்லது சோதனை நிர்வாகியைத் தொடர்புகொள்ளுங்கள்.</string>
+</resources>

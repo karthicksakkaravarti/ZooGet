@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -40,17 +41,19 @@ internal class BasketCheckout(
         get() = record?.takeIf { it.owner == ownerId() }?.state ?: CheckoutState.Idle()
     val locked: Boolean get() = busy || state !is CheckoutState.Idle
 
-    fun canReserve(location: VerifiedLocation?, basket: Basket): Boolean = !busy && ownerId() != null && when (state) {
-        is CheckoutState.Retry -> true
-        is CheckoutState.Idle -> location != null && basket.quantities.isNotEmpty()
-        CheckoutState.Reserving, is CheckoutState.Held -> false
-    }
+    fun canReserve(location: VerifiedLocation?, basket: Basket, address: DeliveryAddressDetails? = null): Boolean =
+        !busy && ownerId() != null && when (state) {
+            is CheckoutState.Retry -> true
+            is CheckoutState.Idle -> location != null && basket.quantities.isNotEmpty() &&
+                (!client.deliveryAddressEnabled || address != null)
+            CheckoutState.Reserving, is CheckoutState.Held -> false
+        }
 
-    fun reserve(location: VerifiedLocation?, basket: Basket) {
-        if (!canReserve(location, basket)) return
+    fun reserve(location: VerifiedLocation?, basket: Basket, address: DeliveryAddressDetails? = null) {
+        if (!canReserve(location, basket, address)) return
         val owner = ownerId() ?: return
         val retry = state as? CheckoutState.Retry
-        val attempt = retry?.attempt ?: CheckoutRequest(location ?: return, basket.quantities.toMap())
+        val attempt = retry?.attempt ?: CheckoutRequest(location ?: return, basket.quantities.toMap(), deliveryAddress = address)
         busy = true
         publish(owner, CheckoutState.Reserving)
         scope.launch {
@@ -110,6 +113,14 @@ internal class BasketCheckout(
         val held = current.state as? CheckoutState.Held ?: return
         if (!held.releasing && !held.reservation.expiresAt.isAfter(now())) {
             publish(current.owner, CheckoutState.Idle(R.string.hold_expired))
+        }
+    }
+
+    fun complete(reservationId: UUID) {
+        val owner = ownerId() ?: return
+        val current = state
+        if (current is CheckoutState.Idle || current is CheckoutState.Held && current.reservation.id == reservationId) {
+            publish(owner, CheckoutState.Idle())
         }
     }
 

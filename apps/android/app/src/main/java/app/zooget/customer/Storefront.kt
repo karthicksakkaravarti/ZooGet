@@ -95,7 +95,16 @@ sealed interface Storefront {
 
     class Connected(val base: URI, private val publishableKey: String) : Storefront {
         internal fun phoneAuth() = PhoneAuthClient.connect(base, publishableKey)
-        internal fun checkout() = CheckoutClient(isZooGetStagingOrigin(base), ::postRpc)
+        internal fun checkout(): CheckoutClient {
+            val staging = isZooGetStagingOrigin(base)
+            val addresses = staging && BuildConfig.ENABLE_DELIVERY_ADDRESS
+            return CheckoutClient(
+                stagingAftercareEnabled = staging,
+                deliveryAddressEnabled = addresses,
+                postSandbox = if (addresses && BuildConfig.ENABLE_STAGING_TEST_CHECKOUT) ::postSandboxOrder else null,
+                post = ::postRpc,
+            )
+        }
 
         internal suspend fun catalog(accessToken: String?): List<Product> {
             val rows = rpc("storefront_catalog_v1", JSONObject().put("p_hub_slug", PilotHub), accessToken)
@@ -133,14 +142,25 @@ sealed interface Storefront {
             return JSONArray(reply.body)
         }
 
-        private suspend fun postRpc(name: String, params: JSONObject, accessToken: String?): StorefrontReply = withContext(Dispatchers.IO) {
-            val connection = base.resolve("/rest/v1/rpc/$name").toURL().openConnection() as HttpsURLConnection
+        private suspend fun postRpc(name: String, params: JSONObject, accessToken: String?): StorefrontReply =
+            postJson("/rest/v1/rpc/$name", params, accessToken)
+
+        private suspend fun postSandboxOrder(params: JSONObject, accessToken: String): StorefrontReply =
+            postJson("/functions/v1/staging-test-checkout", params, accessToken, 20_000)
+
+        private suspend fun postJson(
+            path: String,
+            params: JSONObject,
+            accessToken: String?,
+            readTimeoutMillis: Int = 8_000,
+        ): StorefrontReply = withContext(Dispatchers.IO) {
+            val connection = base.resolve(path).toURL().openConnection() as HttpsURLConnection
             try {
                 connection.requestMethod = "POST"
                 connection.instanceFollowRedirects = false
                 connection.useCaches = false
                 connection.connectTimeout = 8_000
-                connection.readTimeout = 8_000
+                connection.readTimeout = readTimeoutMillis
                 connection.setRequestProperty("apikey", publishableKey)
                 connection.setRequestProperty("Content-Type", "application/json")
                 if (accessToken != null) connection.setRequestProperty("Authorization", "Bearer $accessToken")

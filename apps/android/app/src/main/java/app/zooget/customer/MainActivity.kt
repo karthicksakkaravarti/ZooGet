@@ -202,7 +202,7 @@ private fun CatalogScreen(store: StorefrontViewModel, language: Language, string
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            strings.getString(if (store.account == null) R.string.ordering_closed else R.string.hold_only),
+                            strings.getString(checkoutLabel(store)),
                             Modifier.weight(1f),
                             color = Muted,
                             style = MaterialTheme.typography.bodySmall,
@@ -338,7 +338,10 @@ private fun CatalogScreen(store: StorefrontViewModel, language: Language, string
 
     if (basketOpen) {
         ModalBottomSheet(onDismissRequest = { basketOpen = false }, containerColor = Cream) {
-            BasketContents(store, products, basket, strings, { basketOpen = false }, checkLocation)
+            BasketContents(store, products, basket, strings, { basketOpen = false }, checkLocation) {
+                basketOpen = false
+                ordersOpen = true
+            }
         }
     }
     if (accountOpen) {
@@ -385,6 +388,7 @@ private fun BasketContents(
     strings: Resources,
     close: () -> Unit,
     checkLocation: () -> Unit,
+    openOrders: () -> Unit,
 ) {
     val language = store.language
     val held = (store.checkoutState as? CheckoutState.Held)?.reservation
@@ -453,7 +457,22 @@ private fun BasketContents(
                 }
             }
         }
-        item { CheckoutActions(store, strings, lines.isNotEmpty(), checkLocation) }
+        if (store.deliveryAddressEnabled && (held != null || lines.isNotEmpty())) {
+            item {
+                DeliveryAddressSection(
+                    strings = strings,
+                    address = held?.deliveryAddress ?: store.deliveryAddress,
+                    locationMessage = store.locationMessage,
+                    locationVerified = store.locationVerified,
+                    checking = store.locationMessage == R.string.location_checking,
+                    locked = store.basketLocked,
+                    onCheckLocation = checkLocation,
+                    onConfirm = store::confirmDeliveryAddress,
+                    held = held != null,
+                )
+            }
+        }
+        item { CheckoutActions(store, strings, lines.isNotEmpty(), checkLocation, openOrders) }
     }
 }
 
@@ -463,9 +482,11 @@ private fun CheckoutActions(
     strings: Resources,
     hasItems: Boolean,
     checkLocation: () -> Unit,
+    openOrders: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        when (val state = store.checkoutState) {
+        val state = store.checkoutState
+        when (state) {
             is CheckoutState.Held -> {
                 val time = remember(state.reservation.expiresAt, store.language) {
                     DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
@@ -475,7 +496,7 @@ private fun CheckoutActions(
                 }
                 CheckoutNotice(strings, R.string.hold_until, time)
                 if (state.releaseFailed) CheckoutNotice(strings, R.string.hold_release_error)
-                Button(onClick = store::releaseCheckout, enabled = !state.releasing) {
+                Button(onClick = store::releaseCheckout, enabled = !state.releasing && !store.sandboxSubmitting && !store.sandboxRecoveryPending) {
                     Text(strings.getString(if (state.releasing) R.string.hold_pending else R.string.hold_release))
                 }
             }
@@ -492,7 +513,7 @@ private fun CheckoutActions(
                     store.canReserve -> Button(onClick = store::reserveCheckout) {
                         Text(strings.getString(R.string.hold_reserve))
                     }
-                    hasItems && !store.isPreview && !store.basketLocked -> {
+                    hasItems && !store.isPreview && !store.basketLocked && !store.deliveryAddressEnabled -> {
                         CheckoutNotice(strings, store.locationMessage ?: R.string.hold_location)
                         TextButton(onClick = checkLocation, enabled = store.locationMessage != R.string.location_checking) {
                             Text(strings.getString(R.string.check_location))
@@ -501,8 +522,28 @@ private fun CheckoutActions(
                 }
             }
         }
-        Text(strings.getString(if (store.account == null) R.string.ordering_closed else R.string.hold_only), color = Muted)
+        if (store.sandboxCheckoutEnabled && (state is CheckoutState.Held || store.sandboxRecoveryPending ||
+                store.sandboxSubmitting || store.sandboxOrderId != null || store.sandboxOrderMessage != null)) {
+            SandboxOrderActions(
+                strings = strings,
+                submitting = store.sandboxSubmitting,
+                canSubmit = store.canPlaceSandboxOrder,
+                retry = store.sandboxRecoveryPending,
+                orderReference = store.sandboxOrderId?.toString()?.take(8)?.uppercase(),
+                message = store.sandboxOrderMessage,
+                onPlace = store::placeSandboxOrder,
+                onViewOrders = openOrders,
+            )
+        } else {
+            Text(strings.getString(checkoutLabel(store)), color = Muted)
+        }
     }
+}
+
+private fun checkoutLabel(store: StorefrontViewModel): Int = when {
+    store.account == null -> R.string.ordering_closed
+    store.sandboxCheckoutEnabled -> R.string.sandbox_order_no_charge
+    else -> R.string.hold_only
 }
 
 @Composable

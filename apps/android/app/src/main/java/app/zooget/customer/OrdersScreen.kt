@@ -248,6 +248,7 @@ private fun OrderCard(order: CustomerOrder, language: Language, strings: Resourc
                 fontWeight = FontWeight.Bold,
             )
             Text(order.formattedDate(language), color = Muted, style = MaterialTheme.typography.bodyMedium)
+            order.deliveryAddress?.let { OrderDestination(it, strings) }
             Text(
                 formatPrice(order.subtotalPaise, language),
                 fontWeight = FontWeight.Bold,
@@ -300,7 +301,28 @@ private fun OrderProgress(order: CustomerOrder, language: Language, strings: Res
                     )
                 }
             }
+            order.deliveryAddress?.let { address ->
+                HorizontalDivider(color = Border)
+                OrderDestination(address, strings)
+            }
         }
+    }
+}
+
+@Composable
+private fun OrderDestination(address: DeliveryAddressDetails, strings: Resources) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            strings.getString(R.string.order_delivery_address),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(address.addressLine, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            strings.getString(R.string.order_delivery_landmark, address.landmark),
+            color = Muted,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 

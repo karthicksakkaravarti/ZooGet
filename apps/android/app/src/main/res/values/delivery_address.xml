@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="delivery_address_title">Delivery address</string>
+    <string name="delivery_address_location_hint">Use your current location when you are at the drop-off point.</string>
+    <string name="delivery_address_location_verified">Drop-off location verified.</string>
+    <string name="delivery_location_precise_permission">Enable precise location to confirm your delivery point.</string>
+    <string name="delivery_address_use_current">Use my location</string>
+    <string name="delivery_address_check_again">Check location again</string>
+    <string name="delivery_address_add">Add address details</string>
+    <string name="delivery_address_edit">Edit address details</string>
+    <string name="delivery_address_street">House number and street</string>
+    <string name="delivery_address_landmark">Nearby landmark</string>
+    <string name="delivery_address_landmark_value">Landmark: %1$s</string>
+    <string name="delivery_address_confirm">Confirm address</string>
+    <string name="delivery_address_held">This address is saved with the stock hold.</string>
+    <string name="delivery_address_invalid">Enter a valid street address and nearby landmark.</string>
+    <string name="sandbox_order_no_charge">Test order · No charge</string>
+    <string name="sandbox_order_place">Place test order</string>
+    <string name="sandbox_order_submitting">Checking test order…</string>
+    <string name="sandbox_order_retry">Check test order</string>
+    <string name="sandbox_order_unconfirmed">We couldn’t confirm the order. Check the same request again.</string>
+    <string name="sandbox_order_confirmed">Test order #%1$s confirmed</string>
+    <string name="sandbox_order_view">View orders</string>
+    <string name="sandbox_order_unavailable">Test ordering is unavailable for this account or checkout.</string>
+    <string name="sandbox_order_failed">The test order couldn’t be placed. Review the basket and try again.</string>
+    <string name="sandbox_order_conflict">Another checkout is linked to this hold.</string>
+    <string name="sandbox_order_save_failure">We couldn’t save your test order on this device. Try again.</string>
+    <string name="sandbox_order_recovery_unavailable">This test order couldn’t be checked. View Orders or contact the staging operator.</string>
+</resources>

@@ -17,12 +17,15 @@ import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.time.Instant
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -41,10 +44,7 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
             scope = viewModelScope,
             ownerId = { signedInOwner },
             activeCredential = { account?.activeCredential() },
-            onOutsideZone = {
-                verifiedLocation = null
-                locationMessage = R.string.location_outside
-            },
+            onOutsideZone = ::markOutsideZone,
         )
     }
     private val prefs = application.getSharedPreferences("zooget", Context.MODE_PRIVATE)
@@ -73,6 +73,15 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
     var locationMessage by mutableStateOf<Int?>(null)
         private set
     private var verifiedLocation by mutableStateOf<VerifiedLocation?>(null)
+    internal var deliveryAddress by mutableStateOf<DeliveryAddressDetails?>(null)
+        private set
+    private var sandboxAttempt by mutableStateOf<SandboxOrderAttempt?>(null)
+    internal var sandboxSubmitting by mutableStateOf(false)
+        private set
+    internal var sandboxOrderId by mutableStateOf<UUID?>(null)
+        private set
+    internal var sandboxOrderMessage by mutableStateOf<Int?>(null)
+        private set
 
     val isPreview: Boolean get() = storefront == Storefront.Preview
     internal val ordersOwner: String? get() = signedInOwner
@@ -81,15 +90,24 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
     internal val orderAftercareEnabled: Boolean
         get() = signedInOwner != null && checkoutClient?.stagingAftercareEnabled == true
     internal val access: StorefrontAccess get() = storefront.accessFor(account?.state)
+    internal val deliveryAddressEnabled: Boolean get() = checkoutClient?.deliveryAddressEnabled == true
+    internal val sandboxCheckoutEnabled: Boolean get() = checkoutClient?.stagingTestCheckoutEnabled == true
+    internal val sandboxRecoveryPending: Boolean get() = hasCurrentShop && sandboxAttempt != null
+    internal val locationVerified: Boolean get() = currentVerifiedLocation != null
     val needsLocationPermission: Boolean get() =
-        storefront is Storefront.Connected && !hasLocationPermission(getApplication())
+        storefront is Storefront.Connected && !hasCheckoutLocationPermission()
     val catalogReady: Boolean get() = catalogMessage == null
     internal val checkoutState: CheckoutState get() = checkout?.state ?: CheckoutState.Idle()
-    val basketLocked: Boolean get() = checkout?.locked == true
-    val canReserve: Boolean get() = checkout?.canReserve(currentVerifiedLocation, checkoutBasket) == true
+    val basketLocked: Boolean get() = checkout?.locked == true || sandboxSubmitting || sandboxRecoveryPending
+    val canReserve: Boolean get() = hasCurrentShop && !sandboxSubmitting && !sandboxRecoveryPending &&
+        checkout?.canReserve(currentVerifiedLocation, checkoutBasket, deliveryAddress) == true
+    internal val canPlaceSandboxOrder: Boolean get() =
+        sandboxCheckoutEnabled && hasCurrentShop && signedInOwner != null && !sandboxSubmitting &&
+            account?.state?.busy == false && (sandboxRecoveryPending ||
+            (checkoutState as? CheckoutState.Held)?.let { !it.releasing && it.reservation.expiresAt > Instant.now() } == true)
 
     private val currentVerifiedLocation: VerifiedLocation?
-        get() = verifiedLocation?.takeIf { hasCurrentShop && hasLocationPermission(getApplication()) }
+        get() = verifiedLocation?.takeIf { hasCurrentShop && hasCheckoutLocationPermission() }
     private val checkoutBasket: Basket get() = if (catalogReady) basket else Basket()
 
     init {
@@ -104,9 +122,15 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
                     products = emptyList()
                     catalogStatus = R.string.catalog_loading
                     verifiedLocation = null
+                    deliveryAddress = null
                     locationMessage = null
                     connectedOwner = owner
                     storedBasket = readBasket()
+                    sandboxAttempt = basketKey?.takeIf { sandboxCheckoutEnabled }?.let { key ->
+                        prefs.getString(sandboxKey(key), null)?.let(SandboxOrderAttempt::decode)
+                    }
+                    sandboxOrderId = null
+                    sandboxOrderMessage = null
                     if (owner != null) loadCatalog()
                 }
             }
@@ -120,25 +144,126 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
 
     fun changeQuantity(productId: String, delta: Int) {
         if (basketLocked || !catalogReady || catalog.none { it.id == productId }) return
+        sandboxOrderId = null
+        sandboxOrderMessage = null
         persistBasket(basket.change(productId, delta))
     }
 
     fun onForeground() {
         account?.restore()
         checkout?.expireIfNeeded()
-        if (!hasLocationPermission(getApplication()) && verifiedLocation != null) {
+        if (!hasCheckoutLocationPermission() && verifiedLocation != null) {
             verifiedLocation = null
-            locationMessage = R.string.location_permission
+            deliveryAddress = null
+            locationMessage = locationPermissionMessage()
         }
     }
 
+    internal fun confirmDeliveryAddress(address: DeliveryAddressDetails) {
+        if (deliveryAddressEnabled && !basketLocked && locationVerified) deliveryAddress = address
+    }
+
     fun reserveCheckout() {
-        checkout?.reserve(currentVerifiedLocation, checkoutBasket)
+        if (!canReserve) return
+        sandboxOrderId = null
+        sandboxOrderMessage = null
+        checkout?.reserve(currentVerifiedLocation, checkoutBasket, deliveryAddress)
     }
 
     fun releaseCheckout() {
+        if (sandboxSubmitting || sandboxRecoveryPending) return
         checkout?.release()
     }
+
+    internal fun placeSandboxOrder() {
+        if (!canPlaceSandboxOrder) return
+        val client = checkoutClient ?: return
+        val owner = signedInOwner ?: return
+        val key = basketKey ?: return
+        val recovered = sandboxAttempt
+        val attempt = recovered ?: (checkoutState as? CheckoutState.Held)?.reservation?.let(::SandboxOrderAttempt) ?: return
+
+        sandboxSubmitting = true
+        sandboxOrderMessage = null
+        viewModelScope.launch {
+            try {
+                val credential = account?.activeCredential()?.takeIf { it.ownerId == owner && signedInOwner == owner }
+                if (credential == null) {
+                    if (signedInOwner == owner) sandboxOrderMessage = R.string.hold_sign_in
+                    return@launch
+                }
+
+                if (recovered == null) {
+                    val saved = withContext(Dispatchers.IO) {
+                        prefs.edit().putString(sandboxKey(key), attempt.encode()).commit()
+                    }
+                    if (owner != signedInOwner) return@launch
+                    if (!saved) {
+                        sandboxOrderMessage = R.string.sandbox_order_save_failure
+                        return@launch
+                    }
+                    sandboxAttempt = attempt
+                }
+                val order = client.placeStagingTestOrder(attempt.reservationId, attempt.subtotalPaise, credential.accessToken)
+                if (owner != signedInOwner) return@launch
+                finishSandboxOrder(key, owner, attempt, order.orderId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (rejected: SandboxOrderRejected) {
+                if (owner == signedInOwner) rejectSandboxOrder(key, owner, recovered != null, rejected.failure)
+            } catch (_: Exception) {
+                // A lost response may follow a committed order. The same saved reservation is the retry key.
+                if (owner == signedInOwner && sandboxAttempt == null) sandboxOrderMessage = R.string.sandbox_order_failed
+            } finally {
+                sandboxSubmitting = false
+            }
+        }
+    }
+
+    private suspend fun finishSandboxOrder(key: String, owner: String, attempt: SandboxOrderAttempt, orderId: UUID) {
+        val remaining = attempt.remainingBasket(basket)
+        val saved = withContext(Dispatchers.IO) {
+            prefs.edit().putString(key, JSONObject(remaining.quantities).toString()).remove(sandboxKey(key)).commit()
+        }
+        if (owner != signedInOwner) return
+        if (saved) {
+            storedBasket = remaining
+            sandboxAttempt = null
+            sandboxOrderId = orderId
+            checkout?.complete(attempt.reservationId)
+            loadCatalog()
+        } else {
+            sandboxOrderMessage = R.string.sandbox_order_save_failure
+        }
+    }
+
+    private suspend fun rejectSandboxOrder(key: String, owner: String, recovered: Boolean, failure: SandboxOrderFailure) {
+        // Tester authorization is checked before the server can return an earlier confirmed order.
+        if (recovered && failure == SandboxOrderFailure.Forbidden) {
+            sandboxOrderMessage = R.string.sandbox_order_recovery_unavailable
+            return
+        }
+        val cleared = withContext(Dispatchers.IO) { prefs.edit().remove(sandboxKey(key)).commit() }
+        if (owner != signedInOwner) return
+        if (!cleared) {
+            sandboxOrderMessage = R.string.sandbox_order_save_failure
+            return
+        }
+        sandboxAttempt = null
+        checkout?.expireIfNeeded()
+        if (failure == SandboxOrderFailure.OutsideZone) markOutsideZone()
+        sandboxOrderMessage = when (failure) {
+            SandboxOrderFailure.Closed -> R.string.hold_closed
+            SandboxOrderFailure.OutsideZone -> R.string.hold_outside_zone
+            SandboxOrderFailure.Expired -> R.string.hold_expired
+            SandboxOrderFailure.StockUnavailable -> R.string.hold_stock_unavailable
+            SandboxOrderFailure.Forbidden -> R.string.sandbox_order_unavailable
+            SandboxOrderFailure.PaymentConflict -> R.string.sandbox_order_conflict
+            SandboxOrderFailure.InvalidRequest, SandboxOrderFailure.BelowMinimum -> R.string.sandbox_order_failed
+        }
+    }
+
+    private fun sandboxKey(basketKey: String): String = "$basketKey.sandbox-order"
 
     internal suspend fun loadOrders(): List<CustomerOrder> =
         withOrderCredential { client, token -> client.orders(token) }
@@ -193,8 +318,9 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
 
         val context = getApplication<Application>()
         verifiedLocation = null
-        if (!hasLocationPermission(context)) {
-            locationMessage = R.string.location_permission
+        deliveryAddress = null
+        if (!hasCheckoutLocationPermission()) {
+            locationMessage = locationPermissionMessage()
             return
         }
 
@@ -213,12 +339,28 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
             } catch (exception: CancellationException) {
                 throw exception
             } catch (_: SecurityException) {
-                if (credential.ownerId == signedInOwner) locationMessage = R.string.location_permission
+                if (credential.ownerId == signedInOwner) locationMessage = locationPermissionMessage()
             } catch (_: Exception) {
                 if (credential.ownerId == signedInOwner) locationMessage = R.string.location_error
             }
         }
     }
+
+    private fun markOutsideZone() {
+        verifiedLocation = null
+        deliveryAddress = null
+        locationMessage = R.string.location_outside
+    }
+
+    private fun hasCheckoutLocationPermission(): Boolean = if (deliveryAddressEnabled) {
+        ContextCompat.checkSelfPermission(getApplication<Application>(), Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+    } else {
+        hasLocationPermission(getApplication())
+    }
+
+    private fun locationPermissionMessage(): Int =
+        if (deliveryAddressEnabled) R.string.delivery_location_precise_permission else R.string.location_permission
 
     private fun showCatalog(products: List<Product>) {
         this.products = products

@@ -11,6 +11,8 @@ plugins {
 val supabaseUrl = providers.environmentVariable("ZOOGET_SUPABASE_URL").orElse("").get().trim()
 val supabaseKey = providers.environmentVariable("ZOOGET_SUPABASE_PUBLISHABLE_KEY").orElse("").get().trim()
 val stagingEmailSignIn = providers.environmentVariable("ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN").orNull == "1"
+val deliveryAddress = providers.environmentVariable("ZOOGET_ENABLE_DELIVERY_ADDRESS").orNull == "1"
+val stagingTestCheckout = providers.environmentVariable("ZOOGET_ENABLE_STAGING_TEST_CHECKOUT").orNull == "1"
 
 fun isPublicSupabaseKey(key: String): Boolean {
     if (key.startsWith("sb_publishable_")) return true
@@ -40,6 +42,8 @@ android {
         buildConfigField("String", "SUPABASE_URL", JsonOutput.toJson(supabaseUrl))
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", JsonOutput.toJson(supabaseKey))
         buildConfigField("boolean", "ENABLE_STAGING_EMAIL_SIGN_IN", stagingEmailSignIn.toString())
+        buildConfigField("boolean", "ENABLE_DELIVERY_ADDRESS", deliveryAddress.toString())
+        buildConfigField("boolean", "ENABLE_STAGING_TEST_CHECKOUT", stagingTestCheckout.toString())
     }
 
     buildFeatures {

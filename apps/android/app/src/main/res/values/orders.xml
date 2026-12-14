@@ -20,6 +20,8 @@
     <string name="order_out_for_delivery">Out for delivery</string>
     <string name="order_delivered">Delivered</string>
     <string name="order_cancelled">Cancelled</string>
+    <string name="order_delivery_address">Delivery address</string>
+    <string name="order_delivery_landmark">Landmark · %1$s</string>
     <string name="delivery_pin">Delivery PIN</string>
     <string name="show_delivery_pin">Show delivery PIN</string>
     <string name="hide_delivery_pin">Hide PIN</string>
