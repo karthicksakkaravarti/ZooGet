@@ -88,6 +88,7 @@ select throws_ok($$select public.hub_pilot_retry_payment_case_v1('ramanathapuram
 reset role;
 
 do $$ begin perform zooget_private.designate_production_pilot(); end $$;
+set local request.jwt.claims = '{"aal":"aal2"}';
 update zooget_private.hubs set enabled=true,checkout_enabled=true where slug='ramanathapuram-city-center';
 insert into zooget_private.service_zones (id,hub_slug,area,enabled)
 values ('b8200000-0000-4000-8000-000000000011','ramanathapuram-city-center',

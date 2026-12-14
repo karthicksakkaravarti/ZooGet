@@ -23,6 +23,7 @@ import { pilotPaymentCopy } from "./operation-pilot-payment-copy";
 import { PilotOperationsScorecardPanel, pilotOperationsScorecardCopy } from "./operation-pilot-scorecard";
 import { PilotSettlementPanel, pilotSettlementCopy } from "./operation-pilot-settlements";
 import { RiderReplacement, riderReplacementCopy } from "./operation-rider-replacement";
+import { StaffMfa } from "./operation-staff-mfa";
 import { OrderSupportQueue } from "./operation-order-support";
 import { orderAftercareCopy } from "./order-aftercare";
 import { ConfirmPickedLot, ProductRecalls, productRecallCopy } from "./operation-product-recalls";
@@ -63,6 +64,7 @@ const workspaceCopy = {
   en: {
     catalog: "Catalog", delivery: "Delivery area", orders: "Order queue", sections: "Staff sections",
     checking: "Checking staff access…", accessError: "Catalog access could not be checked.",
+    staffVerificationError: "Staff verification could not be checked.", staffAccessRequired: "This account has no active hub staff role.",
     retry: "Retry", staffSignIn: "Sign in with your staging staff account.",
     partnerTitle: "Delivery partner",
     partnerOrders: "My deliveries",
@@ -76,6 +78,7 @@ const workspaceCopy = {
   ta: {
     catalog: "பொருட்கள்", delivery: "விநியோகப் பகுதி", orders: "ஆர்டர் பட்டியல்", sections: "ஊழியர் பகுதிகள்",
     checking: "ஊழியர் அணுகல் சரிபார்க்கப்படுகிறது…", accessError: "பொருள் பட்டியல் அணுகலைச் சரிபார்க்க முடியவில்லை.",
+    staffVerificationError: "ஊழியர் சரிபார்ப்பு நிலையைப் பெற முடியவில்லை.", staffAccessRequired: "இந்தக் கணக்கிற்கு செயலில் உள்ள மைய ஊழியர் பங்கு இல்லை.",
     retry: "மீண்டும் முயற்சிக்கவும்", staffSignIn: "ஊழியர் சோதனைக் கணக்கில் உள்நுழையுங்கள்.",
     partnerTitle: "விநியோகப் பணியாளர்",
     partnerOrders: "என் விநியோகங்கள்",
@@ -514,6 +517,49 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   </>;
 }
 
+function PilotStaffWorkspace({ storefront, authClient, session, language, onVerified }: {
+  storefront: NonNullable<typeof client>; authClient: SupabaseClient; session: Session; language: Language;
+  onVerified: (verified: Session) => void;
+}) {
+  const [result, setResult] = useState<{
+    token: string; state: "verified" | "mfa_required" | "forbidden" | "error";
+  }>();
+  const [attempt, setAttempt] = useState(0);
+  const token = session.access_token;
+  const labels = workspaceCopy[language];
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function checkAssurance() {
+      try {
+        const { data, error } = await authClient.rpc("pilot_staff_mfa_status_v1", { p_hub_slug: hubSlug })
+          .abortSignal(controller.signal);
+        if (controller.signal.aborted) return;
+        if (!error && (data === "verified" || data === "mfa_required")) setResult({ token, state: data });
+        else setResult({ token, state: error?.message === "forbidden" ? "forbidden" : "error" });
+      } catch {
+        if (!controller.signal.aborted) setResult({ token, state: "error" });
+      }
+    }
+    void checkAssurance();
+    return () => controller.abort();
+  }, [attempt, authClient, token]);
+
+  if (result?.token !== token) return <p role="status">{labels.checking}</p>;
+  if (result.state === "mfa_required") return <StaffMfa client={authClient} userId={session.user.id} language={language}
+    onVerified={onVerified} />;
+  if (result.state === "verified") return <HubWorkspace storefront={storefront} authClient={authClient}
+    session={session} language={language} />;
+  if (result.state === "forbidden") return <p role="alert">{labels.staffAccessRequired}</p>;
+  return <div className="workspace-access">
+    <p role="alert">{labels.staffVerificationError}</p>
+    <button type="button" className="quiet" onClick={() => {
+      setResult(undefined);
+      setAttempt(value => value + 1);
+    }}>{labels.retry}</button>
+  </div>;
+}
+
 export function Operations({ deliveryPartner = false }: { deliveryPartner?: boolean }) {
   const [session, setSession] = useState<Session | null>(null);
   const [language, setLanguage] = useState<Language>("en");
@@ -554,7 +600,9 @@ export function Operations({ deliveryPartner = false }: { deliveryPartner?: bool
       {client && authClient && session && (deliveryPartner ?
         <FulfillmentQueue key={session.user.id} storefront={client} accessToken={session.access_token}
           language={language} partnerId={session.user.id} paidPilot={pilotFulfillmentEnabled} /> :
-        <HubWorkspace key={session.user.id} storefront={client} authClient={authClient} session={session} language={language} />
+        pilotPaymentExceptionsEnabled ? <PilotStaffWorkspace key={session.user.id} storefront={client} authClient={authClient}
+          session={session} language={language} onVerified={setSession} /> :
+          <HubWorkspace key={session.user.id} storefront={client} authClient={authClient} session={session} language={language} />
       )}
     </main>
   </>;

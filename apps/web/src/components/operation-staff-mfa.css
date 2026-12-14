@@ -1,0 +1,10 @@
+.staff-mfa { max-width: 470px; }
+.staff-mfa > p { line-height: 1.5; }
+.staff-mfa > img { display: block; max-width: 100%; object-fit: contain; background: white; }
+.staff-mfa > button { justify-self: start; }
+.staff-mfa summary { cursor: pointer; font-weight: 650; }
+.staff-mfa-key { display: block; background: var(--cream); border-radius: 6px; overflow-wrap: anywhere; padding: 8px; margin-top: 8px; }
+.staff-mfa .account-form { min-width: 0; }
+.staff-mfa input { width: 100%; box-sizing: border-box; }
+.staff-mfa select { max-width: 100%; min-height: 44px; }
+.staff-mfa-actions { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -1,5 +1,5 @@
 import {
-  failure, fetchJson, json, parseJson, PaymentFault, readBody, signedInPaymentUser, uuid, zooGetStagingOrigin
+  failure, fetchJson, json, parseJson, PaymentFault, readBody, signedInPilotStaffUser, uuid, zooGetStagingOrigin
 } from './payment-http.ts';
 import { pilotPaymentRpc, pilotRazorpayConfig, type PilotPaymentConfig } from './pilot-payment-config.ts';
 import { providerRefundId } from './razorpay-refund.ts';
@@ -287,7 +287,7 @@ export function pilotSettlementHandler(config: PilotPaymentConfig | null, fetche
 
     try {
       const day = readDay(parseJson(await readBody(request, 1_024)));
-      const actorId = await signedInPaymentUser(fetcher, config.databaseUrl, config.anonKey, request);
+      const actorId = await signedInPilotStaffUser(fetcher, config.databaseUrl, config.anonKey, request);
       async function requireAccess() {
         const { response, data } = await pilotPaymentRpc(credentials, fetcher, 'pilot_settlement_access_v1', { p_user_id: actorId });
         assertDatabaseReply(response, data);

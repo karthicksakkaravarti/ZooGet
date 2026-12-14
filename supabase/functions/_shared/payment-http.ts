@@ -76,6 +76,33 @@ export async function signedInPaymentUser(
   return id;
 }
 
+export async function signedInPilotStaffUser(
+  fetcher: typeof fetch, databaseUrl: string, anonKey: string, request: Request
+) {
+  const authorization = request.headers.get('authorization') ?? '';
+  const token = /^Bearer [A-Za-z0-9_-]+\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+$/i.exec(authorization);
+  if (!token) throw new PaymentFault(401, 'unauthorized');
+
+  // Read claims only after Auth verifies this exact bearer and returns its user.
+  const userId = await signedInPaymentUser(fetcher, databaseUrl, anonKey, request);
+  let claims: Record<string, unknown>;
+  try {
+    const binary = atob(token[1].replaceAll('-', '+').replaceAll('_', '/'));
+    const payload = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(binary, char => char.charCodeAt(0)));
+    claims = record(JSON.parse(payload));
+  } catch {
+    throw new PaymentFault(401, 'unauthorized');
+  }
+
+  const { sub, role, iss, session_id, aal } = claims;
+  if (sub !== userId || role !== 'authenticated' || iss !== `${databaseUrl}/auth/v1` ||
+      typeof session_id !== 'string' || !uuid.test(session_id)) {
+    throw new PaymentFault(401, 'unauthorized');
+  }
+  if (aal !== 'aal2') throw new PaymentFault(403, 'mfa_required');
+  return userId;
+}
+
 export function json(value: unknown, status = 200, headers: HeadersInit = {}) {
   const responseHeaders = new Headers(headers);
   responseHeaders.set('cache-control', 'no-store');

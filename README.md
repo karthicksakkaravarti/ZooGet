@@ -52,6 +52,12 @@ When live SMS is approved, apply `20261210002500_auth_sms_delivery.sql` and depl
 
 Verify sign-in with an approved physical-device test number and confirm handset delivery using MSG91's delivery reports. The Edge Function logs provider acceptance, rejection, and throttling without logging phone numbers or OTPs. The private replay ledger stores a hashed delivery identifier, state, and timestamp.
 
+### Staff verification for the paid pilot
+
+Release `20261210004000_production_pilot_staff_mfa.sql`, Hub Operations, and the `pilot-capture-refund`, `pilot-item-refund`, and `pilot-settlement-reconciliation` Edge Functions together. In the designated Ramanathapuram pilot, staff with an active admin, picker, or dispatcher role complete authenticator verification after sign-in. The database checks the signed Supabase assurance claim on protected staff routes. The three financial Edge Functions verify the same session with Supabase Auth before accessing service credentials or the payment provider. [Supabase Auth MFA](https://supabase.com/docs/guides/auth/auth-mfa)
+
+Keep pilot intake paused during first setup. Verify the identity and assigned role of each staff member, then have them scan the setup code in Hub Operations and enter their authenticator code. During the rehearsal, sign out and sign back in to confirm the verification step appears before staff data loads. Check catalog and order access under the assigned role. Confirm a delivery partner can see their own assignment and complete the handoff with the customer PIN. [Supabase authenticator setup](https://supabase.com/docs/guides/auth/auth-mfa/totp)
+
 ### Checkout reservations
 
 With a signed-in customer, a verified location, and an enabled checkout hub, the storefront can hold basket stock for ten minutes. PostgreSQL validates the quantities and delivery area, records the current prices, and releases availability when the hold expires or the customer releases it. A retry after a connection failure reuses the same request ID. The migration initializes checkout in the closed state.

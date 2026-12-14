@@ -11,7 +11,12 @@ const providerOrderId = 'order_ItemFixture';
 const providerRefundId = 'rfnd_CurrentItem';
 const receipt = `ZG-I-${attemptId.replaceAll('-', '')}`;
 const amountPaise = 1465;
-const authorization = 'Bearer verified-admin';
+function authorizationFor(userId: string, aal: 'aal1' | 'aal2' = 'aal2') {
+  const claims = { sub: userId, iss: origin + '/auth/v1', session_id: userId, role: 'authenticated', aal };
+  return 'Bearer fixture.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature';
+}
+
+const authorization = authorizationFor(adminId);
 const selection = { productId, quantity: 2, reason: 'recalled' };
 const environment: Record<string, string> = {
   SUPABASE_URL: origin,
@@ -213,10 +218,28 @@ test('request shape and authenticated administrator govern both submission and s
     request('status', selection), request('authorize')
   ]) assert.equal((await handle(invalid)).status, 400);
   assert.equal((await handle(request('refund', {}, ''))).status, 401);
-  assert.equal((await handle(request('refund', {}, 'Bearer unrelated'))).status, 403);
-  assert.equal((await handle(request('status', {}, 'Bearer unrelated'))).status, 403);
+  assert.equal((await handle(request('refund', {}, authorizationFor(outsiderId)))).status, 403);
+  assert.equal((await handle(request('status', {}, authorizationFor(outsiderId)))).status, 403);
   assert.deepEqual(events, ['auth', 'auth']);
   assert.equal(posts.length, 0);
+});
+
+test('item refund status and submission both require verified AAL2 before any privileged call', async () => {
+  const auth = authorizationFor(adminId, 'aal1');
+  let authCalls = 0;
+  const handle = pilotItemRefundHandler(configure(), async (input, options) => {
+    assert.equal(String(input), origin + '/auth/v1/user');
+    assert.equal(new Headers(options?.headers).get('authorization'), auth);
+    authCalls += 1;
+    return Response.json({ id: adminId });
+  });
+
+  for (const action of ['refund', 'status']) {
+    const response = await handle(request(action, {}, auth));
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { code: 'mfa_required' });
+  }
+  assert.equal(authCalls, 2);
 });
 
 test('status without a durable claim and rejected refund policy make no provider request', async () => {

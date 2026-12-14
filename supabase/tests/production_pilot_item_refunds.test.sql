@@ -40,6 +40,7 @@ insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, activ
   ('ramanathapuram-city-center', pg_temp.item_actor(5), 'admin', false, null);
 
 do $$ begin perform zooget_private.designate_production_pilot(); end $$;
+set local request.jwt.claims = '{"aal":"aal2"}';
 update zooget_private.hubs set enabled = true, checkout_enabled = true where slug = 'ramanathapuram-city-center';
 insert into zooget_private.service_zones (id, hub_slug, area, enabled)
 values ('d3703000-0000-4000-8000-000000000001', 'ramanathapuram-city-center',

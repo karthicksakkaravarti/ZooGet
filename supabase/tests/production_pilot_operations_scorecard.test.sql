@@ -43,6 +43,7 @@ select throws_ok($$select pg_temp.scorecard_report()$$, '42501', 'forbidden',
   'An unprivileged customer learns nothing about the project designation');
 reset role;
 do $$ begin perform zooget_private.designate_production_pilot(); end $$;
+set local request.jwt.claims = '{"aal":"aal2"}';
 set constraints zooget_private.register_pilot_payment_receipt_case immediate;
 
 set local role authenticated;

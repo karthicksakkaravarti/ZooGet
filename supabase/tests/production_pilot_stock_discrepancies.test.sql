@@ -78,6 +78,7 @@ reset role;
 
 update zooget_private.hubs set checkout_enabled = false where slug = 'ramanathapuram-city-center';
 do $$ begin perform zooget_private.designate_production_pilot(); end $$;
+set local request.jwt.claims = '{"aal":"aal2"}';
 update zooget_private.hubs set checkout_enabled = true where slug = 'ramanathapuram-city-center';
 update zooget_private.staging_checkout_window_policies set enforcement_enabled = true
 where hub_slug = 'ramanathapuram-city-center';

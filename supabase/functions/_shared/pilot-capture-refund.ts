@@ -1,4 +1,4 @@
-import { failure, json, parseJson, PaymentFault, readBody, signedInPaymentUser, uuid } from './payment-http.ts';
+import { failure, json, parseJson, PaymentFault, readBody, signedInPilotStaffUser, uuid } from './payment-http.ts';
 import { pilotPaymentRpc, pilotRazorpayConfig, type PilotPaymentConfig } from './pilot-payment-config.ts';
 import { isProviderRefundStatus, providerRefundId, reconcilePilotCaptureRefund, type ProviderRefundStatus } from './razorpay-refund.ts';
 import { providerOrderId, providerPaymentId } from './razorpay.ts';
@@ -129,7 +129,7 @@ export function pilotCaptureRefundHandler(config: PilotPaymentConfig | null, fet
 
     try {
       const input = parseRequest(parseJson(await readBody(request, 4096)));
-      const actorId = await signedInPaymentUser(fetcher, config.databaseUrl, config.anonKey, request);
+      const actorId = await signedInPilotStaffUser(fetcher, config.databaseUrl, config.anonKey, request);
       const scope = { p_user_id: actorId, p_case_id: input.caseId };
       const claim = input.action === 'refund'
         ? { ...scope, p_action: 'prepare', p_attempt_id: input.attemptId, p_reason: input.reason }

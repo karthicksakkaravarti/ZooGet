@@ -7,6 +7,15 @@ const origin = 'https://abcdefghijklmnopqrst.supabase.co';
 const caseId = '40000000-0000-4000-8000-000000000001';
 const attemptId = '50000000-0000-4000-8000-000000000001';
 const actor = '60000000-0000-4000-8000-000000000001';
+const outsider = '70000000-0000-4000-8000-000000000001';
+
+function tokenFor(userId: string, overrides: Record<string, unknown> = {}) {
+  const claims = { sub: userId, iss: origin + '/auth/v1', session_id: userId, role: 'authenticated', aal: 'aal2', ...overrides };
+  return 'fixture.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature';
+}
+
+const adminToken = tokenFor(actor);
+const outsiderToken = tokenFor(outsider);
 const providerPayment = 'pay_PilotFixture';
 const providerOrder = 'order_PilotFixture';
 const providerRefund = 'rfnd_PilotFixture';
@@ -29,7 +38,7 @@ function config(overrides: Record<string, string | undefined> = {}) {
   return pilotCaptureRefundConfig((name) => overrides[name] ?? environment[name]);
 }
 
-function request(action: string, fields: Record<string, unknown> = {}, token = 'admin-token') {
+function request(action: string, fields: Record<string, unknown> = {}, token = adminToken) {
   return new Request('https://refund.example.invalid', {
     method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: JSON.stringify({ action, caseId, ...fields })
@@ -76,8 +85,8 @@ function fixture() {
     if (url.origin === origin && url.pathname === '/auth/v1/user') {
       events.push('auth');
       assert.equal(headers.get('apikey'), 'sb_publishable_fixture');
-      return headers.get('Authorization') === 'Bearer admin-token' ? Response.json({ id: actor })
-        : Response.json({ id: '70000000-0000-4000-8000-000000000001' });
+      return headers.get('Authorization') === 'Bearer ' + adminToken ? Response.json({ id: actor })
+        : Response.json({ id: outsider });
     }
     if (url.origin === origin && url.pathname.startsWith('/rest/v1/rpc/')) {
       const name = url.pathname.split('/').at(-1);
@@ -176,9 +185,55 @@ test('requests reject client money, provider identifiers, missing reasons and un
     assert.equal((await handle(input)).status, 400);
   }
   assert.equal((await handle(request('refund', { attemptId, reason }, ''))).status, 401);
-  assert.equal((await handle(request('refund', { attemptId, reason }, 'customer-token'))).status, 403);
+  assert.equal((await handle(request('refund', { attemptId, reason }, outsiderToken))).status, 403);
   assert.deepEqual(events, ['auth']);
   assert.equal(posts.length, 0);
+});
+
+test('pilot refund actions require an authenticated AAL2 staff session before contacting the ledger', async () => {
+  for (const action of ['preview', 'status', 'refund']) {
+    const fields = action === 'refund' ? { attemptId, reason } : {};
+    for (const assurance of ['aal1', undefined]) {
+      const token = tokenFor(actor, { aal: assurance, user_metadata: { aal: 'aal2' } });
+      let authCalls = 0;
+      const handle = pilotCaptureRefundHandler(config(), async (input, options) => {
+        assert.equal(String(input), origin + '/auth/v1/user');
+        assert.equal(new Headers(options?.headers).get('authorization'), 'Bearer ' + token);
+        authCalls += 1;
+        return Response.json({ id: actor });
+      });
+
+      const response = await handle(request(action, fields, token));
+      assert.equal(response.status, 403);
+      assert.deepEqual(await response.json(), { code: 'mfa_required' });
+      assert.equal(authCalls, 1);
+    }
+  }
+});
+
+test('pilot refund actions reject claims Auth did not verify and invalid verified staff bindings', async () => {
+  for (const [overrides, acceptedByAuth] of [
+    [{ session_id: 'invalid' }, true],
+    [{ iss: 'https://other.example.invalid/auth/v1' }, true],
+    [{ role: 'service_role' }, true],
+    [{ sub: outsider }, true],
+    [{ user_metadata: { changed: true } }, false]
+  ] as const) {
+    const token = tokenFor(actor, overrides);
+    let authCalls = 0;
+    const handle = pilotCaptureRefundHandler(config(), async (input, options) => {
+      assert.equal(String(input), origin + '/auth/v1/user');
+      assert.equal(options?.redirect, 'error');
+      assert.equal(new Headers(options?.headers).get('authorization'), 'Bearer ' + token);
+      authCalls += 1;
+      return acceptedByAuth ? Response.json({ id: actor }) : Response.json({}, { status: 401 });
+    });
+
+    const response = await handle(request('refund', { attemptId, reason }, token));
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { code: 'unauthorized' });
+    assert.equal(authCalls, 1);
+  }
 });
 
 test('preview is a DB-only review and status never submits, even for an authorised pending attempt', async () => {

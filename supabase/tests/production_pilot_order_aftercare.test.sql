@@ -43,6 +43,7 @@ select throws_ok($$select * from public.resolve_pilot_order_support_v1(gen_rando
 reset role;
 
 do $$ begin perform zooget_private.designate_production_pilot(); end $$;
+set local request.jwt.claims = '{"aal":"aal2"}';
 update zooget_private.hubs set enabled = true, checkout_enabled = true where slug = 'ramanathapuram-city-center';
 insert into zooget_private.service_zones (id, hub_slug, area, enabled)
 values ('f3310000-0000-4000-8000-000000000001', 'ramanathapuram-city-center',

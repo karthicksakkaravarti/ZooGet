@@ -22,7 +22,12 @@ function configure(overrides: Record<string, string | undefined> = {}) {
   return pilotSettlementConfig((key) => values[key]);
 }
 
-function request(body: unknown = { day }, authorization = 'Bearer fixture-token') {
+function staffAuthorization(aal: 'aal1' | 'aal2') {
+  const claims = { sub: actorId, iss: project + '/auth/v1', session_id: actorId, role: 'authenticated', aal };
+  return 'Bearer fixture.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature';
+}
+
+function request(body: unknown = { day }, authorization = staffAuthorization('aal2')) {
   return new Request('https://example.invalid/functions/v1/pilot-settlement-reconciliation', {
     method: 'POST', headers: { authorization }, body: JSON.stringify(body)
   });
@@ -76,7 +81,7 @@ function fixture({
     const headers = new Headers(init?.headers);
     if (url.origin === project) {
       if (url.pathname === '/auth/v1/user') {
-        assert.equal(headers.get('authorization'), 'Bearer fixture-token');
+        assert.equal(headers.get('authorization'), staffAuthorization('aal2'));
         assert.equal(headers.get('apikey'), 'sb_publishable_fixture');
         return Response.json({ id: actorId });
       }
@@ -148,6 +153,22 @@ test('authorization precedes provider requests and is checked again before the r
   const withheld = await revoked.run(request());
   assert.equal(withheld.status, 403);
   assert.deepEqual(await withheld.json(), { code: 'forbidden' });
+});
+
+test('settlement reports require verified AAL2 before any privileged call', async () => {
+  const auth = staffAuthorization('aal1');
+  let authCalls = 0;
+  const run = pilotSettlementHandler(configure(), async (input, options) => {
+    assert.equal(String(input), project + '/auth/v1/user');
+    assert.equal(new Headers(options?.headers).get('authorization'), auth);
+    authCalls += 1;
+    return Response.json({ id: actorId });
+  });
+
+  const response = await run(request({ day }, auth));
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { code: 'mfa_required' });
+  assert.equal(authCalls, 1);
 });
 
 test('the report matches captures and refunds across dates and keeps unrelated merchant activity private', async () => {

@@ -30,6 +30,9 @@ begin
 end;
 $$;
 
+-- Model a verified staff session only inside the disposable recovery fixture.
+set local request.jwt.claims = '{"aal":"aal2"}';
+
 create temporary table refund_fixture (
   kind text primary key, buyer uuid not null, units integer not null, paid_paise bigint not null, refund_paise bigint not null,
   provider_order_id text not null, provider_payment_id text not null, provider_refund_id text not null,

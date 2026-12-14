@@ -1,5 +1,5 @@
 import {
-  failure, json, parseJson, PaymentFault, readBody, signedInPaymentUser, uuid, zooGetStagingOrigin
+  failure, json, parseJson, PaymentFault, readBody, signedInPilotStaffUser, uuid, zooGetStagingOrigin
 } from './payment-http.ts';
 import { pilotPaymentRpc, pilotRazorpayConfig, type PilotPaymentConfig } from './pilot-payment-config.ts';
 import {
@@ -165,7 +165,7 @@ export function pilotItemRefundHandler(config: PilotPaymentConfig | null, fetche
     try {
       const inquiry = parseInquiry(parseJson(await readBody(request, 1024)));
       const { orderId, requestId, selection } = inquiry;
-      const actorId = await signedInPaymentUser(fetcher, config.databaseUrl, config.anonKey, request);
+      const actorId = await signedInPilotStaffUser(fetcher, config.databaseUrl, config.anonKey, request);
       const scope = { p_user_id: actorId, p_order_id: orderId, p_request_id: requestId };
 
       async function rpc(name: 'pilot_item_refund_v1' | 'record_pilot_item_refund_v1', args: Record<string, unknown>) {

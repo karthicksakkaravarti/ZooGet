@@ -22,6 +22,11 @@ select ok(has_function_privilege('authenticated', 'public.reassign_pilot_deliver
   and not has_function_privilege('service_role', 'public.reassign_pilot_delivery_v1(uuid,uuid,uuid,uuid,text)', 'EXECUTE')
   and not has_function_privilege('authenticated', 'zooget_private.reassign_delivery(uuid,uuid,uuid,uuid,text,boolean)', 'EXECUTE'),
   'Only authenticated callers can use the environment-gated replacement route');
+select ok(has_function_privilege('authenticated', 'public.pilot_staff_mfa_status_v1(text)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.pilot_staff_mfa_status_v1(text)', 'EXECUTE')
+  and not has_function_privilege('service_role', 'public.pilot_staff_mfa_status_v1(text)', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'zooget_private.advance_order_fulfillment_v1(uuid,text,uuid,uuid,text)', 'EXECUTE'),
+  'Only authenticated sessions may check staff verification, and the old transition is private');
 
 create function pg_temp.paid_lot_actor(n integer)
 returns uuid language sql immutable as $$
@@ -58,6 +63,8 @@ select throws_ok($$select public.reassign_pilot_delivery_v1(gen_random_uuid(), p
   pg_temp.paid_lot_actor(7), gen_random_uuid(), 'Vehicle unavailable')$$,
   'P0001', 'fulfillment_disabled', 'An authenticated dispatcher cannot use the paid route in staging');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(2)::text, true);
+select is(public.pilot_staff_mfa_status_v1('ramanathapuram-city-center'), 'not_required',
+  'The undesignated staging auth flow has no second-factor requirement');
 select is((select count(*) from public.hub_recall_lots_v1('ramanathapuram-city-center')), 0::bigint,
   'The existing lot list is available on staging');
 select throws_ok($$select * from public.hub_pilot_recall_lots_v1('ramanathapuram-city-center')$$,
@@ -74,6 +81,41 @@ select throws_ok($$select public.hub_pilot_recall_orders_v1(gen_random_uuid())$$
 reset role;
 
 do $$ begin perform zooget_private.designate_production_pilot(); end $$;
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(2)::text, true);
+select is(public.pilot_staff_mfa_status_v1('ramanathapuram-city-center'), 'mfa_required',
+  'The designated pilot requires MFA when the signed claims omit assurance');
+set local request.jwt.claim.aal = 'aal2';
+set local request.jwt.claims = '{"aal":"aal1","user_metadata":{"aal":"aal2"}}';
+select ok(not public.admin_hub_access_v1('ramanathapuram-city-center'),
+  'Only top-level verified assurance qualifies a hub admin');
+select throws_ok($$select public.admin_catalog_v1('ramanathapuram-city-center')$$,
+  'P0001', 'forbidden', 'Single-factor admins cannot read the catalog workspace');
+select throws_ok($$select public.admin_save_product_v1('ramanathapuram-city-center', '{}'::jsonb)$$,
+  '42501', 'mfa_required', 'Single-factor admins cannot save catalog data');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select throws_ok($$select public.hub_fulfillment_v1('ramanathapuram-city-center')$$,
+  '42501', 'mfa_required', 'The legacy fulfillment queue enforces MFA for a picker and dispatcher');
+select throws_ok($$select public.hub_pilot_fulfillment_v1('ramanathapuram-city-center')$$,
+  '42501', 'mfa_required', 'The paid fulfillment queue enforces the same assurance');
+select throws_ok($$select * from public.advance_order_fulfillment_v1(gen_random_uuid(), 'dispatch', gen_random_uuid())$$,
+  '42501', 'mfa_required', 'Dispatcher mutations require MFA before accessing an order');
+select throws_ok($$select public.reassign_pilot_delivery_v1(gen_random_uuid(), pg_temp.paid_lot_actor(4),
+  pg_temp.paid_lot_actor(7), gen_random_uuid(), 'Vehicle unavailable')$$,
+  '42501', 'mfa_required', 'The alternate rider route also requires MFA');
+select throws_ok($$select public.confirm_pilot_picked_lot_v1(gen_random_uuid(), pg_temp.paid_lot_product(), 'A-10')$$,
+  '42501', 'mfa_required', 'Single-factor pickers cannot verify a lot');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(1)::text, true);
+select throws_ok($$select public.pilot_staff_mfa_status_v1('ramanathapuram-city-center')$$,
+  '42501', 'forbidden', 'A buyer cannot start the staff verification flow');
+reset request.jwt.claim.aal;
+set local request.jwt.claims = '{"aal":"aal2"}';
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(2)::text, true);
+select is(public.pilot_staff_mfa_status_v1('ramanathapuram-city-center'), 'verified',
+  'An active admin with verified assurance can open the workspace');
+select ok(public.admin_hub_access_v1('ramanathapuram-city-center'), 'The admin retains the scoped catalog permission');
+reset role;
 
 update zooget_private.hubs set enabled = true, checkout_enabled = true where slug = 'ramanathapuram-city-center';
 insert into zooget_private.service_zones (id, hub_slug, area, enabled)
@@ -267,6 +309,11 @@ select ok(pg_temp.confirm_paid_lot('Delivered'), 'A retry after packing returns 
 select is(pg_temp.paid_lot_action('Delivered', 'assign_rider', pg_temp.paid_lot_actor(4)), 'packed',
   'The dispatcher can assign the verified paid order');
 select is(pg_temp.paid_lot_action('Delivered', 'dispatch'), 'out_for_delivery', 'The assigned paid order can dispatch');
+reset role;
+insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, active)
+values ('ramanathapuram-city-center', pg_temp.paid_lot_actor(4), 'dispatcher', true);
+set local role authenticated;
+set local request.jwt.claims = '{"aal":"aal1"}';
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(1)::text, true);
 insert into paid_lot_handoff
 select label, public.get_order_delivery_pin_v1(order_id) from paid_lot_purchases where label = 'Delivered';
@@ -288,9 +335,12 @@ select ok(payload->'roles' = '["rider"]'::jsonb and payload->'riders' = '[]'::js
   and payload->'orders'->0->'trace_lots' = '[]'::jsonb
   and payload->'orders'->0->'allowed_actions' = '["deliver"]'::jsonb
   and not (payload->'orders'->0 ?| array['pin', 'delivery_pin', 'access_token', 'provider_payment_id']),
-  'The assigned rider receives their verified paid order and route without a roster, lot data, or delivery PIN')
+  'A single-factor rider with dispatcher membership sees just the assigned paid order without elevated permissions')
 from queue;
 reset role;
+delete from zooget_private.hub_staff_memberships
+where hub_slug = 'ramanathapuram-city-center' and user_id = pg_temp.paid_lot_actor(4) and role = 'dispatcher';
+set local request.jwt.claims = '{"aal":"aal2"}';
 
 update zooget_private.pilot_checkout_policy set intake_enabled = false;
 update zooget_private.hubs set checkout_enabled = false where slug = 'ramanathapuram-city-center';
@@ -367,6 +417,7 @@ select throws_ok($$select pg_temp.paid_lot_action('Delivered', 'deliver', null,
   (select pin from paid_lot_handoff where label = 'Delivered rotated'))$$,
   'P0001', 'forbidden', 'The prior rider cannot complete delivery with the rotated PIN');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(7)::text, true);
+set local request.jwt.claims = '{"aal":"aal1"}';
 select ok(public.hub_pilot_fulfillment_v1('ramanathapuram-city-center')->'orders' @> jsonb_build_array(jsonb_build_object(
   'order_id', (select order_id from paid_lot_purchases where label = 'Delivered'),
   'rider_id', pg_temp.paid_lot_actor(7), 'status', 'out_for_delivery', 'allowed_actions', '["deliver"]'::jsonb,
@@ -379,8 +430,9 @@ select is((select error_code from public.advance_order_fulfillment_v1(
   'The replacement rider cannot complete delivery using the retired PIN');
 select is(pg_temp.paid_lot_action('Delivered', 'deliver', null,
   (select pin from paid_lot_handoff where label = 'Delivered rotated')), 'delivered',
-  'The replacement rider confirms delivery with the rotated customer PIN');
+  'The replacement rider confirms delivery with a single-factor rider session and the rotated customer PIN');
 
+set local request.jwt.claims = '{"aal":"aal2"}';
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
 select is(pg_temp.replace_paid_lot_rider('Delivered', 4, 7),
   (select value from paid_lot_replacement where label = 'response'), 'A delivered order replays its committed replacement');
