@@ -30,7 +30,7 @@ $$;
 
 insert into auth.users (id, phone, phone_confirmed_at)
 select pg_temp.paid_lot_actor(n), '916' || lpad(n::text, 9, '0'), statement_timestamp() - interval '1 day'
-from generate_series(1, 6) n;
+from generate_series(1, 7) n;
 insert into zooget_private.hubs (slug, city_slug, name_en, name_ta)
 values ('other-paid-lot-hub', 'ramanathapuram', 'Other lot hub', 'மற்றொரு மையம்');
 insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, active, display_name) values
@@ -39,6 +39,7 @@ insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, activ
   ('ramanathapuram-city-center', pg_temp.paid_lot_actor(3), 'dispatcher', true, null),
   ('ramanathapuram-city-center', pg_temp.paid_lot_actor(4), 'rider', true, 'QA lot rider'),
   ('ramanathapuram-city-center', pg_temp.paid_lot_actor(5), 'picker', false, null),
+  ('ramanathapuram-city-center', pg_temp.paid_lot_actor(7), 'rider', true, 'Other QA lot rider'),
   ('other-paid-lot-hub', pg_temp.paid_lot_actor(6), 'admin', true, null),
   ('other-paid-lot-hub', pg_temp.paid_lot_actor(6), 'picker', true, null);
 
@@ -91,7 +92,7 @@ create temporary table paid_lot_receipt (id uuid primary key, recall_id uuid);
 create temporary table paid_lot_purchases (
   label text primary key, reservation_id uuid not null, amount bigint not null, order_id uuid
 );
-create temporary table paid_lot_handoff (pin text not null);
+create temporary table paid_lot_handoff (label text primary key, pin text not null);
 grant select, insert, update on paid_lot_receipt to authenticated;
 grant select on paid_lot_purchases to authenticated;
 grant select, insert on paid_lot_handoff to authenticated;
@@ -218,9 +219,29 @@ select is(pg_temp.paid_lot_action('Delivered', 'assign_rider', pg_temp.paid_lot_
 select is(pg_temp.paid_lot_action('Delivered', 'dispatch'), 'out_for_delivery', 'The assigned paid order can dispatch');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(1)::text, true);
 insert into paid_lot_handoff
-select public.get_order_delivery_pin_v1((select order_id from paid_lot_purchases where label = 'Delivered'));
+select label, public.get_order_delivery_pin_v1(order_id) from paid_lot_purchases where label = 'Delivered';
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(7)::text, true);
+select is(public.hub_pilot_fulfillment_v1('ramanathapuram-city-center')->'orders', '[]'::jsonb,
+  'Another active rider receives neither the assigned paid order nor unassigned paid orders');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(4)::text, true);
-select is(pg_temp.paid_lot_action('Delivered', 'deliver', null, (select pin from paid_lot_handoff)), 'delivered',
+with queue as (
+  select public.hub_pilot_fulfillment_v1('ramanathapuram-city-center') as payload
+)
+select ok(payload->'roles' = '["rider"]'::jsonb and payload->'riders' = '[]'::jsonb
+  and jsonb_array_length(payload->'orders') = 1
+  and payload->'orders'->0 @> jsonb_build_object(
+    'order_id', (select order_id from paid_lot_purchases where label = 'Delivered'),
+    'rider_id', pg_temp.paid_lot_actor(4), 'status', 'out_for_delivery',
+    'is_paid_pilot_order', true, 'is_test_order', false, 'latitude', 9.5, 'longitude', 78.5,
+    'delivery_address', jsonb_build_object('address_line', 'Fixture private address', 'landmark', 'Fixture private landmark'),
+    'recall_hold', false)
+  and payload->'orders'->0->'trace_lots' = '[]'::jsonb
+  and payload->'orders'->0->'allowed_actions' = '["deliver"]'::jsonb
+  and not (payload->'orders'->0 ?| array['pin', 'delivery_pin', 'access_token', 'provider_payment_id']),
+  'The assigned rider receives their verified paid order and route without a roster, lot data, or delivery PIN')
+from queue;
+select is(pg_temp.paid_lot_action('Delivered', 'deliver', null,
+  (select pin from paid_lot_handoff where label = 'Delivered')), 'delivered',
   'The rider confirms delivery of the paid order with the customer PIN');
 
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
@@ -288,7 +309,9 @@ select is(pg_temp.paid_lot_action('Evidence', 'assign_rider', pg_temp.paid_lot_a
 select is(pg_temp.paid_lot_action('Evidence', 'dispatch'), 'out_for_delivery',
   'The evidence fixture is dispatched ahead of the recall');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(1)::text, true);
-select ok(public.get_order_delivery_pin_v1((select order_id from paid_lot_purchases where label = 'Evidence')) ~ '^\d{6}$',
+insert into paid_lot_handoff
+select label, public.get_order_delivery_pin_v1(order_id) from paid_lot_purchases where label = 'Evidence';
+select ok((select pin from paid_lot_handoff where label = 'Evidence') ~ '^\d{6}$',
   'The buyer has a delivery PIN before a recall');
 
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(2)::text, true);
@@ -331,6 +354,20 @@ select is(pg_temp.paid_lot_buyer_receipt('Delivered')->>'fulfillment_notice', 'r
 select ok(pg_temp.paid_lot_buyer_receipt('Delivered')::text not like '%Fixture recall%'
   and pg_temp.paid_lot_buyer_receipt('Delivered')::text not like '%Fixture supply%',
   'The buyer receives a typed notice without private staff or supplier details');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(4)::text, true);
+select throws_ok($$select pg_temp.paid_lot_action('Evidence', 'deliver', null,
+  (select pin from paid_lot_handoff where label = 'Evidence'))$$,
+  'P0001', 'product_recall_hold', 'A valid PIN captured before a paid recall cannot complete the handoff');
+with queue as (
+  select public.hub_pilot_fulfillment_v1('ramanathapuram-city-center') as payload
+)
+select ok(jsonb_array_length(payload->'orders') = 1
+  and payload->'orders'->0 @> jsonb_build_object(
+    'order_id', (select order_id from paid_lot_purchases where label = 'Evidence'),
+    'status', 'out_for_delivery', 'recall_hold', true)
+  and payload->'orders'->0->'allowed_actions' = '[]'::jsonb,
+  'A held paid order remains visible to its rider without the delivery action')
+from queue;
 reset role;
 
 select is(pg_temp.capture_paid_lot('Late'), 'refund_required',

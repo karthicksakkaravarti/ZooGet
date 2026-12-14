@@ -7,11 +7,13 @@ final class DeliveryWorkModel {
     struct Handoff: Codable {
         let orderID: UUID
         let requestID: UUID
+        var recallHeld: Bool? = nil
     }
 
     enum Notice {
         case handoff(UUID, DeliveryClient.Failure)
         case finished(UUID)
+        case assignmentEnded(UUID)
     }
 
     private let client: DeliveryClient
@@ -27,7 +29,10 @@ final class DeliveryWorkModel {
     private(set) var pending: Handoff?
     private(set) var notice: Notice?
 
-    private var handoffKey: String { "delivery.handoff.v1.\(ownerID.uuidString)" }
+    private var handoffKey: String {
+        let project = client.handoffNamespace.map { "\($0)." } ?? ""
+        return "delivery.handoff.v1.\(project)\(ownerID.uuidString)"
+    }
 
     init(client: DeliveryClient, account: PhoneAccountModel, ownerID: UUID, defaults: UserDefaults = .standard) {
         self.client = client
@@ -38,6 +43,21 @@ final class DeliveryWorkModel {
         if let data = defaults.data(forKey: handoffKey) {
             pending = try? JSONDecoder().decode(Handoff.self, from: data)
         }
+    }
+
+    func isRecallHeld(_ orderID: UUID) -> Bool {
+        orders.contains { $0.id == orderID && $0.recallHold } ||
+            (pending?.orderID == orderID && pending?.recallHeld == true)
+    }
+
+    func canSubmitHandoff(_ orderID: UUID) -> Bool {
+        guard !isRecallHeld(orderID), pending == nil || pending?.orderID == orderID else { return false }
+        if client.isPaidPilot {
+            guard hasLoaded, refreshFailure == nil else { return false }
+        } else if pending != nil {
+            return true
+        }
+        return orders.contains { $0.id == orderID && $0.canConfirmDelivery }
     }
 
     func refresh() async {
@@ -53,6 +73,14 @@ final class DeliveryWorkModel {
             self.orders = orders
             hasLoaded = true
             refreshFailure = nil
+            if let handoff = pending {
+                if let assignment = orders.first(where: { $0.id == handoff.orderID }) {
+                    updateRecallHold(assignment.recallHold)
+                } else if client.isPaidPilot {
+                    clearHandoff()
+                    notice = .assignmentEnded(handoff.orderID)
+                }
+            }
         } catch {
             guard !Task.isCancelled, account.sessionID == sessionID else { return }
             let failure = error as? DeliveryClient.Failure ?? .requestFailed
@@ -63,8 +91,7 @@ final class DeliveryWorkModel {
 
     func confirm(_ orderID: UUID, pin: String) async {
         guard !isConfirming, !isRefreshing, DeliveryClient.isValidPIN(pin),
-              pending?.orderID == orderID ||
-              (pending == nil && orders.contains { $0.id == orderID && $0.canConfirmDelivery }) else { return }
+              canSubmitHandoff(orderID) else { return }
         isConfirming = true
         defer { isConfirming = false }
         if case .handoff = notice { notice = nil }
@@ -72,10 +99,8 @@ final class DeliveryWorkModel {
         do {
             let session = try await currentSession()
             let handoff = pending ?? Handoff(orderID: orderID, requestID: UUID())
-            let data = try JSONEncoder().encode(handoff)
             // Store the request ID before sending it so a lost response can be checked after a relaunch.
-            defaults.set(data, forKey: handoffKey)
-            pending = handoff
+            try saveHandoff(handoff)
             try await client.confirmDelivery(
                 orderID: orderID,
                 pin: pin,
@@ -95,6 +120,8 @@ final class DeliveryWorkModel {
                 if pending == nil { notice = .handoff(orderID, failure) }
             case .sessionExpired:
                 notice = .handoff(orderID, failure)
+            case .recallHold:
+                updateRecallHold(true)
             case .forbidden, .staleOrder:
                 clearHandoff()
                 orders.removeAll { $0.id == orderID }
@@ -115,11 +142,23 @@ final class DeliveryWorkModel {
         pending = nil
     }
 
+    private func saveHandoff(_ handoff: Handoff) throws {
+        defaults.set(try JSONEncoder().encode(handoff), forKey: handoffKey)
+        pending = handoff
+    }
+
+    private func updateRecallHold(_ held: Bool) {
+        guard var handoff = pending, (handoff.recallHeld == true) != held else { return }
+        handoff.recallHeld = held
+        pending = handoff
+        try? saveHandoff(handoff)
+    }
+
     private func currentSession() async throws -> PhoneSession {
         await account.restoreSession()
         try Task.checkCancellation()
         guard account.sessionID == sessionID, let session = account.activeSession,
-              session.email != nil, UUID(uuidString: session.ownerID) == ownerID else {
+              client.accepts(session, riderID: ownerID) else {
             throw DeliveryClient.Failure.sessionExpired
         }
         return session

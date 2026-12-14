@@ -5,12 +5,12 @@ struct ZooGetDeliveryApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if let configuration = DeliveryConfiguration(bundle: .main) {
-                    DeliveryEntry(configuration: configuration)
+                if let client = Self.configuredClient(bundle: .main), let auth = client.authClient() {
+                    DeliveryEntry(client: client, auth: auth)
                 } else {
                     DeliveryScreenState(
-                        title: "Staging setup needed",
-                        message: "Install a ZooGet Delivery staging build to sign in.",
+                        title: "Setup needed",
+                        message: "Install the ZooGet Delivery build provided by your hub.",
                         symbol: "gearshape"
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -21,21 +21,16 @@ struct ZooGetDeliveryApp: App {
             .tint(Brand.navy)
         }
     }
-}
-
-private struct DeliveryConfiguration {
-    let baseURL: URL
-    let key: String
-
-    init?(bundle: Bundle) {
-        guard bundle.object(forInfoDictionaryKey: "ZooGetStagingEmailSignIn") as? String == "1",
-              let origin = bundle.object(forInfoDictionaryKey: "ZooGetSupabaseURL") as? String,
-              origin == "https://ylmsejecbgavymaqscjt.supabase.co",
+    private static func configuredClient(bundle: Bundle) -> DeliveryClient? {
+        guard let origin = bundle.object(forInfoDictionaryKey: "ZooGetSupabaseURL") as? String,
               let baseURL = URL(string: origin),
-              let key = bundle.object(forInfoDictionaryKey: "ZooGetSupabasePublishableKey") as? String,
-              key.hasPrefix("sb_publishable_"), key.count > "sb_publishable_".count else { return nil }
-        self.baseURL = baseURL
-        self.key = key
+              let key = bundle.object(forInfoDictionaryKey: "ZooGetSupabasePublishableKey") as? String else { return nil }
+        return DeliveryClient(
+            baseURL: baseURL, key: key,
+            stagingEmailOptIn: bundle.object(forInfoDictionaryKey: "ZooGetStagingEmailSignIn") as? String == "1",
+            paidPilotOptIn: bundle.object(forInfoDictionaryKey: "ZooGetPilotFulfillment") as? String == "1",
+            pilotProjectURL: bundle.object(forInfoDictionaryKey: "ZooGetPilotQuoteProjectURL") as? String
+        )
     }
 }
 
@@ -43,11 +38,10 @@ private struct DeliveryEntry: View {
     @State private var account: PhoneAccountModel
     let client: DeliveryClient
 
-    init(configuration: DeliveryConfiguration) {
-        let auth = PhoneAuthClient(baseURL: configuration.baseURL, key: configuration.key)
-        let store = PhoneSessionStore(baseURL: configuration.baseURL, service: "app.zooget.delivery.supabase.session")
+    init(client: DeliveryClient, auth: PhoneAuthClient) {
+        let store = PhoneSessionStore(baseURL: client.baseURL, service: "app.zooget.delivery.supabase.session")
         _account = State(initialValue: PhoneAccountModel(client: auth, store: store))
-        client = DeliveryClient(baseURL: configuration.baseURL, key: configuration.key)
+        self.client = client
     }
 
     var body: some View {
@@ -69,10 +63,24 @@ private struct DeliveryEntry: View {
                 }
                 .disabled(account.isBusy)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let session = account.activeSession, session.email != nil,
-                      let ownerID = UUID(uuidString: session.ownerID) {
-                DeliveryWorkspace(client: client, account: account, ownerID: ownerID)
-                    .id(account.sessionID)
+            } else if let session = account.activeSession {
+                if let ownerID = UUID(uuidString: session.ownerID), client.accepts(session, riderID: ownerID) {
+                    DeliveryWorkspace(client: client, account: account, ownerID: ownerID)
+                        .id(account.sessionID)
+                } else {
+                    VStack(spacing: 16) {
+                        DeliveryScreenState(
+                            title: "Sign in again",
+                            message: "Use the delivery partner account provided by your hub.",
+                            symbol: "person.crop.circle.badge.exclamationmark"
+                        )
+                        Button("Clear saved sign-in") { Task { await account.signOut() } }
+                            .buttonStyle(Brand.Action())
+                            .disabled(account.isBusy)
+                    }
+                }
+            } else if client.isPaidPilot {
+                DeliveryPhoneSignIn(account: account)
             } else {
                 DeliverySignIn(account: account)
             }
@@ -181,6 +189,101 @@ private struct DeliverySignIn: View {
         case .unavailable: "Staging email sign-in is unavailable."
         case .remoteSignOutFailed: "You signed out on this device. The server couldn’t confirm it."
         default: "Check your delivery partner email and password, then try again."
+        }
+    }
+}
+
+private struct DeliveryPhoneSignIn: View {
+    let account: PhoneAccountModel
+    @State private var phone = ""
+    @State private var code = ""
+    @FocusState private var field: Field?
+
+    private enum Field { case phone, code }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Image("DeliveryMark").resizable().scaledToFit()
+                    .frame(width: 52, height: 52)
+                    .accessibilityHidden(true)
+                Text("ZooGet Delivery")
+                    .font(.largeTitle.weight(.heavy))
+                    .accessibilityAddTraits(.isHeader)
+                Text("Sign in with the mobile number registered by your hub.")
+                    .foregroundStyle(Brand.muted)
+
+                VStack(alignment: .leading, spacing: 14) {
+                    if account.pendingPhone == nil {
+                        Text("Mobile number").font(.subheadline.weight(.semibold))
+                        TextField("Indian mobile number", text: $phone)
+                            .textContentType(.telephoneNumber)
+                            .keyboardType(.phonePad)
+                            .focused($field, equals: .phone)
+                            .modifier(DeliveryInput())
+                            .accessibilityIdentifier("delivery-phone")
+                    } else {
+                        Text("SMS verification code").font(.subheadline.weight(.semibold))
+                        TextField("Six-digit SMS code", text: $code)
+                            .textContentType(.oneTimeCode)
+                            .keyboardType(.numberPad)
+                            .focused($field, equals: .code)
+                            .modifier(DeliveryInput())
+                            .accessibilityIdentifier("delivery-code")
+                    }
+                    if let issue = account.issue {
+                        Label(message(for: issue), systemImage: "exclamationmark.circle")
+                            .font(.footnote.weight(.medium))
+                            .accessibilityIdentifier("delivery-sign-in-notice")
+                    }
+                    if account.pendingPhone == nil {
+                        Button("Send code") {
+                            Task {
+                                await account.requestCode(for: phone)
+                                if account.pendingPhone != nil { field = .code }
+                            }
+                        }
+                        .buttonStyle(Brand.Action())
+                        .disabled(phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityIdentifier("delivery-send-code")
+                    } else {
+                        Button("Verify and sign in") { Task { await account.verify(code) } }
+                            .buttonStyle(Brand.Action())
+                            .disabled(code.isEmpty)
+                            .accessibilityIdentifier("delivery-verify-code")
+                        Button("Change phone number") {
+                            account.editNumber()
+                            code = ""
+                            field = .phone
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    if account.isBusy { ProgressView().accessibilityLabel("Signing in") }
+                }
+                .disabled(account.isBusy)
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.white, in: RoundedRectangle(cornerRadius: 24))
+                .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(Brand.line) }
+            }
+            .foregroundStyle(Brand.navy)
+            .frame(maxWidth: 484)
+            .padding(20)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func message(for issue: PhoneAccountModel.Issue) -> LocalizedStringKey {
+        switch issue {
+        case .invalidPhone: "Enter a valid Indian mobile number."
+        case .invalidCode: "Enter the six-digit code from your SMS."
+        case .rateLimited: "Too many attempts. Wait a moment and try again."
+        case .codeExpired: "That code expired. Request another code."
+        case .unavailable: "SMS sign-in is currently unavailable."
+        case .sendFailed: "Couldn’t send a code. Check the number or contact your hub."
+        case .storageFailed: "Your sign-in couldn’t be saved on this device."
+        default: "Couldn’t sign in. Check your code and try again."
         }
     }
 }

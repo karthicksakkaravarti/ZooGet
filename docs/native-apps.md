@@ -213,6 +213,15 @@ Build the `ZooGetDelivery` scheme with the ZooGet staging URL, publishable key, 
 
 In [Hub Operations](https://zoo-get.vercel.app/operations), pick and pack a test order and assign it to the rider. Refresh **My deliveries** in ZooGet Delivery and open the matching order reference. The partner can view the drop-off in Maps, and the handoff confirmation appears after staff dispatch the order. Open **Orders** in the customer app, refresh, and choose **Show delivery PIN**. Enter that PIN in ZooGet Delivery and confirm. Refresh the customer order to see **Delivered**. Recheck an interrupted confirmation from ZooGet Delivery before retrying another handoff. The app keeps the original request ID for this recovery.
 
+### Verify paid pilot delivery handoff
+
+Use the `ZooGetDelivery` scheme with the approved pilot Supabase URL and publishable key. Set `ZOOGET_ENABLE_PILOT_FULFILLMENT=1` and set `ZOOGET_PILOT_QUOTE_SUPABASE_URL` to that same approved Supabase origin. Leave `ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN` unset for the pilot build. The web `/delivery` portal uses the same pilot project approval and `NEXT_PUBLIC_ENABLE_PILOT_FULFILLMENT` setting as Hub Operations. The native app uses a separate Keychain session per project and stores interrupted handoffs by project and rider.
+
+1. Provision two rider accounts with an active Ramanathapuram city-center rider membership. Verify the pilot SMS provider with their registered phone numbers. Install the approved native build from **ZooGet Delivery Internal** and sign in with an SMS code. Rider sign-in uses existing accounts.
+2. Assign a verified paid pilot order to the first rider in Hub Operations. Check the matching reference, drop-off, and landmark in the native app and on `/delivery`. Sign in as the second rider and confirm the first rider’s order is absent. Check that only verified paid assignments appear.
+3. Dispatch the order, then complete the handoff using the customer’s six-digit delivery PIN. Refresh the customer order to verify **Delivered**. For an interrupted confirmation, refresh the paid queue before retrying. If the assignment has left the queue, verify its final state in Hub Operations.
+4. In an isolated pilot rehearsal, place an assigned order on recall hold after opening its details. Refresh the rider queue and check that the hold is visible and the app removes both the Maps action and the PIN form. Verify a cached valid PIN is rejected by the server while the hold is active. Record the operator follow-up in the pilot evidence log.
+
 ## Distribution
 
 Distribute every ZooGet iPhone beta through internal TestFlight. Use the iOS Simulator for local installation and development checks.

@@ -13,6 +13,8 @@ struct DeliveryOrder: Decodable, Identifiable {
     let items: [CheckoutReservation.Item]
     let riderID: UUID?
     let isTestOrder: Bool
+    let isPaidPilotOrder: Bool
+    let recallHold: Bool
     let latitude: Double?
     let longitude: Double?
     let deliveryAddress: DeliveryAddressDetails?
@@ -28,6 +30,8 @@ struct DeliveryOrder: Decodable, Identifiable {
         case subtotalPaise = "subtotal_paise"
         case riderID = "rider_id"
         case isTestOrder = "is_test_order"
+        case isPaidPilotOrder = "is_paid_pilot_order"
+        case recallHold = "recall_hold"
         case deliveryAddress = "delivery_address"
         case allowedActions = "allowed_actions"
     }
@@ -58,7 +62,11 @@ struct DeliveryOrder: Decodable, Identifiable {
         subtotalPaise = subtotal
         items = lines
         riderID = try fields.decodeIfPresent(UUID.self, forKey: .riderID)
-        isTestOrder = try fields.decodeIfPresent(Bool.self, forKey: .isTestOrder) ?? false
+        let testOrder = try fields.decodeIfPresent(Bool.self, forKey: .isTestOrder)
+        isTestOrder = testOrder ?? false
+        let paidPilot = try fields.decodeIfPresent(Bool.self, forKey: .isPaidPilotOrder)
+        isPaidPilotOrder = testOrder == false && paidPilot == true
+        recallHold = try fields.decodeIfPresent(Bool.self, forKey: .recallHold) ?? false
         self.latitude = latitude
         self.longitude = longitude
         deliveryAddress = try fields.decodeIfPresent(DeliveryAddressDetails.self, forKey: .deliveryAddress)
@@ -66,7 +74,7 @@ struct DeliveryOrder: Decodable, Identifiable {
             throw DecodingError.dataCorruptedError(forKey: .deliveryAddress, in: fields, debugDescription: "Delivery address has no pin")
         }
         let actions = try fields.decode([String].self, forKey: .allowedActions)
-        canConfirmDelivery = status == .outForDelivery && actions.contains("deliver")
+        canConfirmDelivery = status == .outForDelivery && !recallHold && actions.contains("deliver")
     }
 }
 
@@ -74,23 +82,58 @@ struct DeliveryClient {
     typealias Transport = (URLRequest) async throws -> (Data, URLResponse)
 
     enum Failure: Error, Equatable {
-        case forbidden, sessionExpired, invalidPIN, lockedPIN, staleOrder, invalidRequest, requestFailed
+        case forbidden, sessionExpired, invalidPIN, lockedPIN, staleOrder, recallHold, invalidRequest, requestFailed
     }
+
+    enum Mode: Equatable { case staging, paidPilot }
 
     static let stagingOrigin = "https://ylmsejecbgavymaqscjt.supabase.co"
 
-    private let baseURL: URL
+    let baseURL: URL
+    let mode: Mode?
     private let key: String
     private let transport: Transport
+
+    var isPaidPilot: Bool { mode == .paidPilot }
+    var handoffNamespace: String? { isPaidPilot ? baseURL.host() : nil }
 
     init(
         baseURL: URL,
         key: String,
+        stagingEmailOptIn: Bool = true,
+        paidPilotOptIn: Bool = false,
+        pilotProjectURL: String? = nil,
         transport: @escaping Transport = { try await ZooGetHTTPTransport.session.data(for: $0) }
     ) {
         self.baseURL = baseURL
         self.key = key
         self.transport = transport
+        let origin = baseURL.absoluteString
+        if !key.hasPrefix("sb_publishable_") || key.count <= "sb_publishable_".count {
+            mode = nil
+        } else if stagingEmailOptIn && !paidPilotOptIn && origin == Self.stagingOrigin {
+            mode = .staging
+        } else if paidPilotOptIn && !stagingEmailOptIn && origin != Self.stagingOrigin &&
+                    pilotProjectURL == origin &&
+                    origin.range(of: #"\Ahttps://[a-z0-9]{20}\.supabase\.co\z"#, options: .regularExpression) != nil {
+            mode = .paidPilot
+        } else {
+            mode = nil
+        }
+    }
+
+    func authClient() -> PhoneAuthClient? {
+        guard let mode else { return nil }
+        return PhoneAuthClient(baseURL: baseURL, key: key, stagingEmailOptIn: mode == .staging,
+                               allowsAccountCreation: false, transport: transport)
+    }
+
+    func accepts(_ session: PhoneSession, riderID: UUID) -> Bool {
+        guard let mode, UUID(uuidString: session.ownerID) == riderID else { return false }
+        switch mode {
+        case .staging: return session.email != nil
+        case .paidPilot: return session.email == nil && PhoneAuthClient.indianPhoneNumber(session.phone) != nil
+        }
     }
 
     static func isValidPIN(_ pin: String) -> Bool {
@@ -99,13 +142,14 @@ struct DeliveryClient {
 
     func orders(accessToken: String, riderID: UUID) async throws -> [DeliveryOrder] {
         let queue: Queue = try await rpc(
-            "hub_fulfillment_v1",
+            isPaidPilot ? "hub_pilot_fulfillment_v1" : "hub_fulfillment_v1",
             parameters: ["p_hub_slug": "ramanathapuram-city-center"],
             accessToken: accessToken
         )
         guard queue.roles.contains("rider") else { throw Failure.forbidden }
         let assigned = queue.orders.filter { $0.riderID == riderID }
-        guard Set(assigned.map(\.id)).count == assigned.count else { throw Failure.requestFailed }
+        guard Set(assigned.map(\.id)).count == assigned.count,
+              !isPaidPilot || assigned.allSatisfy(\.isPaidPilotOrder) else { throw Failure.requestFailed }
         return assigned
     }
 
@@ -133,10 +177,7 @@ struct DeliveryClient {
     private func rpc<Value: Decodable>(
         _ name: String, parameters: [String: String], accessToken: String
     ) async throws -> Value {
-        guard baseURL.absoluteString == Self.stagingOrigin,
-              key.hasPrefix("sb_publishable_"), key.count > "sb_publishable_".count else {
-            throw Failure.invalidRequest
-        }
+        guard mode != nil else { throw Failure.invalidRequest }
         guard !accessToken.isEmpty else { throw Failure.sessionExpired }
         var request = URLRequest(url: baseURL.appending(path: "rest/v1/rpc").appending(path: name), timeoutInterval: 12)
         request.httpMethod = "POST"
@@ -183,6 +224,7 @@ struct DeliveryClient {
         case "forbidden", "42501": .forbidden
         case "pin_invalid": .invalidPIN
         case "pin_locked": .lockedPIN
+        case "product_recall_hold": .recallHold
         case "stale_transition", "request_conflict": .staleOrder
         case "invalid_action", "invalid_request": .invalidRequest
         default: .requestFailed
