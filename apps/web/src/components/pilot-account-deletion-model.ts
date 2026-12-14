@@ -9,6 +9,8 @@ const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d
 type Settings = { databaseUrl?: string; pilotUrl?: string; publishableKey?: string; webOrigin?: string; enabled?: string };
 export type PilotDeletionConfig = { databaseUrl: string; publishableKey: string; webOrigin: string };
 export type PilotDeletionReceipt = { requestId: string; receiptSecret: string };
+export type PilotDeletionStatus = "requested" | "under_review" | "ready_for_erasure";
+export type PilotDeletionAcknowledgement = { status: PilotDeletionStatus; requestedAt: string };
 
 const faults = ["invalid_request", "verification_failed", "verification_rate_limited", "deletion_unavailable",
   "account_unavailable", "recent_sign_in_required", "request_conflict", "already_requested", "receipt_unavailable", "unavailable"] as const;
@@ -85,7 +87,7 @@ export function normalizePilotDeletionPhone(value: string) {
 }
 
 export async function requestPilotAccountDeletion({ databaseUrl, publishableKey }: PilotDeletionConfig, receipt: PilotDeletionReceipt,
-  proof?: { phone: string; code: string }, fetcher: typeof fetch = fetch) {
+  proof?: { phone: string; code: string }, fetcher: typeof fetch = fetch): Promise<PilotDeletionAcknowledgement> {
   if (!parseReceipt(receipt) || (proof && (normalizePilotDeletionPhone(proof.phone) !== proof.phone ||
       proof.code.length !== 6 || !/^[0-9]{6}$/.test(proof.code)))) throw new PilotDeletionError("invalid_request");
   const body = { action: proof ? "request" : "status", request_id: receipt.requestId, receipt_secret: receipt.receiptSecret,
@@ -97,9 +99,10 @@ export async function requestPilotAccountDeletion({ databaseUrl, publishableKey 
       signal: AbortSignal.timeout(20_000)
     });
     const data = object(await response.json());
-    if (data && response.ok && Object.keys(data).length === 2 && data.status === "requested" &&
+    if (data && response.ok && Object.keys(data).length === 2 &&
+        (data.status === "requested" || data.status === "under_review" || data.status === "ready_for_erasure") &&
         typeof data.requested_at === "string" && timestamp.exec(data.requested_at)?.[0] === data.requested_at &&
-        Number.isFinite(Date.parse(data.requested_at))) return data.requested_at;
+        Number.isFinite(Date.parse(data.requested_at))) return { status: data.status, requestedAt: data.requested_at };
     const fault = data && !response.ok && Object.keys(data).length === 1 && faults.find(code => code === data.error);
     if (fault === "receipt_unavailable" && (proof || response.status !== 404)) throw new PilotDeletionError("unknown");
     throw new PilotDeletionError(fault || "unknown");

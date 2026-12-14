@@ -39,7 +39,8 @@ function fixture() {
   const requests: unknown[] = [];
   const controls = {
     authStatus: 200, databaseFault: '', phone: phone.slice(1), method: 'otp', otpAt: Math.floor(now / 1000),
-    claimOverrides: {} as Record<string, unknown>, badRow: false, loseWriteResponse: false, loseLogout: false
+    claimOverrides: {} as Record<string, unknown>, requestStatus: 'requested', receiptStatus: 'requested',
+    loseWriteResponse: false, loseLogout: false
   };
   let requested = false;
   let token = '';
@@ -76,7 +77,7 @@ function fixture() {
     assert.equal(headers.get('authorization'), null);
     const receiptHash = createHash('sha256').update(secret).digest('hex');
     const proof = { p_request_id: requestId, p_receipt_hash: receiptHash };
-    const safeRow = { status: 'requested', requested_at: requestedAt, internal_owner: userId };
+    const receiptRow = { requested_at: requestedAt, internal_owner: userId, blockers: { open_support: 1 } };
     if (pathname === '/rest/v1/rpc/request_pilot_account_deletion_v1') {
       events.push('request');
       requests.push(body);
@@ -87,12 +88,12 @@ function fixture() {
         controls.loseWriteResponse = false;
         throw new Error('Lost response after commit');
       }
-      return Response.json([controls.badRow ? { ...safeRow, status: 'deleted' } : safeRow]);
+      return Response.json([{ ...receiptRow, status: controls.requestStatus }]);
     }
     assert.equal(pathname, '/rest/v1/rpc/pilot_account_deletion_request_status_v1');
     events.push('status');
     assert.deepEqual(Object.keys(body).sort(), ['p_receipt_hash', 'p_request_id']);
-    return Response.json(requested && body.p_receipt_hash === receiptHash ? [safeRow] : []);
+    return Response.json(requested && body.p_receipt_hash === receiptHash ? [{ ...receiptRow, status: controls.receiptStatus }] : []);
   };
   return { handle: pilotAccountDeletionHandler(config(), fetcher, () => now), controls, events, requests };
 }
@@ -186,6 +187,24 @@ test('status reconciles a lost committed response without contacting Auth or sub
   assert.equal(requests.length, 1);
 });
 
+test('returns only the verified receipt review state and original timestamp while signed out', async () => {
+  const { handle, controls, events } = fixture();
+  assert.equal((await handle(request('request'))).status, 200);
+  events.length = 0;
+  for (const status of ['under_review', 'ready_for_erasure', 'under_review']) {
+    controls.receiptStatus = status;
+    const response = await handle(request('status'));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), { status, requested_at: requestedAt });
+  }
+  controls.receiptStatus = 'deleted';
+  const unexpectedStatus = await handle(request('status'));
+  assert.equal(unexpectedStatus.status, 503);
+  assert.deepEqual(await unexpectedStatus.json(), { error: 'unavailable' });
+  assert.deepEqual(events, ['status', 'status', 'status', 'status']);
+});
+
 test('returns only recognized policy errors and never treats a malformed result as a deletion', async () => {
   const { handle, controls } = fixture();
   for (const [error, status] of [
@@ -199,6 +218,8 @@ test('returns only recognized policy errors and never treats a malformed result 
   controls.databaseFault = 'secret diagnostic';
   assert.deepEqual(await (await handle(request('request'))).json(), { error: 'unavailable' });
   controls.databaseFault = '';
-  controls.badRow = true;
-  assert.deepEqual(await (await handle(request('request'))).json(), { error: 'unavailable' });
+  for (const status of ['deleted', 'under_review', 'ready_for_erasure']) {
+    controls.requestStatus = status;
+    assert.deepEqual(await (await handle(request('request'))).json(), { error: 'unavailable' });
+  }
 });

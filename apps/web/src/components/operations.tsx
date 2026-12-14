@@ -19,6 +19,7 @@ import { ItemRefundWorkspace, itemRefundCopy, paidItemRefundCopy } from "./opera
 import { OperationsOverview, operationsOverviewCopy } from "./operation-overview";
 import { PaymentReview, paymentReviewCopy } from "./operation-payment-review";
 import { PaymentReconciliationPanel, paymentReconciliationCopy } from "./operation-payment-reconciliation";
+import { PilotDeletionReview, privacyReviewCopy } from "./operation-pilot-deletion-review";
 import { PilotPaymentExceptions } from "./operation-pilot-payment-exceptions";
 import { pilotPaymentCopy } from "./operation-pilot-payment-copy";
 import { PilotOperationsScorecardPanel, pilotOperationsScorecardCopy } from "./operation-pilot-scorecard";
@@ -28,6 +29,7 @@ import { RiderReplacement, riderReplacementCopy } from "./operation-rider-replac
 import { StaffMfa } from "./operation-staff-mfa";
 import { OrderSupportQueue } from "./operation-order-support";
 import { orderAftercareCopy } from "./order-aftercare";
+import { parsePrivacyReviewAccess, type PrivacyReviewAccess } from "./pilot-deletion-review-model";
 import { ConfirmPickedLot, ProductRecalls, productRecallCopy } from "./operation-product-recalls";
 import { StockDiscrepancies, StockDiscrepancyReport, stockDiscrepancyCopy } from "./operation-stock-discrepancies";
 
@@ -47,6 +49,8 @@ const pilotFulfillmentEnabled = isPilotFulfillmentEnabled(url, pilotProjectUrl,
   process.env.NEXT_PUBLIC_ENABLE_PILOT_FULFILLMENT === "true");
 const pilotScorecardEnabled = pilotPaymentExceptionsEnabled && /^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey ?? "") &&
   process.env.NEXT_PUBLIC_ENABLE_PILOT_OPERATIONS_SCORECARD === "true";
+const pilotPrivacyReviewEnabled = pilotPaymentExceptionsEnabled && process.env.NEXT_PUBLIC_SUPABASE_URL === pilotProjectUrl &&
+  /^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey ?? "") && process.env.NEXT_PUBLIC_ENABLE_PILOT_ACCOUNT_DELETION_REVIEW === "true";
 const client = url && publishableKey ? createStorefrontClient({
   url, publishableKey, pilotSettlementProjectUrl: pilotSettlementsEnabled ? pilotProjectUrl : undefined,
   pilotOrderAftercareProjectUrl: pilotAftercareEnabled ? pilotProjectUrl : undefined,
@@ -410,13 +414,17 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   const [section, setSection] = useState<
     "overview" | "catalog" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview" |
     "paymentReconciliation" | "pilotPaymentExceptions" | "pilotSettlements" | "stockDiscrepancies" | "productRecalls" |
-    "orderSupport" | "checkoutControls" | "pilotScorecard" | "inventoryCycleCounts"
+    "orderSupport" | "checkoutControls" | "pilotScorecard" | "inventoryCycleCounts" | "privacyReview"
   >("catalog");
   const [pilotCaseId, setPilotCaseId] = useState<string>();
   const [safetyOrderId, setSafetyOrderId] = useState<string>();
   const [cancellationRevision, setCancellationRevision] = useState(0);
   const [attempt, setAttempt] = useState(0);
+  const [privacyAccess, setPrivacyAccess] = useState<PrivacyReviewAccess | null>(null);
+  const [privacyRevoked, setPrivacyRevoked] = useState(false);
+  const [privacyAttempt, setPrivacyAttempt] = useState(0);
   const labels = workspaceCopy[language];
+  const privacy = privacyReviewCopy[language];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -433,6 +441,32 @@ function HubWorkspace({ storefront, authClient, session, language }: {
     })();
     return () => controller.abort();
   }, [authClient, attempt]);
+
+  useEffect(() => {
+    if (!pilotPrivacyReviewEnabled || access !== "admin") return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const { data, error } = await authClient.rpc("hub_pilot_account_deletion_review_access_v1", { p_hub_slug: hubSlug })
+          .abortSignal(AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]));
+        if (controller.signal.aborted) return;
+        const roles = !error && parsePrivacyReviewAccess(data);
+        if (roles && (roles.finance || roles.operations)) {
+          setPrivacyRevoked(false);
+          setPrivacyAccess(roles);
+        } else setPrivacyAccess(null);
+      } catch {
+        if (!controller.signal.aborted) setPrivacyAccess(null);
+      }
+    })();
+    return () => controller.abort();
+  }, [access, authClient, privacyAttempt]);
+
+  const removePrivacyAccess = useCallback(() => {
+    setPrivacyAccess(null);
+    setPrivacyRevoked(true);
+    setSection("catalog");
+  }, []);
 
   if (access === "loading") return <p role="status">{labels.checking}</p>;
 
@@ -502,6 +536,9 @@ function HubWorkspace({ storefront, authClient, session, language }: {
       client={authClient} hubSlug={hubSlug} language={language} />;
   } else if (access === "admin" && stockOperationsEnabled && section === "inventoryCycleCounts") {
     content = <InventoryCycleCounts client={authClient} actorId={session.user.id} language={language} hubSlug={hubSlug} mayApprove />;
+  } else if (access === "admin" && privacyAccess && section === "privacyReview") {
+    content = <PilotDeletionReview client={authClient} hubSlug={hubSlug} language={language} access={privacyAccess}
+      onAccessLost={removePrivacyAccess} />;
   }
 
   function openStaffSection(view: typeof section) {
@@ -554,6 +591,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         aria-pressed={section === "inventoryCycleCounts"} onClick={() => setSection("inventoryCycleCounts")}>
         {inventoryCycleCountCopy[language].title}
       </button>}
+      {privacyAccess && <button id="staff-section-privacyReview" type="button" className="quiet" aria-pressed={section === "privacyReview"}
+        onClick={() => setSection("privacyReview")}>{privacy.title}</button>}
     </nav>}
     {access === "error" && <div className="workspace-access" role="status">
       <p>{labels.accessError}</p>
@@ -561,6 +600,10 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         setAccess("loading");
         setAttempt(value => value + 1);
       }}>{labels.retry}</button>
+    </div>}
+    {access === "admin" && privacyRevoked && <div className="workspace-access" role="status">
+      <p>{privacy.accessLost}</p>
+      <button type="button" className="quiet" onClick={() => setPrivacyAttempt(value => value + 1)}>{privacy.checkAccess}</button>
     </div>}
     {content}
   </>;

@@ -6,7 +6,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Brand } from "./brand";
 import {
   createPilotDeletionReceipt, normalizePilotDeletionPhone, PilotDeletionError, readPilotDeletionReceipt,
-  requestPilotAccountDeletion, savePilotDeletionReceipt, type PilotDeletionConfig, type PilotDeletionFailure, type PilotDeletionReceipt
+  requestPilotAccountDeletion, savePilotDeletionReceipt, type PilotDeletionAcknowledgement, type PilotDeletionConfig,
+  type PilotDeletionFailure, type PilotDeletionReceipt, type PilotDeletionStatus
 } from "./pilot-account-deletion-model";
 
 type Notice = PilotDeletionFailure | "badPhone" | "smsFailed";
@@ -20,8 +21,13 @@ const deleteCopy = {
     phone: "Phone number on your account", code: "Code from SMS", sendCode: "Send verification code",
     codeSent: "Enter the six-digit verification code sent by SMS.", changePhone: "Change number or request a new code",
     confirm: "I want ZooGet to review my request to delete my account", sendRequest: "Send deletion request",
-    check: "Check request status", recover: "Verify phone and retry the same request", received: "Deletion request received", submittedAt: "Received",
-    reviewPending: "Your request is awaiting review. New checkout is paused for this account. Existing orders, support, and refunds are still available.",
+    check: "Check request status", recover: "Verify phone and retry the same request", submittedAt: "Received",
+    receiptStatus: {
+      requested: { title: "Deletion request received", detail: "Your request is awaiting review." },
+      under_review: { title: "Account deletion under review", detail: "ZooGet is reviewing your request." },
+      ready_for_erasure: { title: "Approved for the next step", detail: "ZooGet approved your request for the next step of account deletion. Erasure is still pending." }
+    },
+    receiptAccess: "New checkout is paused for this account. Existing orders, support, and refunds are still available.",
     receiptHelp: "Keep this tab available to check the receipt, including after signing out or reloading.",
     restored: "Check the receipt saved in this tab. You can check it while signed out.",
     retryHelp: "Use the same account phone number to retry with a new verification code.",
@@ -51,8 +57,13 @@ const deleteCopy = {
     codeSent: "குறுஞ்செய்தியில் வந்த ஆறு இலக்கச் சரிபார்ப்புக் குறியீட்டை உள்ளிடவும்.", changePhone: "எண்ணை மாற்றவும் அல்லது புதிய குறியீட்டைக் கோரவும்",
     confirm: "என் கணக்கை நீக்கும் கோரிக்கையை ZooGet ஆய்வு செய்ய விரும்புகிறேன்", sendRequest: "கணக்கு நீக்கக் கோரிக்கையை அனுப்பு",
     check: "கோரிக்கையின் நிலையைச் சரிபார்", recover: "எண்ணைச் சரிபார்த்து அதே கோரிக்கையை மீண்டும் முயல்",
-    received: "கணக்கு நீக்கக் கோரிக்கை பெறப்பட்டது", submittedAt: "பெறப்பட்ட நேரம்",
-    reviewPending: "உங்கள் கோரிக்கை ஆய்வுக்காகக் காத்திருக்கிறது. இந்தக் கணக்கில் புதிய ஆர்டர்களைப் பதிவு செய்ய முடியாது. ஏற்கெனவே உள்ள ஆர்டர்கள், உதவி மற்றும் பணத்திருப்பல் வசதிகள் தொடரும்.",
+    submittedAt: "பெறப்பட்ட நேரம்",
+    receiptStatus: {
+      requested: { title: "கணக்கு நீக்கக் கோரிக்கை பெறப்பட்டது", detail: "உங்கள் கோரிக்கை ஆய்வுக்காகக் காத்திருக்கிறது." },
+      under_review: { title: "கணக்கு நீக்கக் கோரிக்கை ஆய்வில் உள்ளது", detail: "ZooGet உங்கள் கோரிக்கையை ஆய்வு செய்கிறது." },
+      ready_for_erasure: { title: "அடுத்த கட்டத்திற்கு ஒப்புதல் கிடைத்துள்ளது", detail: "கணக்கு நீக்கத்தின் அடுத்த கட்டத்திற்கு ZooGet ஒப்புதல் அளித்துள்ளது. தரவு நீக்கம் இன்னும் நிலுவையில் உள்ளது." }
+    },
+    receiptAccess: "இந்தக் கணக்கில் புதிய ஆர்டர்களைப் பதிவு செய்ய முடியாது. ஏற்கெனவே உள்ள ஆர்டர்கள், உதவி மற்றும் பணத்திருப்பல் வசதிகள் தொடரும்.",
     receiptHelp: "வெளியேறிய அல்லது பக்கத்தை மீண்டும் ஏற்றிய பிறகும் இந்தத் தாவலில் கோரிக்கைப் பதிவைச் சரிபார்க்கலாம்.",
     restored: "இந்தத் தாவலில் சேமித்த கோரிக்கைப் பதிவைச் சரிபார்க்கவும். கணக்கில் உள்நுழையாமலும் சரிபார்க்கலாம்.",
     retryHelp: "புதிய குறியீட்டுடன் மீண்டும் முயல அதே கணக்கின் கைபேசி எண்ணைப் பயன்படுத்தவும்.",
@@ -73,12 +84,14 @@ const deleteCopy = {
       unknown: "முடிவை உறுதிசெய்ய முடியவில்லை. மீண்டும் முயல்வதற்கு முன் இந்தப் பதிவைச் சரிபார்க்கவும்."
     }
   }
-} satisfies Record<Language, { notices: Record<Notice, string> } & Record<string, string | Record<Notice, string>>>;
+} satisfies Record<Language, {
+  notices: Record<Notice, string>; receiptStatus: Record<PilotDeletionStatus, { title: string; detail: string }>
+} & Record<string, unknown>>;
 
 type Flow = { kind: "loading" } | { kind: "disabled" } |
   { kind: "phone"; phone?: string; receipt?: PilotDeletionReceipt } |
   { kind: "code"; phone: string; receipt?: PilotDeletionReceipt } |
-  { kind: "receipt"; receipt: PilotDeletionReceipt; requestedAt?: string; mayRetry?: boolean };
+  { kind: "receipt"; receipt: PilotDeletionReceipt; acknowledgement?: PilotDeletionAcknowledgement; mayRetry?: boolean };
 
 export function PilotAccountDeletion({ config }: { config: PilotDeletionConfig }) {
   const [language, setLanguage] = useState<Language>("en");
@@ -89,6 +102,7 @@ export function PilotAccountDeletion({ config }: { config: PilotDeletionConfig }
   const auth = useRef<SupabaseClient>(null);
   const codeInput = useRef<HTMLInputElement>(null);
   const labels = deleteCopy[language];
+  const acknowledgement = flow.kind === "receipt" ? flow.acknowledgement : undefined;
 
   useEffect(() => {
     if (window.location.hash === "#ta") setLanguage("ta");
@@ -144,8 +158,8 @@ export function PilotAccountDeletion({ config }: { config: PilotDeletionConfig }
     setBusy(true);
     setNotice(undefined);
     try {
-      const requestedAt = await requestPilotAccountDeletion(config, receipt, { phone: flow.phone, code });
-      setFlow({ kind: "receipt", receipt, requestedAt });
+      const result = await requestPilotAccountDeletion(config, receipt, { phone: flow.phone, code });
+      setFlow({ kind: "receipt", receipt, acknowledgement: result });
     } catch (error) {
       const failure = error instanceof PilotDeletionError ? error.code : "unknown";
       setNotice(failure);
@@ -168,12 +182,12 @@ export function PilotAccountDeletion({ config }: { config: PilotDeletionConfig }
     setBusy(true);
     setNotice(undefined);
     try {
-      const requestedAt = await requestPilotAccountDeletion(config, flow.receipt);
-      setFlow({ kind: "receipt", receipt: flow.receipt, requestedAt });
+      const result = await requestPilotAccountDeletion(config, flow.receipt);
+      setFlow({ kind: "receipt", receipt: flow.receipt, acknowledgement: result });
     } catch (error) {
       const failure = error instanceof PilotDeletionError ? error.code : "unknown";
       setNotice(failure);
-      setFlow({ ...flow, mayRetry: !flow.requestedAt && failure === "receipt_unavailable" });
+      setFlow({ ...flow, mayRetry: !flow.acknowledgement && failure === "receipt_unavailable" });
     } finally {
       working.current = false;
       setBusy(false);
@@ -217,12 +231,13 @@ export function PilotAccountDeletion({ config }: { config: PilotDeletionConfig }
             }}>{labels.changePhone}</button>
           </form>}
           {flow.kind === "receipt" && <>
-            {flow.requestedAt ? <div role="status">
-              <h2 className="account-deletion-success">{labels.received}</h2>
-              <p>{labels.reviewPending}</p>
-              <p>{labels.submittedAt} <time dateTime={flow.requestedAt}>{new Intl.DateTimeFormat(language === "ta" ? "ta-IN" : "en-IN", {
+            {acknowledgement ? <div role="status">
+              <h2 className="account-deletion-success">{labels.receiptStatus[acknowledgement.status].title}</h2>
+              <p>{labels.receiptStatus[acknowledgement.status].detail}</p>
+              <p>{labels.receiptAccess}</p>
+              <p>{labels.submittedAt} <time dateTime={acknowledgement.requestedAt}>{new Intl.DateTimeFormat(language === "ta" ? "ta-IN" : "en-IN", {
                 dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata"
-              }).format(new Date(flow.requestedAt))}</time></p>
+              }).format(new Date(acknowledgement.requestedAt))}</time></p>
             </div> : <p>{labels.restored}</p>}
             <button className="quiet" type="button" onClick={checkReceipt} disabled={busy}>{busy ? labels.working : labels.check}</button>
             {flow.mayRetry && <button className="quiet" type="button" disabled={busy} onClick={() => {

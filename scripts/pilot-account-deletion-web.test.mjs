@@ -41,8 +41,8 @@ test("sends SMS proof on deliberate request and only receipt keys on signed-out 
     proofs.push(JSON.parse(init.body));
     return Response.json({ status: "requested", requested_at: requestedAt });
   };
-  assert.equal(await requestPilotAccountDeletion(config, receipt, { phone, code: "123456" }, fetcher), requestedAt);
-  assert.equal(await requestPilotAccountDeletion(config, receipt, undefined, fetcher), requestedAt);
+  assert.deepEqual(await requestPilotAccountDeletion(config, receipt, { phone, code: "123456" }, fetcher), { status: "requested", requestedAt });
+  assert.deepEqual(await requestPilotAccountDeletion(config, receipt, undefined, fetcher), { status: "requested", requestedAt });
   assert.deepEqual(proofs, [
     { action: "request", request_id: receipt.requestId, receipt_secret: receipt.receiptSecret, phone, code: "123456" },
     { action: "status", request_id: receipt.requestId, receipt_secret: receipt.receiptSecret }
@@ -50,6 +50,10 @@ test("sends SMS proof on deliberate request and only receipt keys on signed-out 
 });
 
 test("only accepts the exact request acknowledgment and an explicit 404 as a missing receipt", async () => {
+  for (const status of ["under_review", "ready_for_erasure"]) {
+    assert.deepEqual(await requestPilotAccountDeletion(config, receipt, undefined,
+      async () => Response.json({ status, requested_at: requestedAt })), { status, requestedAt });
+  }
   for (const body of [
     { status: "deleted", requested_at: requestedAt }, { status: "requested", requested_at: "yesterday" },
     { status: "requested", requested_at: requestedAt, access_token: "unexpected" }

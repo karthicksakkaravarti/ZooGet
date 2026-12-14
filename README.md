@@ -286,6 +286,17 @@ On the approved environment, the Web flag is `NEXT_PUBLIC_ENABLE_PILOT_ACCOUNT_D
 
 A lost response can be checked with the saved receipt while signed out. If the request did not arrive, send another SMS and retry with the same receipt. Exercise both paths with synthetic Auth and payment data. Rehearse erasure, retained payment evidence, old-session denial and backup restore before offering this flow to paid users. [Customer app settings](docs/native-apps.md#open-the-paid-account-deletion-request)
 
+#### Review paid account deletion requests
+
+Use **Hub Operations → Privacy review** in the designated pilot. The web flag is `NEXT_PUBLIC_ENABLE_PILOT_ACCOUNT_DELETION_REVIEW=true`, and the web build must point at the exact approved `NEXT_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL`. Each reviewer must have an active city-center admin membership, a verified authenticator session, and a separate review grant recorded by the database owner. Give Finance and Operations grants to different named people. The migration adds no grants or policy approvals.
+
+1. Open a request by its receipt ID. Check the current blocker counts in the queue. Use the existing order, payment, refund and support tools to resolve those records in their normal workflows.
+2. Have Finance verify payments and refunds, check provider disputes, and reconcile settlement against the bank evidence. Record the separate dispute and settlement outcomes, the actual verification time, and a restricted evidence reference. Keep unresolved payment attempts in review. The approved disposition policy specifies how recent the Finance check must be.
+3. Have the Operations reviewer check fulfillment, holds, support, staff conflicts and any recall follow-up against the current snapshot. Record a separate restricted evidence reference. Use reference identifiers and leave customer details, provider exports and evidence contents in their approved systems.
+4. Select **Approve next step** only after both decisions match the current records and the approved disposition policy. Refresh if the case changes or a write response is interrupted. A new blocker, expired Finance evidence, or revoked review grant can move the receipt back to **Under review**. The customer can use the same receipt to see its current status and original request time.
+
+**Ready for erasure** records an eligibility decision. Account access, retained records, storage and completion notices still need the approved erasure procedure and recovery rehearsal. Keep live customer intake closed until the owners approve and verify the full process. [Privacy, Retention and Deletion Review](https://docs.google.com/document/d/1B1qPCXCdrxWPRXpUtzyYpZkVPWZtF7Kk22qH1mHB-eg/edit) · [Recovery drill](docs/recovery.md#review-paid-deletion-state-after-a-restore)
+
 ### Recovery rehearsals
 
 - Restore a synthetic PostgreSQL backup into a fresh, restricted database with the required roles, Auth functions, and extensions. Back up the application schemas with `pg_dump -Fc` and restore with `pg_restore --exit-on-error --single-transaction`. Preserve the target's initialized `public` schema and apply the archived grants. Verify effective permissions, stock, accepted orders, support history, and owner access. Commit a test write after exporting the backup snapshot and confirm it stays outside the recovered data point. Record restore and verification times. [PostgreSQL restore](https://www.postgresql.org/docs/17/app-pgrestore.html) [Supabase backup and restore](https://supabase.com/docs/guides/platform/backups)

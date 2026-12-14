@@ -45,6 +45,14 @@ Keep the live refund handlers disabled on the restored target during reconciliat
 
 When the restore point is earlier than the refund attempt, keep the payment under finance review with the original provider evidence. The normal refund workflow can create a new receipt when its previous attempt is absent. Resolve the original refund and its order and inventory effects before reopening checkout.
 
+### Review paid deletion state after a restore
+
+Keep customer traffic paused while reconciling deletion requests with the approved restricted evidence outside the restored database. Exercise a restore point before a request and another before a review decision. A snapshot can omit requests and evidence recorded later. Reconcile those records before opening checkout so a restored account with a pending request cannot create a new reservation or payment binding.
+
+Recheck current fulfillment, support, payment, refund and provider-dispute evidence before using any restored readiness decision. Verify the policy and two current reviewer grants against their approved records. A restored ready state is evidence of an earlier decision. The current erasure procedure still needs to verify the live blockers and the completion evidence before it touches identity or data.
+
+For any account completed after the recovery point, use the approved erasure journal to verify removal in Auth and in every relevant PostgreSQL, Storage and downstream system. Check an old session or access token, an unrelated customer, and the integrity of finance records approved for retention. Keep the target private if the journal, retained fields, or completeness of the reconciliation cannot be verified. [Supabase Auth user management](https://supabase.com/docs/guides/auth/managing-user-data) · [Supabase database backups](https://supabase.com/docs/guides/platform/backups)
+
 ### Verify private object readback
 
 After an authorized operator restores the independent Storage copy, prepare its restricted manifest with `sourceOrigin`, `recoveryOrigin` and the `objects` array. Each row has `bucket`, `path`, `bytes`, `sha256` and optional `contentType`. Populate the expected values from the independent backup. Use separate authenticated recovery sessions for the entitled user and an unrelated user.

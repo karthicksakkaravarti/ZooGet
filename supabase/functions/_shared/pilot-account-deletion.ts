@@ -166,7 +166,8 @@ export function pilotAccountDeletionHandler(config: Config | null, fetcher: type
           throw unavailable();
         }
         const { status, requested_at } = record(data[0]);
-        if (status !== 'requested' || typeof requested_at !== 'string' ||
+        const isReviewStatus = input.action === 'status' && (status === 'under_review' || status === 'ready_for_erasure');
+        if ((status !== 'requested' && !isReviewStatus) || typeof requested_at !== 'string' ||
             timestampPattern.exec(requested_at)?.[0] !== requested_at || !Number.isFinite(Date.parse(requested_at))) throw unavailable();
         return json({ status, requested_at }, 200, headers);
       }
