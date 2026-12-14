@@ -165,6 +165,14 @@ reset role;
 update zooget_private.pilot_checkout_policy p set zone_revision = z.admin_revision
 from zooget_private.service_zones z where z.id = p.zone_id;
 
+insert into zooget_private.pilot_pricing_policies
+  (revision, hub_slug, delivery_fee_paise, delivery_included_tax_paise, delivery_additional_tax_paise, approval_reference)
+values ('2e000000-0000-4000-8000-000000000030', 'ramanathapuram-city-center', 0, 0, 0, 'Pilot checkout admission fixture');
+insert into zooget_private.pilot_product_prices
+  (pricing_revision, product_id, unit_price_paise, included_tax_paise, additional_tax_paise)
+values ('2e000000-0000-4000-8000-000000000030', '2e000000-0000-4000-8000-000000000001', 2500, 0, 0);
+update zooget_private.pilot_pricing_policies set active = true where revision = '2e000000-0000-4000-8000-000000000030';
+
 set local role anon;
 select is(public.storefront_checkout_window_status_v1('ramanathapuram-city-center')->>'status',
   'open', 'With current pins and room in an active window, the designated storefront opens');
@@ -243,6 +251,16 @@ update zooget_private.staging_checkout_windows set order_limit = 3
 where window_id = '2e000000-0000-4000-8000-000000000020';
 set local role authenticated;
 insert into pilot_test_holds values ('unbound', pg_temp.pilot_hold(gen_random_uuid()));
+do $$
+declare
+  v_hold uuid := pg_temp.pilot_hold_id('unbound');
+begin
+  perform public.accept_checkout_quote_v1(v_hold, (public.customer_checkout_quote_v1(v_hold)->>'quote_id')::uuid);
+  perform set_config('request.jwt.claim.sub', pg_temp.pilot_buyer(7)::text, true);
+  v_hold := pg_temp.pilot_hold_id('bound');
+  perform public.accept_checkout_quote_v1(v_hold, (public.customer_checkout_quote_v1(v_hold)->>'quote_id')::uuid);
+end;
+$$;
 reset role;
 insert into zooget_private.staging_checkout_testers (user_id) values (pg_temp.pilot_buyer(1));
 set local role service_role;
@@ -267,7 +285,7 @@ select is((select provider_order_id from public.bind_checkout_payment_v1(
   'order_PilotBoundFixture', 'The first live binding accepts a Razorpay-shaped order ID');
 reset role;
 
-update zooget_private.checkout_payments set razorpay_test = true
+update zooget_private.checkout_payments set razorpay_test = true, pilot_quote_id = null
 where reservation_id = pg_temp.pilot_hold_id('unbound');
 set local role service_role;
 select throws_ok($$select * from public.prepare_checkout_payment_v1(
@@ -277,8 +295,9 @@ select throws_ok($$select * from public.bind_checkout_payment_v1(
   pg_temp.pilot_buyer(1), pg_temp.pilot_hold_id('unbound'), 'order_PilotMarkedTest', 2500, 'INR')$$,
   'P0001', 'forbidden', 'A marked Test Mode payment cannot bind a superficially valid provider order');
 reset role;
-update zooget_private.checkout_payments set razorpay_test = false
-where reservation_id = pg_temp.pilot_hold_id('unbound');
+update zooget_private.checkout_payments p set razorpay_test = false, pilot_quote_id = q.quote_id
+from zooget_private.pilot_checkout_quotes q
+where p.reservation_id = pg_temp.pilot_hold_id('unbound') and q.reservation_id = p.reservation_id;
 
 update zooget_private.pilot_checkout_invites set revoked_at = statement_timestamp()
 where user_id = pg_temp.pilot_buyer(1);

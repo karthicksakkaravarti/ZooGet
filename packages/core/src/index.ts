@@ -40,6 +40,20 @@ export type DeliveryAddress = { addressLine: string; landmark: string };
 export type CheckoutRequestWithAddress = CheckoutRequest & { deliveryAddress: DeliveryAddress };
 export type CheckoutReservationWithAddress = CheckoutReservation & { deliveryAddress: DeliveryAddress };
 
+export type CheckoutQuote = {
+  quoteId: string;
+  reservationId: string;
+  pricingRevision: string;
+  merchandisePaise: number;
+  deliveryFeePaise: number;
+  includedTaxPaise: number;
+  additionalTaxPaise: number;
+  payablePaise: number;
+  currency: "INR";
+  expiresAt: string;
+  acceptedAt: string | null;
+};
+
 export type CheckoutPayment = {
   reservationId: string;
   status: "pending" | "confirmed" | "refund_required";
@@ -494,6 +508,21 @@ export class CheckoutError extends Error {
   }
 }
 
+const checkoutQuoteErrors = [
+  "checkout_closed", "forbidden", "quote_required", "quote_mismatch", "pricing_unavailable", "reservation_expired"
+] as const;
+export type CheckoutQuoteErrorCode = (typeof checkoutQuoteErrors)[number] | "unknown";
+
+export class CheckoutQuoteError extends Error {
+  readonly code: CheckoutQuoteErrorCode;
+
+  constructor(code: CheckoutQuoteErrorCode) {
+    super(code);
+    this.name = "CheckoutQuoteError";
+    this.code = code;
+  }
+}
+
 const knownPaymentErrors = ["payment_disabled", "forbidden", "reservation_expired", "payment_pending"] as const;
 export type CheckoutPaymentErrorCode = (typeof knownPaymentErrors)[number] | "unknown";
 
@@ -613,6 +642,32 @@ function parseCheckoutItems(items: unknown, subtotalPaise: number): CheckoutRese
     throw new CheckoutError("unknown");
   }
   return lines;
+}
+
+function parseCheckoutQuote(data: unknown, reservationId: string, quoteId?: string): CheckoutQuote {
+  if (!isRecord(data)) throw new CheckoutQuoteError("unknown");
+  const {
+    quote_id, reservation_id, pricing_revision, merchandise_paise, delivery_fee_paise,
+    included_tax_paise, additional_tax_paise, payable_paise, currency, expires_at, accepted_at
+  } = data;
+  if (!isCheckoutQuoteUuid(quote_id) || reservation_id !== reservationId ||
+      (quoteId !== undefined && quote_id !== quoteId) || !isCheckoutQuoteUuid(pricing_revision) ||
+      !isCount(merchandise_paise) || merchandise_paise === 0 || !isCount(delivery_fee_paise) || !isCount(included_tax_paise) ||
+      !isCount(additional_tax_paise) || !isCount(payable_paise) || payable_paise < 100 || currency !== "INR" ||
+      !isCheckoutQuoteTimestamp(expires_at) || (accepted_at !== null && !isCheckoutQuoteTimestamp(accepted_at))) {
+    throw new CheckoutQuoteError("unknown");
+  }
+  const merchandiseWithDeliveryPaise = merchandise_paise + delivery_fee_paise;
+  if (included_tax_paise > merchandiseWithDeliveryPaise || payable_paise !== merchandiseWithDeliveryPaise + additional_tax_paise ||
+      (quoteId !== undefined && accepted_at === null) ||
+      (accepted_at !== null && Date.parse(accepted_at) > Date.parse(expires_at))) {
+    throw new CheckoutQuoteError("unknown");
+  }
+  return {
+    quoteId: quote_id, reservationId, pricingRevision: pricing_revision, merchandisePaise: merchandise_paise,
+    deliveryFeePaise: delivery_fee_paise, includedTaxPaise: included_tax_paise, additionalTaxPaise: additional_tax_paise,
+    payablePaise: payable_paise, currency, expiresAt: expires_at, acceptedAt: accepted_at
+  };
 }
 
 function parsePayment(data: unknown, expectedReservation: string): CheckoutPayment {
@@ -796,6 +851,15 @@ function isCount(value: unknown): value is number {
 
 function isTimestamp(value: unknown): value is string {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
+function isCheckoutQuoteUuid(value: unknown): value is string {
+  return typeof value === "string" && value.length === 36 && uuid.test(value);
+}
+
+function isCheckoutQuoteTimestamp(value: unknown): value is string {
+  return isTimestamp(value) && value === value.trim() && isServiceDate(value.slice(0, 10)) &&
+    /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value);
 }
 
 function isMissingRpc(status: number, data: unknown) {
@@ -1196,6 +1260,36 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
     }
   }
 
+  async function checkoutQuoteRpc(
+    name: "customer_checkout_quote_v1" | "accept_checkout_quote_v1",
+    reservationId: string,
+    accessToken: string,
+    quoteId?: string
+  ) {
+    if (!accessToken) throw new CheckoutQuoteError("forbidden");
+    if (typeof reservationId !== "string" || (quoteId !== undefined && typeof quoteId !== "string")) {
+      throw new CheckoutQuoteError("unknown");
+    }
+    const canonicalReservationId = reservationId.toLowerCase();
+    const canonicalQuoteId = quoteId?.toLowerCase();
+    if (!isCheckoutQuoteUuid(canonicalReservationId) ||
+        (name === "accept_checkout_quote_v1" && !isCheckoutQuoteUuid(canonicalQuoteId))) {
+      throw new CheckoutQuoteError("unknown");
+    }
+    const params = { p_reservation_id: canonicalReservationId,
+      ...(canonicalQuoteId !== undefined && { p_quote_id: canonicalQuoteId }) };
+    try {
+      const { ok, data } = await postJson(`/rest/v1/rpc/${name}`, params, accessToken);
+      if (ok) return parseCheckoutQuote(data, canonicalReservationId, canonicalQuoteId);
+      if (isRecord(data) && data.code === "42501") throw new CheckoutQuoteError("forbidden");
+      throw new CheckoutQuoteError(isRecord(data) && data.code === "P0001" &&
+        isMember(data.message, checkoutQuoteErrors) ? data.message : "unknown");
+    } catch (error) {
+      if (error instanceof CheckoutQuoteError) throw error;
+      throw new CheckoutQuoteError("unknown");
+    }
+  }
+
   async function paymentRequest(action: string, params: CheckoutPaymentConfirmation | { reservationId: string }, accessToken: string) {
     if (!accessToken) throw new CheckoutPaymentError("unknown");
     try {
@@ -1429,6 +1523,14 @@ export function createStorefrontClient({ url, publishableKey }: { url: string; p
       const released = await checkoutRpc("release_checkout_v1", { p_reservation_id: reservationId }, accessToken);
       if (typeof released !== "boolean") throw new CheckoutError("unknown");
       return released;
+    },
+
+    getCheckoutQuote(reservationId: string, accessToken: string) {
+      return checkoutQuoteRpc("customer_checkout_quote_v1", reservationId, accessToken);
+    },
+
+    acceptCheckoutQuote(reservationId: string, quoteId: string, accessToken: string) {
+      return checkoutQuoteRpc("accept_checkout_quote_v1", reservationId, accessToken, quoteId);
     },
 
     startPayment(reservationId: string, accessToken: string) {

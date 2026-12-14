@@ -66,6 +66,14 @@ Start with intake closed. After the rollout owners approve the Ramanathapuram ci
 
 Keep intake closed until the production payment, refund, settlement and device gates pass. To pause intake, use the hub checkout control or set `intake_enabled` to false. To remove access for one shopper, revoke that invite. Geometry or schedule changes require pinning the new reviewed revisions before new intake can continue. Order history and reconciliation of previously bound payments remain available during a pause. Designation and the approvals require database-owner access. [Production Launch Plan](https://docs.google.com/document/d/1LbPPzfyb2v15VhQVaIOLhBge5ILud7MMc_Oveg0q5aI/edit)
 
+### Approved pilot checkout quotes
+
+Migration `20261210002700_production_pilot_checkout_quotes.sql` adds the approved pricing and consent records for designated production. With the hub paused, the database owner inserts an inactive `zooget_private.pilot_pricing_policies` revision with the finance approval reference, delivery fee and delivery tax amounts. Add `zooget_private.pilot_product_prices` rows with each approved catalog unit price and the included and additional tax in paise. Activate the revision in the same transaction as retiring the previous active revision. A catalog price change needs a matching approved price before ZooGet can issue a new quote.
+
+`customer_checkout_quote_v1` gives the signed-in buyer the INR breakdown for their addressed reservation. `accept_checkout_quote_v1` records consent to the exact quote ID. The quote holds the merchandise subtotal, delivery fee, included tax, additional tax and payable total until the reservation expires. Included tax is part of the listed prices. Charges use the merchandise subtotal plus the delivery fee and additional tax. Payment preparation and first binding require consent to the saved amount. A confirmed order keeps the item subtotal, with the payable amount and pricing evidence linked through its payment.
+
+Rehearse with synthetic approved amounts and capture IDs. Production pricing, customer display of the full quote, live provider configuration, and refund and settlement rules require approval and verification before paid intake opens.
+
 ### Sandbox checkout and orders
 
 Apply the migrations through `20261210000700_staging_razorpay_checkout.sql` and deploy `checkout-payment` and `razorpay-webhook` to the ZooGet staging project. In the Razorpay dashboard's **Test Mode**, generate the API key and create a webhook for `payment.captured` at `https://ylmsejecbgavymaqscjt.supabase.co/functions/v1/razorpay-webhook`. Use a separate signing secret for the webhook. Verify that test payments are captured automatically.
