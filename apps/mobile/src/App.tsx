@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
-import { type CatalogProduct, type DeliveryAddress, type Language, formatPrice, pilotCheckoutQuoteCopy, sampleCatalog } from '@zooget/core';
+import { type CatalogProduct, type DeliveryAddress, type Language, filterCatalogProducts, formatPrice, pilotCheckoutQuoteCopy, sampleCatalog } from '@zooget/core';
 import * as Location from 'expo-location';
 import { Location as AndroidLocation, LocationProfile } from 'expo-location/next';
 import { StatusBar } from 'expo-status-bar';
@@ -133,14 +133,7 @@ function Storefront({ language, session, onChangeLanguage, onDeleteAccount, acco
   }, [addressEnabled, verifiedLocation]);
 
   const products = catalog.status === 'ready' ? catalog.products : [];
-  const query = search.trim().toLocaleLowerCase();
-  const visibleProducts = products.filter((product) => {
-    const matchesCategory = category === 'all' || product.category === category;
-    const matchesSearch = [product.nameEn, product.nameTa, product.packSize].some(
-      (label) => label.toLocaleLowerCase().includes(query),
-    );
-    return matchesCategory && matchesSearch;
-  });
+  const visibleProducts = filterCatalogProducts(products, { category, search, includePackSize: true });
   const basketLines = products.flatMap((product) => {
     const quantity = basket[product.id] ?? 0;
     return quantity ? [{ product, quantity }] : [];

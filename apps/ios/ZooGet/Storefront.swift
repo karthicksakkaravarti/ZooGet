@@ -16,6 +16,8 @@ struct Product: Decodable, Identifiable {
     let pricePaise: Int
     let category: Category
     let imageURL: URL?
+    let aliasesEn: [String]
+    let aliasesTa: [String]
 
     enum CodingKeys: String, CodingKey {
         case id, slug
@@ -25,9 +27,15 @@ struct Product: Decodable, Identifiable {
         case pricePaise = "price_paise"
         case category
         case imageURL = "image_url"
+        case aliasesEn = "aliases_en"
+        case aliasesTa = "aliases_ta"
     }
 
     init(from decoder: Decoder) throws {
+        try self.init(from: decoder, requiresAliases: false)
+    }
+
+    fileprivate init(from decoder: Decoder, requiresAliases: Bool) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         id = try fields.decode(String.self, forKey: .id)
         slug = try? fields.decode(String.self, forKey: .slug)
@@ -37,6 +45,24 @@ struct Product: Decodable, Identifiable {
         pricePaise = try fields.decode(Int.self, forKey: .pricePaise)
         category = try fields.decode(Category.self, forKey: .category)
         imageURL = (try? fields.decode(String.self, forKey: .imageURL)).flatMap(Self.validImageURL)
+        aliasesEn = try Self.decodeAliases(fields, forKey: .aliasesEn, required: requiresAliases)
+        aliasesTa = try Self.decodeAliases(fields, forKey: .aliasesTa, required: requiresAliases)
+    }
+
+    private static func decodeAliases(
+        _ fields: KeyedDecodingContainer<CodingKeys>, forKey key: CodingKeys, required: Bool
+    ) throws -> [String] {
+        let aliases = try required ? fields.decode([String].self, forKey: key) :
+            fields.decodeIfPresent([String].self, forKey: key) ?? []
+        let normalized = aliases.map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+        }
+        guard aliases.count <= 8,
+              !aliases.contains(where: { $0.unicodeScalars.contains { $0.properties.generalCategory == .control } }),
+              normalized.allSatisfy({ !$0.isEmpty && $0.unicodeScalars.count <= 80 }) else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: fields, debugDescription: "Invalid product aliases")
+        }
+        return normalized
     }
 
     private init(id: String, nameEn: String, nameTa: String, packSize: String, pricePaise: Int, category: Category) {
@@ -48,6 +74,17 @@ struct Product: Decodable, Identifiable {
         self.pricePaise = pricePaise
         self.category = category
         imageURL = nil
+        aliasesEn = []
+        aliasesTa = []
+    }
+
+    static func filtered(_ products: [Product], category: Category, search: String) -> [Product] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+        return products.filter { product in
+            guard category == .all || product.category == category else { return false }
+            return query.isEmpty || ([product.nameEn, product.nameTa, product.packSize] + product.aliasesEn + product.aliasesTa)
+                .contains { $0.precomposedStringWithCanonicalMapping.localizedStandardContains(query) }
+        }
     }
 
     private static func validImageURL(_ value: String) -> URL? {
@@ -177,9 +214,14 @@ struct StorefrontClient {
         let parameters = ["p_hub_slug": "ramanathapuram-city-center"]
         let products: [Product]
         do {
-            products = try await rpc("storefront_catalog_v2", parameters, accessToken: accessToken)
+            let rows: [AliasCatalogProduct] = try await rpc("storefront_catalog_v3", parameters, accessToken: accessToken)
+            products = rows.map(\.product)
         } catch StorefrontError.catalogVersionUnavailable {
-            products = try await rpc("storefront_catalog_v1", parameters, accessToken: accessToken)
+            do {
+                products = try await rpc("storefront_catalog_v2", parameters, accessToken: accessToken)
+            } catch StorefrontError.catalogVersionUnavailable {
+                products = try await rpc("storefront_catalog_v1", parameters, accessToken: accessToken)
+            }
         }
         guard products.allSatisfy({ product in
             !product.id.isEmpty && !product.nameEn.isEmpty && !product.nameTa.isEmpty &&
@@ -388,7 +430,7 @@ struct StorefrontClient {
         let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse else { throw StorefrontError.requestFailed }
         if !(200..<300).contains(http.statusCode) {
-            if function == "storefront_catalog_v2", http.statusCode == 404,
+            if ["storefront_catalog_v3", "storefront_catalog_v2"].contains(function), http.statusCode == 404,
                let issue = try? JSONDecoder().decode(RPCError.self, from: data), issue.code == "PGRST202" {
                 throw StorefrontError.catalogVersionUnavailable
             }
@@ -429,6 +471,14 @@ struct StorefrontClient {
     private struct RPCError: Decodable {
         let code: String
         let message: String
+    }
+
+    private struct AliasCatalogProduct: Decodable {
+        let product: Product
+
+        init(from decoder: Decoder) throws {
+            product = try Product(from: decoder, requiresAliases: true)
+        }
     }
 
     private struct Serviceability: Decodable { let serviceable: Bool }

@@ -1,5 +1,6 @@
 package app.zooget.customer
 
+import java.text.Normalizer
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,17 +19,37 @@ class StorefrontTest {
     }
 
     @Test
-    fun catalogV2KeepsHostedPhotoAndOnlyAddsSampleArtWhenEnabled(): Unit = runBlocking {
+    fun searchesAliasesAndCanonicallyEquivalentTextWithinTheSelectedCategory() {
+        val product = sampleCatalog.first().copy(
+            nameEn = "Café rice",
+            aliasesEn = listOf("Cooked rice"),
+            aliasesTa = listOf("சோறு"),
+        )
+        val products = listOf(product, sampleCatalog[1])
+        assertEquals(listOf(product), visibleProducts(products, Category.Pantry, " CAFE\u0301 "))
+        assertEquals(listOf(product), visibleProducts(products, null, "cOoKeD"))
+        val tamilQuery = Normalizer.normalize("சோறு", Normalizer.Form.NFD)
+        assertEquals(listOf(product), visibleProducts(products, Category.Pantry, tamilQuery))
+        assertTrue(visibleProducts(products, Category.Produce, tamilQuery).isEmpty())
+        assertEquals(products, visibleProducts(products, Category.Pantry, " "))
+    }
+
+    @Test
+    fun catalogV3KeepsHostedPhotoAndReadsBothAliasLists(): Unit = runBlocking {
         val url = "https://images.example.com/catalog/rice%20pack.webp"
+        val english = listOf("Cooked rice", "🌾".repeat(80))
+        val tamil = listOf("சோறு")
         for (sampleArt in listOf(false, true)) {
             val product = readStorefrontCatalog("test-bearer", sampleArt) { function, params, token ->
-                assertEquals("storefront_catalog_v2", function)
+                assertEquals("storefront_catalog_v3", function)
                 assertEquals("ramanathapuram-city-center", params.getString("p_hub_slug"))
                 assertEquals("test-bearer", token)
-                catalogReply(url)
+                catalogReply(url, JSONArray(english), JSONArray(tamil))
             }.single()
             assertEquals(url, product.imageUrl.toString())
             assertEquals(if (sampleArt) R.drawable.product_ponni_rice else null, product.sampleImage)
+            assertEquals(english, product.aliasesEn)
+            assertEquals(tamil, product.aliasesTa)
         }
     }
 
@@ -57,20 +78,44 @@ class StorefrontTest {
     }
 
     @Test
-    fun catalogRetriesV1OnlyForMissingV2Function(): Unit = runBlocking {
+    fun catalogFallsBackToV2AndV1OnlyWhenTheNewerFunctionIsMissing(): Unit = runBlocking {
         val calls = mutableListOf<String>()
-        val products = readStorefrontCatalog("test-bearer", false) { function, params, token ->
-            calls += function
-            assertEquals("ramanathapuram-city-center", params.getString("p_hub_slug"))
-            assertEquals("test-bearer", token)
-            if (function == "storefront_catalog_v2") StorefrontReply(404, """{"code":"PGRST202"}""")
-            else catalogReply(null)
-        }
-        assertEquals(listOf("storefront_catalog_v2", "storefront_catalog_v1"), calls)
-        assertNull(products.single().imageUrl)
-
-        for (failure in listOf(StorefrontReply(401, ""), StorefrontReply(404, "{}"), StorefrontReply(503, ""))) {
+        val url = "https://images.example.com/catalog/rice.webp"
+        for (legacyVersion in listOf(2, 1)) {
             calls.clear()
+            val product = readStorefrontCatalog("test-bearer", false) { function, params, token ->
+                calls += function
+                assertEquals("ramanathapuram-city-center", params.getString("p_hub_slug"))
+                assertEquals("test-bearer", token)
+                if (function == "storefront_catalog_v$legacyVersion") {
+                    catalogReply(if (legacyVersion == 2) url else null, null, null)
+                } else {
+                    StorefrontReply(404, """{"code":"PGRST202"}""")
+                }
+            }.single()
+            assertEquals((3 downTo legacyVersion).map { "storefront_catalog_v$it" }, calls)
+            assertEquals(if (legacyVersion == 2) url else null, product.imageUrl?.toString())
+            assertTrue(product.aliasesEn.isEmpty())
+            assertTrue(product.aliasesTa.isEmpty())
+        }
+    }
+
+    @Test
+    fun failedAndMalformedCatalogsDoNotTriggerACompatibilityFallback(): Unit = runBlocking {
+        val failures = listOf(
+            StorefrontReply(401, ""),
+            StorefrontReply(404, "{}"),
+            StorefrontReply(503, """{"code":"PGRST202"}"""),
+            catalogReply(null, aliasesEn = null),
+            catalogReply(null, aliasesTa = "சோறு"),
+            catalogReply(null, aliasesTa = JSONArray().put(42)),
+            catalogReply(null, aliasesEn = JSONArray().put(" \t ")),
+            catalogReply(null, aliasesEn = JSONArray().put("Cooked\nrice")),
+            catalogReply(null, aliasesEn = JSONArray().put("🌾".repeat(81))),
+            catalogReply(null, aliasesEn = JSONArray(List(9) { "Product alias $it" })),
+        )
+        for (failure in failures) {
+            val calls = mutableListOf<String>()
             val result = runCatching {
                 readStorefrontCatalog("test-bearer", false) { function, _, _ ->
                     calls += function
@@ -78,11 +123,22 @@ class StorefrontTest {
                 }
             }
             assertTrue(result.isFailure)
-            assertEquals(listOf("storefront_catalog_v2"), calls)
+            assertEquals(listOf("storefront_catalog_v3"), calls)
         }
+
+        val calls = mutableListOf<String>()
+        val denied = runCatching {
+            readStorefrontCatalog("test-bearer", false) { function, _, _ ->
+                calls += function
+                if (function == "storefront_catalog_v3") StorefrontReply(404, """{"code":"PGRST202"}""")
+                else StorefrontReply(403, """{"code":"PGRST202"}""")
+            }
+        }
+        assertTrue(denied.isFailure)
+        assertEquals(listOf("storefront_catalog_v3", "storefront_catalog_v2"), calls)
     }
 
-    private fun catalogReply(image: Any?): StorefrontReply {
+    private fun catalogReply(image: Any?, aliasesEn: Any? = JSONArray(), aliasesTa: Any? = JSONArray()): StorefrontReply {
         val row = JSONObject()
             .put("id", "catalog-rice")
             .put("slug", "staging-ponni-rice-1kg")
@@ -92,6 +148,8 @@ class StorefrontTest {
             .put("price_paise", 7900)
             .put("category", "pantry")
         if (image != null) row.put("image_url", image)
+        if (aliasesEn != null) row.put("aliases_en", aliasesEn)
+        if (aliasesTa != null) row.put("aliases_ta", aliasesTa)
         return StorefrontReply(200, JSONArray().put(row).toString())
     }
 

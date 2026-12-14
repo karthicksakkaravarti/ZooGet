@@ -10,6 +10,7 @@ import {
   polygonFromPoints, productSlug, stockFromInput, type AdminArea, type AdminErrorCode,
   type AdminProduct, type Coordinates
 } from "./admin-model";
+import { CatalogAliasEditor, catalogAliasCopy } from "./catalog-alias-editor";
 import { CatalogDraftImport, catalogDraftImportCopy } from "./catalog-draft-import";
 import "./admin.css";
 
@@ -21,8 +22,9 @@ type HubAdminProps = {
 };
 type SharedProps = Pick<HubAdminProps, "client" | "hubSlug"> & { labels: AdminLabels };
 type LoadResult<T> = { state: "loading" | "error" | "forbidden" } | { state: "ready"; data: T };
-type CatalogEditor = { kind: "product"; product: AdminProduct | null } | { kind: "import" };
-type CatalogSaved = "product" | { created: number; preserved: number };
+type CatalogEditor = { kind: "product"; product: AdminProduct | null }
+  | { kind: "aliases"; product: AdminProduct } | { kind: "import" };
+type CatalogSaved = "product" | "aliases" | { created: number; preserved: number };
 
 export function HubAdmin({ client, language, section, hubSlug }: HubAdminProps) {
   const props = { client, hubSlug, labels: adminCopy[language] };
@@ -30,6 +32,7 @@ export function HubAdmin({ client, language, section, hubSlug }: HubAdminProps) 
 }
 
 function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & { language: Language }) {
+  const aliasCopy = catalogAliasCopy[language];
   const [result, setResult] = useState<LoadResult<AdminProduct[]>>({ state: "loading" });
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
@@ -82,6 +85,12 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
     setSaved(counts);
   }
 
+  function onAliasesSaved() {
+    setEditor(undefined);
+    reload();
+    setSaved("aliases");
+  }
+
   const needle = search.trim().toLowerCase();
   const items = result.state === "ready" ? result.data : [];
   const filtered = items.filter((item) => [item.name_en, item.name_ta, item.slug].some((part) => part.toLowerCase().includes(needle)));
@@ -99,7 +108,7 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
       </div>}
     </header>
     {saved && <p role="status" className="admin-notice">
-      {saved === "product" ? labels.savedProduct : labels.importedDrafts(saved.created, saved.preserved)}
+      {saved === "product" ? labels.savedProduct : saved === "aliases" ? aliasCopy.saved : labels.importedDrafts(saved.created, saved.preserved)}
     </p>}
     {result.state === "loading" && <p role="status">{labels.loading}</p>}
     {result.state === "forbidden" && <p className="error" role="alert">{labels.errors.forbidden}</p>}
@@ -124,15 +133,24 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
                 <td><span className={item.enabled ? "admin-listing admin-listing-on" : "admin-listing"}>
                   {item.enabled ? labels.enabled : labels.hidden}
                 </span></td>
-                <td><button type="button" className="quiet" aria-label={`${labels.editProduct}: ${name}`} onClick={() => openEditor(item)}>
-                  {labels.editProduct}
-                </button></td>
+                <td><div className="admin-button-group">
+                  <button type="button" className="quiet" aria-label={`${labels.editProduct}: ${name}`} onClick={() => openEditor(item)}>
+                    {labels.editProduct}
+                  </button>
+                  <button type="button" className="quiet" aria-label={`${aliasCopy.button}: ${name}`} onClick={() => {
+                    setSaved(undefined);
+                    setEditor({ kind: "aliases", product: item });
+                  }}>{aliasCopy.button}</button>
+                </div></td>
               </tr>;
             })}</tbody>
           </table>}
       </div>)}
     {editor?.kind === "product" && <ProductEditor client={client} hubSlug={hubSlug} labels={labels} product={editor.product}
       close={() => setEditor(undefined)} onSaved={onSaved} />}
+    {editor?.kind === "aliases" && <CatalogAliasEditor client={client} hubSlug={hubSlug} language={language}
+      productId={editor.product.id} productName={language === "ta" ? editor.product.name_ta : editor.product.name_en}
+      close={() => setEditor(undefined)} onSaved={onAliasesSaved} />}
     {editor?.kind === "import" && <CatalogDraftImport client={client} hubSlug={hubSlug} language={language}
       close={() => setEditor(undefined)} onImported={onImported} />}
   </section>;

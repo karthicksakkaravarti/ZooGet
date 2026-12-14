@@ -384,6 +384,12 @@ Use a unique, stable product code, verified English and Tamil names, a pack size
 
 New products enter the Ramanathapuram hub catalog hidden with zero stock. The import keeps exact matches to existing drafts and rejects the whole batch if any other product code is already in use. If the response is interrupted, retry the same file to recover the result safely. Use the existing catalog and stock controls to prepare approved products for listing after review.
 
+#### Add bilingual search aliases
+
+In **Catalog**, open **Search aliases** on a product. Enter one alternate name per line, with up to eight names of 80 characters each in English and Tamil. The shopper searches both lists regardless of the selected language. Existing stock, price, photo and listing rules also apply to alias search. Aliases belong to the selected hub and can be prepared while a product is hidden.
+
+Apply `20261210004200_catalog_search_aliases.sql` before deploying the new Hub Operations editor. The updated customer clients prefer `storefront_catalog_v3` and continue to accept the two previous catalog versions when a newer endpoint is unavailable.
+
 ## Deploy the web app on Vercel
 
 Import the GitHub repository, select **Next.js**, and set the **Root Directory** to `apps/web`. Keep **Include files outside the root directory in the Build Step** enabled for the shared workspace package. Use Node.js 24.x and the detected pnpm lockfile. Set both `NEXT_PUBLIC_SUPABASE_*` values for the preview environment when staging is ready, then redeploy to bake them into the browser build. Vercel hosts the web storefront. Expo builds the Android and iOS clients.

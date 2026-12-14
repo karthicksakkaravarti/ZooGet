@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { createClient, type Session } from "@supabase/supabase-js";
 import {
-  CheckoutError, createStorefrontClient, formatPrice, isPilotCheckoutQuoteEnabled, normalizeDeliveryAddress,
+  CheckoutError, createStorefrontClient, filterCatalogProducts, formatPrice, isPilotCheckoutQuoteEnabled, normalizeDeliveryAddress,
   quoteMatchesActiveReservation, sampleCatalog,
   type CatalogProduct, type CheckoutErrorCode, type CheckoutQuote, type CheckoutRequest, type CheckoutRequestWithAddress,
   type CheckoutReservation, type CheckoutReservationWithAddress, type CheckoutWindowAvailability,
@@ -195,9 +195,7 @@ export default function Storefront() {
     return () => { current = false; };
   }, [attempt]);
 
-  const query = search.trim().toLocaleLowerCase(language);
-  const visible = products.filter((product) => (category === "all" || product.category === category) &&
-    (!query || [product.nameEn, product.nameTa].some((value) => value.toLocaleLowerCase(language).includes(query))));
+  const visible = filterCatalogProducts(products, { category, search });
   const lines = products.filter((product) => basket[product.id] > 0);
   const count = lines.reduce((total, product) => total + basket[product.id], 0);
   const subtotal = lines.reduce((total, product) => total + product.pricePaise * basket[product.id], 0);

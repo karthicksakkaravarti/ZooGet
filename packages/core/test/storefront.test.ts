@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cityCenterHubSlug, createStorefrontClient, formatPrice, isProductImageUrl } from "../src/index.ts";
+import { cityCenterHubSlug, createStorefrontClient, filterCatalogProducts, formatPrice, isProductImageUrl } from "../src/index.ts";
 
 const storefront = createStorefrontClient({ url: "https://example.invalid/", publishableKey: "sb_publishable_test" });
+const riceRow = {
+  id: "sku-1", slug: "ponni-rice", name_en: "Ponni rice", name_ta: "பொன்னி அரிசி",
+  pack_size: "500 g", price_paise: 8950, category: "pantry"
+} as const;
+const rice = {
+  id: riceRow.id, slug: riceRow.slug, nameEn: riceRow.name_en, nameTa: riceRow.name_ta,
+  packSize: riceRow.pack_size, pricePaise: riceRow.price_paise, category: riceRow.category
+};
+const photo = "https://media.example.com/catalog/ponni%20rice.webp";
+const endpoint = (version: number) => `https://example.invalid/rest/v1/rpc/storefront_catalog_v${version}`;
 
 test("admin product photo links require an HTTPS hostname and a direct public path", () => {
   assert.ok(isProductImageUrl("https://media.example.com/catalog/ponni%20rice.webp"));
@@ -22,20 +32,70 @@ test("admin product photo links require an HTTPS hostname and a direct public pa
   ]) assert.equal(isProductImageUrl(value), false, value);
 });
 
-test("catalog reads only the city-center hub and translates database fields", async (context) => {
+test("versioned catalog reads only the city-center hub and translates photo and aliases", async (context) => {
   const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json([{
-    id: "sku-1", slug: "toor-dal", name_en: "Toor dal", name_ta: "துவரம் பருப்பு",
-    pack_size: "500 g", price_paise: 8950, category: "pantry"
+    ...riceRow, image_url: photo, aliases_en: [" Café rice ".normalize("NFD")],
+    aliases_ta: ["கொட்டை அரிசி".normalize("NFD")]
   }]));
 
-  assert.deepEqual(await storefront.getCatalog(), [{
-    id: "sku-1", slug: "toor-dal", nameEn: "Toor dal", nameTa: "துவரம் பருப்பு",
-    packSize: "500 g", pricePaise: 8950, category: "pantry"
-  }]);
-  const [endpoint, options] = fetchMock.mock.calls[0].arguments as unknown as [string, RequestInit];
-  assert.equal(endpoint, "https://example.invalid/rest/v1/rpc/storefront_catalog_v1");
+  assert.deepEqual(await storefront.getCatalog(), [{ ...rice, imageUrl: photo, aliasesEn: ["Café rice"], aliasesTa: ["கொட்டை அரிசி"] }]);
+  const [url, options] = fetchMock.mock.calls[0].arguments as unknown as [string, RequestInit];
+  assert.equal(url, endpoint(3));
+  assert.equal(options.method, "POST");
   assert.deepEqual(JSON.parse(String(options.body)), { p_hub_slug: cityCenterHubSlug });
   assert.equal(formatPrice(8950), "₹89.5");
+});
+
+test("empty versioned metadata retains the unextended product shape", async (context) => {
+  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json([{
+    ...riceRow, image_url: null, aliases_en: [], aliases_ta: []
+  }]));
+  assert.deepEqual(await storefront.getCatalog(), [rice]);
+  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), [endpoint(3)]);
+});
+
+test("a missing v3 RPC falls back to v2 and keeps a valid photo", async (context) => {
+  const fetchMock = context.mock.method(globalThis, "fetch", async (url: string) => url === endpoint(3)
+    ? Response.json({ code: "PGRST202" }, { status: 404 })
+    : Response.json([{ ...riceRow, image_url: photo }]));
+  assert.deepEqual(await storefront.getCatalog(), [{ ...rice, imageUrl: photo }]);
+  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), [endpoint(3), endpoint(2)]);
+});
+
+test("two missing versioned RPCs fall back to the original product contract", async (context) => {
+  const fetchMock = context.mock.method(globalThis, "fetch", async (url: string) => url === endpoint(1)
+    ? Response.json([riceRow])
+    : Response.json({ code: "PGRST202" }, { status: 404 }));
+  assert.deepEqual(await storefront.getCatalog(), [rice]);
+  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), [endpoint(3), endpoint(2), endpoint(1)]);
+});
+
+test("catalog validates both v3 alias arrays without downgrading on malformed data", async (context) => {
+  const invalid = [undefined, null, { alias: "rice" }, [10], [" "], ["a\n"], ["🥭".repeat(81)],
+    Array.from({ length: 9 }, (_, index) => `Alias ${index}`)];
+  let aliases: unknown;
+  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json([{
+    ...riceRow, image_url: null, aliases_en: [], aliases_ta: aliases
+  }]));
+  for (const value of invalid) {
+    aliases = value;
+    await assert.rejects(storefront.getCatalog(), /Invalid catalog response/);
+  }
+  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), invalid.map(() => endpoint(3)));
+});
+
+test("catalog search matches canonical English and Tamil names and aliases with category filtering", () => {
+  const ponni = { ...rice, aliasesEn: ["Café rice"], aliasesTa: ["கொட்டை அரிசி"] };
+  const detergent = { ...rice, id: "sku-2", slug: "soap", nameEn: "Dish soap", nameTa: "சோப்பு",
+    category: "household" as const, aliasesEn: ["Rice cookware cleaner"] };
+  const products = [ponni, detergent];
+  assert.deepEqual(filterCatalogProducts(products, { category: "all", search: "  PONNI  " }), [ponni]);
+  assert.deepEqual(filterCatalogProducts(products, { category: "all", search: "CAFE\u0301" }), [ponni]);
+  assert.deepEqual(filterCatalogProducts(products, { category: "all", search: "கொட்டை".normalize("NFD") }), [ponni]);
+  assert.deepEqual(filterCatalogProducts(products, { category: "household", search: "RICE" }), [detergent]);
+  assert.deepEqual(filterCatalogProducts(products, { category: "produce", search: " " }), []);
+  assert.deepEqual(filterCatalogProducts(products, { category: "pantry", search: "500 G" }), []);
+  assert.deepEqual(filterCatalogProducts(products, { category: "pantry", search: "500 G", includePackSize: true }), [ponni]);
 });
 
 test("invalid coordinates skip the network and invalid coverage responses cannot enable delivery", async (context) => {
@@ -46,6 +106,16 @@ test("invalid coordinates skip the network and invalid coverage responses cannot
 });
 
 test("a failed hosted catalog never falls back to sample stock", async (context) => {
-  context.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
-  await assert.rejects(storefront.getCatalog(), /storefront request failed/);
+  const failures = [
+    { status: 503, code: "PGRST202" },
+    { status: 404, code: "PGRST205" },
+    { status: 403, code: "42501" }
+  ];
+  let failure = failures[0];
+  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json({ code: failure.code }, { status: failure.status }));
+  for (const response of failures) {
+    failure = response;
+    await assert.rejects(storefront.getCatalog(), /storefront request failed/);
+  }
+  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), failures.map(() => endpoint(3)));
 });

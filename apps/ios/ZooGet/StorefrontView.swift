@@ -17,13 +17,7 @@ struct StorefrontView: View {
     private var labels: StorefrontCopy { language.copy }
 
     private var visibleProducts: [Product] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return model.products.filter { product in
-            (category == .all || product.category == category) && (
-                query.isEmpty || [product.nameEn, product.nameTa, product.packSize]
-                    .contains { $0.localizedStandardContains(query) }
-            )
-        }
+        Product.filtered(model.products, category: category, search: search)
     }
 
     var body: some View {

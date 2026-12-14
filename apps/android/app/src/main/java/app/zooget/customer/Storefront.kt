@@ -1,6 +1,7 @@
 package app.zooget.customer
 
 import java.net.URI
+import java.text.Normalizer
 import java.text.NumberFormat
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
@@ -33,6 +34,8 @@ data class Product(
     val category: Category,
     val imageUrl: URI? = null,
     val sampleImage: Int? = null,
+    val aliasesEn: List<String> = emptyList(),
+    val aliasesTa: List<String> = emptyList(),
 ) {
     fun name(language: Language): String = if (language == Language.Tamil) {
         nameTa.ifBlank { nameEn }
@@ -71,20 +74,35 @@ private fun catalogImageUrl(value: String): URI? {
     return url.takeUnless { suffix in internalDomainSuffixes }
 }
 
+private fun StorefrontReply.isMissingCatalogRpc(): Boolean =
+    status == 404 && runCatching { JSONObject(body).opt("code") }.getOrNull() == "PGRST202"
+
+private fun JSONObject.catalogAliases(field: String): List<String> {
+    val aliases = optJSONArray(field) ?: error("Invalid product $field")
+    require(aliases.length() <= 8) { "Invalid product $field" }
+    return List(aliases.length()) { index ->
+        val alias = aliases.opt(index) as? String ?: error("Invalid product $field")
+        require(alias.isNotBlank() && alias.codePointCount(0, alias.length) <= 80 && alias.none(Char::isISOControl)) {
+            "Invalid product $field"
+        }
+        alias
+    }
+}
+
 internal suspend fun readStorefrontCatalog(
     accessToken: String?,
     useBundledArt: Boolean,
     post: suspend (String, JSONObject, String?) -> StorefrontReply,
 ): List<Product> {
     val parameters = JSONObject().put("p_hub_slug", PilotHub)
-    val versioned = post("storefront_catalog_v2", parameters, accessToken)
-    // Only an absent RPC authorizes the legacy request. Permission and service failures stay failures.
-    val reply = if (versioned.status == 404 &&
-        runCatching { JSONObject(versioned.body).optString("code") }.getOrNull() == "PGRST202"
-    ) {
-        post("storefront_catalog_v1", parameters, accessToken)
+    val version3 = post("storefront_catalog_v3", parameters, accessToken)
+    val hasAliases = !version3.isMissingCatalogRpc()
+    // Only an absent RPC authorizes an older request. Permission and service failures stay failures.
+    val reply = if (hasAliases) {
+        version3
     } else {
-        versioned
+        val version2 = post("storefront_catalog_v2", parameters, accessToken)
+        if (version2.isMissingCatalogRpc()) post("storefront_catalog_v1", parameters, accessToken) else version2
     }
     check(reply.status in 200..299) { "Storefront request failed" }
     val rows = JSONArray(reply.body)
@@ -105,18 +123,26 @@ internal suspend fun readStorefrontCatalog(
             category = category,
             imageUrl = (row.opt("image_url") as? String)?.let(::catalogImageUrl),
             sampleImage = if (useBundledArt) bundledProductArtwork(slug) else null,
+            aliasesEn = if (hasAliases) row.catalogAliases("aliases_en") else emptyList(),
+            aliasesTa = if (hasAliases) row.catalogAliases("aliases_ta") else emptyList(),
         )
     }
     require(products.map { it.id }.toSet().size == products.size)
     return products
 }
 
+private fun searchableCatalogText(text: String): String =
+    Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFC)
+
 fun visibleProducts(products: List<Product>, category: Category?, query: String): List<Product> {
-    val term = query.trim()
+    val term = searchableCatalogText(query.trim())
     return products.filter { product ->
         (category == null || product.category == category) &&
-            (product.nameEn.contains(term, ignoreCase = true) || product.nameTa.contains(term) ||
-                product.packSize.contains(term, ignoreCase = true))
+            (term.isEmpty() || searchableCatalogText(product.nameEn).contains(term) ||
+                searchableCatalogText(product.nameTa).contains(term) ||
+                searchableCatalogText(product.packSize).contains(term) ||
+                product.aliasesEn.any { searchableCatalogText(it).contains(term) } ||
+                product.aliasesTa.any { searchableCatalogText(it).contains(term) })
     }
 }
 

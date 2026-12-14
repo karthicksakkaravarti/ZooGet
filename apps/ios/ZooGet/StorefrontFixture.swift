@@ -91,8 +91,9 @@ enum StorefrontFixture {
         case ("/auth/v1/logout", "scope=local") where authenticated:
             result = (204, "")
         case ("/rest/v1/rpc/storefront_catalog_v1", nil) where authenticated,
-             ("/rest/v1/rpc/storefront_catalog_v2", nil) where authenticated:
-            result = (200, await catalogResponse())
+             ("/rest/v1/rpc/storefront_catalog_v2", nil) where authenticated,
+             ("/rest/v1/rpc/storefront_catalog_v3", nil) where authenticated:
+            result = (200, await catalogResponse(includesAliases: url.lastPathComponent == "storefront_catalog_v3"))
         case ("/rest/v1/rpc/check_serviceability_v1", nil) where authenticated && checkoutFixture:
             result = (200, #"[{"serviceable":true}]"#)
         case ("/rest/v1/rpc/reserve_checkout_v1", nil) where authenticated && checkoutFixture && !deliveryAddress,
@@ -161,17 +162,22 @@ enum StorefrontFixture {
         return (Data(result.1.utf8), response)
     }
 
-    @MainActor private static func catalogResponse() -> String {
+    @MainActor private static func catalogResponse(includesAliases: Bool) -> String {
         if checkoutFixture {
-            return """
-            [{"id":"\(checkoutProductID)","slug":"tomatoes","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"}]
-            """
+            return tomatoCatalogRow(id: checkoutProductID, includesAliases: includesAliases)
         }
         if restockingCatalog, !didReadCatalog {
             didReadCatalog = true
             return "[]"
         }
-        return #"[{"id":"tomatoes","slug":"tomatoes","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"}]"#
+        return tomatoCatalogRow(id: "tomatoes", includesAliases: includesAliases)
+    }
+
+    private static func tomatoCatalogRow(id: String, includesAliases: Bool) -> String {
+        let aliases = includesAliases ? #", "aliases_en":["garden tomato"], "aliases_ta":["நாட்டுத் தக்காளி"]"# : ""
+        return """
+        [{"id":"\(id)","slug":"tomatoes","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"\(aliases)}]
+        """
     }
 
     @MainActor private static func placeTestOrder() -> (Int, String) {

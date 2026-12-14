@@ -20,7 +20,28 @@ export type CatalogProduct = {
   packSize: string;
   pricePaise: number;
   category: "pantry" | "produce" | "household";
+  imageUrl?: string;
+  aliasesEn?: readonly string[];
+  aliasesTa?: readonly string[];
 };
+
+function normalizeCatalogSearch(value: string) {
+  return value.trim().toLowerCase().normalize("NFC");
+}
+
+export function filterCatalogProducts(products: readonly CatalogProduct[], { category, search, includePackSize = false }: {
+  category: "all" | CatalogProduct["category"];
+  search: string;
+  includePackSize?: boolean;
+}) {
+  const query = normalizeCatalogSearch(search);
+  return products.filter(product => {
+    if (category !== "all" && product.category !== category) return false;
+    if (!query) return true;
+    return [product.nameEn, product.nameTa, ...(product.aliasesEn ?? []), ...(product.aliasesTa ?? []),
+      ...(includePackSize ? [product.packSize] : [])].some(label => normalizeCatalogSearch(label).includes(query));
+  });
+}
 
 export const maxProductImageUrlLength = 512;
 
@@ -774,10 +795,20 @@ function isMember<T extends string>(value: unknown, choices: readonly T[]): valu
   return choices.some((choice) => choice === value);
 }
 
-function parseProduct(row: unknown): CatalogProduct {
+function parseCatalogAliases(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > 8) throw new Error("Invalid catalog response");
+  return value.map(alias => {
+    if (typeof alias !== "string" || /[\p{Cc}\p{Cs}]/u.test(alias)) throw new Error("Invalid catalog response");
+    const text = alias.trim().normalize("NFC");
+    if (!text || [...text].length > 80) throw new Error("Invalid catalog response");
+    return text;
+  });
+}
+
+function parseProduct(row: unknown, version: 1 | 2 | 3): CatalogProduct {
   if (!isRecord(row)) throw new Error("Invalid catalog response");
 
-  const { id, slug, name_en, name_ta, pack_size, price_paise, category } = row;
+  const { id, slug, name_en, name_ta, pack_size, price_paise, category, image_url, aliases_en, aliases_ta } = row;
   if (
     typeof id !== "string" || typeof slug !== "string" ||
     typeof name_en !== "string" || typeof name_ta !== "string" ||
@@ -788,7 +819,14 @@ function parseProduct(row: unknown): CatalogProduct {
     throw new Error("Invalid catalog response");
   }
 
-  return { id, slug, nameEn: name_en, nameTa: name_ta, packSize: pack_size, pricePaise: price_paise, category };
+  const aliasesEn = version === 3 ? parseCatalogAliases(aliases_en) : [];
+  const aliasesTa = version === 3 ? parseCatalogAliases(aliases_ta) : [];
+  return {
+    id, slug, nameEn: name_en, nameTa: name_ta, packSize: pack_size, pricePaise: price_paise, category,
+    ...(version >= 2 && typeof image_url === "string" && isProductImageUrl(image_url) && { imageUrl: image_url }),
+    ...(aliasesEn.length > 0 && { aliasesEn }),
+    ...(aliasesTa.length > 0 && { aliasesTa })
+  };
 }
 
 function reservationRow(data: unknown): Record<string, unknown> {
@@ -2043,9 +2081,16 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     },
 
     async getCatalog() {
-      const rows = await rpc("storefront_catalog_v1", { p_hub_slug: cityCenterHubSlug });
-      if (!Array.isArray(rows)) throw new Error("Invalid catalog response");
-      return rows.map(parseProduct);
+      const args = { p_hub_slug: cityCenterHubSlug };
+      for (const version of [3, 2, 1] as const) {
+        const { ok, status, data } = await postJson(`/rest/v1/rpc/storefront_catalog_v${version}`, args);
+        if (ok) {
+          if (!Array.isArray(data)) throw new Error("Invalid catalog response");
+          return data.map(row => parseProduct(row, version));
+        }
+        if (!isMissingRpc(status, data)) break;
+      }
+      throw new Error("ZooGet storefront request failed");
     },
 
     async checkServiceability(latitude: number, longitude: number) {
