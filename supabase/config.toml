@@ -28,6 +28,9 @@ verify_jwt = true
 [functions.pilot-order-cancellation]
 verify_jwt = true
 
+[functions.pilot-item-refund]
+verify_jwt = true
+
 [functions.pilot-settlement-reconciliation]
 verify_jwt = true
 

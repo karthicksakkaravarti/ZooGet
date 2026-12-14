@@ -14,7 +14,7 @@ import { Brand } from "./brand";
 import { copy } from "./copy";
 import { CancellationLedger, cancellationCopy, pilotCancellationReportCopy } from "./operation-cancellations";
 import { CheckoutControls, checkoutControlCopy } from "./operation-checkout-controls";
-import { ItemRefundWorkspace, itemRefundCopy } from "./operation-item-refunds";
+import { ItemRefundWorkspace, itemRefundCopy, paidItemRefundCopy } from "./operation-item-refunds";
 import { OperationsOverview, operationsOverviewCopy } from "./operation-overview";
 import { PaymentReview, paymentReviewCopy } from "./operation-payment-review";
 import { PaymentReconciliationPanel, paymentReconciliationCopy } from "./operation-payment-reconciliation";
@@ -34,12 +34,15 @@ const pilotPaymentExceptionsEnabled = isPilotCheckoutQuoteEnabled(url, pilotProj
 const pilotSettlementsEnabled = pilotPaymentExceptionsEnabled && process.env.NEXT_PUBLIC_ENABLE_RAZORPAY_PILOT_SETTLEMENTS === "true";
 const pilotAftercareEnabled = pilotPaymentExceptionsEnabled && process.env.NEXT_PUBLIC_ENABLE_PILOT_ORDER_AFTERCARE === "true";
 const pilotCancellationEnabled = pilotAftercareEnabled && process.env.NEXT_PUBLIC_ENABLE_PILOT_ORDER_CANCELLATIONS === "true";
+const pilotItemRefundEnabled = pilotPaymentExceptionsEnabled && /^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey ?? "") &&
+  process.env.NEXT_PUBLIC_ENABLE_PILOT_ITEM_REFUNDS === "true";
 const pilotFulfillmentEnabled = isPilotFulfillmentEnabled(url, pilotProjectUrl,
   process.env.NEXT_PUBLIC_ENABLE_PILOT_FULFILLMENT === "true");
 const client = url && publishableKey ? createStorefrontClient({
   url, publishableKey, pilotSettlementProjectUrl: pilotSettlementsEnabled ? pilotProjectUrl : undefined,
   pilotOrderAftercareProjectUrl: pilotAftercareEnabled ? pilotProjectUrl : undefined,
   pilotOrderCancellationProjectUrl: pilotCancellationEnabled ? pilotProjectUrl : undefined,
+  pilotItemRefundProjectUrl: pilotItemRefundEnabled ? pilotProjectUrl : undefined,
   pilotFulfillmentProjectUrl: pilotFulfillmentEnabled ? pilotProjectUrl : undefined
 }) : null;
 const authClient = url && publishableKey ? createClient(url, publishableKey, {
@@ -415,9 +418,9 @@ function HubWorkspace({ storefront, authClient, session, language }: {
     content = <CheckoutControls storefront={storefront} accessToken={session.access_token} language={language} />;
   } else if (access === "admin" && (isStaging || pilotCancellationEnabled) && section === "cancellations") {
     content = <CancellationLedger storefront={storefront} accessToken={session.access_token} language={language} pilot={pilotCancellationEnabled} />;
-  } else if (access === "admin" && isStaging && section === "itemRefunds") {
+  } else if (access === "admin" && (isStaging || pilotItemRefundEnabled) && section === "itemRefunds") {
     content = <ItemRefundWorkspace storefront={storefront} accessToken={session.access_token}
-      actorId={session.user.id} language={language} />;
+      actorId={session.user.id} language={language} paid={pilotItemRefundEnabled} />;
   } else if (access === "admin" && isStaging && section === "paymentReview") {
     content = <PaymentReview storefront={storefront} accessToken={session.access_token} language={language} />;
   } else if (access === "admin" && isStaging && section === "paymentReconciliation") {
@@ -453,8 +456,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         onClick={() => setSection("checkoutControls")}>{checkoutControlCopy[language].title}</button>}
       {(isStaging || pilotCancellationEnabled) && <button type="button" className="quiet" aria-pressed={section === "cancellations"}
         onClick={() => setSection("cancellations")}>{(pilotCancellationEnabled ? pilotCancellationReportCopy : cancellationCopy)[language].title}</button>}
-      {isStaging && <button type="button" className="quiet" aria-pressed={section === "itemRefunds"}
-        onClick={() => setSection("itemRefunds")}>{itemRefundCopy[language].title}</button>}
+      {(isStaging || pilotItemRefundEnabled) && <button type="button" className="quiet" aria-pressed={section === "itemRefunds"}
+        onClick={() => setSection("itemRefunds")}>{(pilotItemRefundEnabled ? paidItemRefundCopy : itemRefundCopy)[language].title}</button>}
       {isStaging && <button id="staff-section-paymentReview" type="button" className="quiet" aria-pressed={section === "paymentReview"}
         onClick={() => setSection("paymentReview")}>{paymentReviewCopy[language].title}</button>}
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "paymentReconciliation"}

@@ -1,6 +1,7 @@
 package app.zooget.customer
 
 import android.content.res.Resources
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -89,7 +90,7 @@ internal fun OrderAftercareCard(
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                strings.getString(R.string.order_aftercare),
+                strings.getString(if (pilot) R.string.order_aftercare_paid else R.string.order_aftercare),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() },
@@ -118,6 +119,15 @@ internal fun OrderAftercareCard(
                     Text(strings.getString(receipt.kind.messageId), fontWeight = FontWeight.SemiBold)
                     Text(strings.getString(R.string.order_reference, receipt.order.shortReference()), color = Muted)
                     Text(dateFormat.format(receipt.order.createdAt), color = Muted)
+                    receipt.fulfillmentNotice?.let { notice ->
+                        Text(
+                            strings.getString(notice.messageId),
+                            live.fillMaxWidth().background(Marigold.copy(alpha = 0.18f), RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                            color = Navy,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                     val paidAmounts = receipt.pilotAmounts
                     if (paidAmounts != null) {
                         ReceiptAmount(strings.getString(R.string.order_subtotal), formatPrice(receipt.order.subtotalPaise, language))
@@ -133,6 +143,7 @@ internal fun OrderAftercareCard(
                         R.string.pilot_order_refund_processed to receipt.processedRefundPaise,
                         R.string.pilot_order_refund_pending to receipt.pendingRefundPaise,
                         R.string.pilot_order_refund_failed to receipt.failedRefundPaise,
+                        R.string.pilot_order_refund_review to receipt.reviewRefundPaise,
                     ) else listOf(
                         R.string.order_receipt_processed to receipt.processedRefundPaise,
                         R.string.order_receipt_pending to receipt.pendingRefundPaise,

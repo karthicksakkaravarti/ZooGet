@@ -229,7 +229,8 @@ enum StorefrontFixture {
         {"order_id":"\(checkoutOrderID)","status":"delivered","created_at":"\(aftercareDate)","kind":"razorpay_live",
         "subtotal_paise":2800,"delivery_fee_paise":400,"included_tax_paise":90,"additional_tax_paise":125,
         "paid_total_paise":3325,"currency":"INR","processed_refund_paise":0,"pending_refund_paise":0,
-        "failed_refund_paise":0,"tickets":\(tickets),"items":\(checkoutItems)}
+        "failed_refund_paise":0,"review_refund_paise":2800,"fulfillment_notice":"recall_notice",
+        "tickets":\(tickets),"items":\(checkoutItems)}
         """
     }
 

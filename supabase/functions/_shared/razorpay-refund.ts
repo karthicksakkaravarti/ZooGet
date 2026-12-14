@@ -22,7 +22,7 @@ function pending() {
 
 function verifyRefund(value: unknown, attempt: RefundAttempt) {
   const { id, entity, amount, currency, payment_id, receipt, status } = record(value);
-  if (typeof id !== 'string' || !providerRefundId.test(id) ||
+  if (typeof id !== 'string' || id !== id.trim() || !providerRefundId.test(id) ||
       (attempt.refundId !== null && id !== attempt.refundId) || entity !== 'refund' ||
       amount !== attempt.amountPaise || currency !== 'INR' || payment_id !== attempt.paymentId ||
       receipt !== attempt.receipt || !isProviderRefundStatus(status)) {
@@ -139,7 +139,18 @@ export async function reconcileTestRefund(
   return verifyRefund(created, attempt);
 }
 
-type PilotRefundAttempt = RefundAttempt & { orderId: string; idempotencyKey: string };
+export type PilotPriorRefund = {
+  id: string;
+  receipt: string;
+  amountPaise: number;
+  status: Exclude<ProviderRefundStatus, 'pending'>;
+};
+
+type PilotRefundAttempt = RefundAttempt & {
+  orderId: string;
+  idempotencyKey: string;
+  partial?: { capturedAmountPaise: number; priorRefunds: readonly PilotPriorRefund[] };
+};
 
 function needsReview() {
   return new PaymentFault(409, 'refund_needs_review');
@@ -151,12 +162,19 @@ export async function reconcilePilotCaptureRefund(
   attempt: PilotRefundAttempt,
   authorizeSubmission?: () => Promise<boolean>
 ) {
+  const capturedAmount = attempt.partial?.capturedAmountPaise ?? attempt.amountPaise;
   if (!liveKeyId.test(config.keyId) || !providerPaymentId.test(attempt.paymentId) ||
       !providerOrderId.test(attempt.orderId) || !refundReceipt.test(attempt.receipt) ||
       attempt.idempotencyKey !== attempt.receipt || (attempt.refundId !== null && !providerRefundId.test(attempt.refundId)) ||
-      !Number.isSafeInteger(attempt.amountPaise) || attempt.amountPaise < 100) {
+      !Number.isSafeInteger(attempt.amountPaise) || attempt.amountPaise < 100 ||
+      !Number.isSafeInteger(capturedAmount) || capturedAmount < attempt.amountPaise) {
     throw pending();
   }
+
+  const prior = new Map(attempt.partial?.priorRefunds.map(refund => [refund.id, refund]));
+  const priorAmount = [...prior.values()].reduce((sum, refund) => sum + (refund.status === 'processed' ? refund.amountPaise : 0), 0);
+  if (attempt.partial && (prior.size !== attempt.partial.priorRefunds.length || !Number.isSafeInteger(priorAmount) ||
+      priorAmount > capturedAmount - attempt.amountPaise)) throw needsReview();
 
   const paymentUrl = `https://api.razorpay.com/v1/payments/${attempt.paymentId}`;
   const Authorization = `Basic ${btoa(`${config.keyId}:${config.keySecret}`)}`;
@@ -169,15 +187,48 @@ export async function reconcilePilotCaptureRefund(
     return data as Record<string, unknown>;
   }
 
-  function verifiedRefund(data: unknown) {
+  function verifiedRefund(data: unknown, expected: RefundAttempt = attempt) {
     try {
-      return verifyRefund(data, attempt);
+      const refund = verifyRefund(data, expected);
+      if (expected === attempt && prior.has(refund.id)) throw needsReview();
+      return refund;
     } catch {
       throw needsReview();
     }
   }
 
+  async function findPartialRefund() {
+    const seen = new Set<string>();
+    let existing: ReturnType<typeof verifyRefund> | null = null;
+    for (let skip = 0; ; skip += 100) {
+      const { items } = await get(skip === 0 ? '/refunds?count=100' : `/refunds?count=100&skip=${skip}`);
+      if (!Array.isArray(items) || items.length > 100) throw pending();
+      for (const item of items) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) throw needsReview();
+        const { id, receipt } = item as Record<string, unknown>;
+        if (receipt === attempt.receipt) {
+          if (existing) throw needsReview();
+          existing = verifiedRefund(item);
+        } else {
+          const previous = typeof id === 'string' ? prior.get(id) : undefined;
+          if (!previous || seen.has(previous.id)) throw needsReview();
+          const confirmed = verifiedRefund(item, {
+            refundId: previous.id, receipt: previous.receipt, amountPaise: previous.amountPaise, paymentId: attempt.paymentId
+          });
+          if (confirmed.status !== previous.status) throw needsReview();
+          seen.add(previous.id);
+        }
+      }
+      if (items.length < 100) {
+        // A recent refund can be missing from the provider list while its balance is updating.
+        if (seen.size !== prior.size) throw pending();
+        return existing;
+      }
+    }
+  }
+
   async function findExisting() {
+    if (attempt.partial) return findPartialRefund();
     const { items } = await get('/refunds?count=100');
     if (!Array.isArray(items) || items.length > 100) throw pending();
     if (items.length === 0) return null;
@@ -188,10 +239,10 @@ export async function reconcilePilotCaptureRefund(
 
   const payment = await get();
   const { id, entity, order_id, amount, amount_refunded, currency, captured, status } = payment;
-  if (id !== attempt.paymentId || entity !== 'payment' || order_id !== attempt.orderId || amount !== attempt.amountPaise ||
+  if (id !== attempt.paymentId || entity !== 'payment' || order_id !== attempt.orderId || amount !== capturedAmount ||
       currency !== 'INR' || captured !== true || (status !== 'captured' && status !== 'refunded') ||
       typeof amount_refunded !== 'number' || !Number.isSafeInteger(amount_refunded) ||
-      amount_refunded < 0 || amount_refunded > attempt.amountPaise) {
+      amount_refunded < 0 || amount_refunded > capturedAmount) {
     throw needsReview();
   }
 
@@ -199,7 +250,7 @@ export async function reconcilePilotCaptureRefund(
   const existing = await findExisting();
   if (existing || !authorizeSubmission) return existing;
   // A balance change can precede visibility of the corresponding refund in the provider list.
-  if (status !== 'captured' || amount_refunded !== 0) throw pending();
+  if (status !== 'captured' || amount_refunded !== priorAmount) throw pending();
   if (!await authorizeSubmission()) return null;
 
   let created: unknown;

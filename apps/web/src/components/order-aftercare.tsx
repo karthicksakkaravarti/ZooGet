@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { formatPrice, OrderAftercareError, orderSupportCategories, pilotCheckoutQuoteCopy, type Language, type OrderReceipt, type OrderSupportCategory,
+import { formatPrice, OrderAftercareError, orderSupportCategories, pilotCheckoutQuoteCopy, pilotReceiptNoticeCopy, type Language, type OrderReceipt, type OrderSupportCategory,
   type OrderSupportRequest, type OrderSupportTicket } from "@zooget/core";
 import { copy } from "./copy";
 
@@ -137,6 +137,9 @@ export function OrderAftercare({ orderId, actions, language }: {
         <time dateTime={receipt.createdAt}>{date.format(new Date(receipt.createdAt))}</time>
       </div>
       <p>{labels[receipt.kind]} · {receipt.status === "cancelled" ? labels.cancelled : locale.orderStatus[receipt.status]}</p>
+      {paid && receipt.fulfillmentNotice && <p role="status">
+        {pilotReceiptNoticeCopy[language][receipt.fulfillmentNotice]}
+      </p>}
       <ul className="operation-lines">{receipt.items.map(item => <li key={item.productId}>
         <span>{language === "ta" ? item.nameTa : item.nameEn} × {item.quantity}</span>
         <strong>{price(item.unitPricePaise * item.quantity)}</strong>
@@ -154,6 +157,9 @@ export function OrderAftercare({ orderId, actions, language }: {
         </>}
         {receipt.processedRefundPaise > 0 && <div><dt>{paid ? labels.paidProcessed : labels.processed}</dt><dd>{price(receipt.processedRefundPaise)}</dd></div>}
         {receipt.pendingRefundPaise > 0 && <div><dt>{paid ? labels.paidPending : labels.pending}</dt><dd>{price(receipt.pendingRefundPaise)}</dd></div>}
+        {paid && (receipt.reviewRefundPaise ?? 0) > 0 && <div>
+          <dt>{pilotReceiptNoticeCopy[language].refundReview}</dt><dd>{price(receipt.reviewRefundPaise ?? 0)}</dd>
+        </div>}
         {receipt.failedRefundPaise > 0 && <div><dt>{paid ? labels.paidFailed : labels.failed}</dt><dd>{price(receipt.failedRefundPaise)}</dd></div>}
       </dl>
     </section>

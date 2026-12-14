@@ -199,9 +199,27 @@ const accountDeletionErrors = [
   "invalid_request", "unauthorized", "unavailable"
 ] as const;
 const itemRefundReasons = ["missing", "damaged"] as const;
+export const pilotItemRefundReasons = [...itemRefundReasons, "recalled"] as const;
+const pilotItemRefundStatuses = [...itemRefundStatuses, "needs_review"] as const;
+const fulfillmentNoticeKinds = ["stock_review", "recall_hold", "recall_notice"] as const;
+export const pilotReceiptNoticeCopy = {
+  en: {
+    stock_review: "We’re checking stock for your order.",
+    recall_hold: "Your order is paused while we review a product recall. Use Order support for details.",
+    recall_notice: "A product recall affects this order. Use Order support for details.",
+    refundReview: "Refund under review"
+  },
+  ta: {
+    stock_review: "இந்த ஆர்டருக்கான இருப்பைச் சரிபார்க்கிறோம்.",
+    recall_hold: "பொருள் திரும்பப்பெறல் காரணமாக உங்கள் ஆர்டர் நிறுத்தப்பட்டுள்ளது. விவரங்களுக்கு ஆர்டர் உதவியைப் பயன்படுத்தவும்.",
+    recall_notice: "பொருள் திரும்பப்பெறல் உங்கள் ஆர்டரைப் பாதிக்கிறது. விவரங்களுக்கு ஆர்டர் உதவியைப் பயன்படுத்தவும்.",
+    refundReview: "மதிப்பாய்விலுள்ள திருப்புத் தொகை"
+  }
+} as const;
 const itemRefundErrors = [
   "forbidden", "unauthorized", "item_refund_disabled", "not_refundable", "refund_not_found",
-  "request_conflict", "refund_in_progress", "refund_quantity_exceeded", "refund_amount_exceeded", "refund_amount_too_small"
+  "request_conflict", "refund_in_progress", "refund_quantity_exceeded", "refund_amount_exceeded", "refund_amount_too_small",
+  "invalid_request", "refund_conflict", "refund_pending"
 ] as const;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -253,6 +271,7 @@ export type HubRole = (typeof hubRoles)[number];
 export type FulfillmentAction = (typeof fulfillmentActions)[number];
 export type CancellationRefundStatus = (typeof cancellationRefundStatuses)[number];
 export type ItemRefundReason = (typeof itemRefundReasons)[number];
+export type PilotItemRefundReason = (typeof pilotItemRefundReasons)[number];
 export type ItemRefundErrorCode = (typeof itemRefundErrors)[number] | "unknown";
 export type CaptureRefundErrorCode = (typeof captureRefundErrors)[number] | "unknown";
 export type StockDiscrepancyErrorCode = (typeof stockDiscrepancyErrors)[number] | "unknown";
@@ -357,7 +376,8 @@ export type OrderReceipt = {
 } & (
   { kind: "sandbox" | "razorpay_test" } |
   { kind: "razorpay_live"; currency: "INR"; deliveryFeePaise: number; includedTaxPaise: number;
-    additionalTaxPaise: number; paidTotalPaise: number }
+    additionalTaxPaise: number; paidTotalPaise: number;
+    fulfillmentNotice?: (typeof fulfillmentNoticeKinds)[number]; reviewRefundPaise?: number }
 );
 export type HubOrderSupport = { tickets: OrderSupportTicket[]; totalCount: number };
 export type OrderAftercareErrorCode = (typeof orderAftercareErrors)[number] | "unknown";
@@ -549,6 +569,17 @@ export type ItemRefundOrder = {
   subtotalPaise: number;
   items: CheckoutReservation["items"];
   refunds: ItemRefund[];
+};
+
+export type PilotItemRefundRequest = Omit<ItemRefundRequest, "reason"> & { reason: PilotItemRefundReason };
+export type PilotItemRefund = Omit<ItemRefund, "reason" | "status"> & {
+  reason: PilotItemRefundReason;
+  status: (typeof pilotItemRefundStatuses)[number];
+};
+export type PilotItemRefundOrder = Omit<ItemRefundOrder, "items" | "refunds"> & {
+  paidTotalPaise: number;
+  items: (CheckoutReservation["items"][number] & { refundUnitPricePaise: number; refundReasons: PilotItemRefundReason[] })[];
+  refunds: PilotItemRefund[];
 };
 
 export class ItemRefundError extends Error {
@@ -1306,16 +1337,20 @@ function parseOrderReceipt(row: unknown, orderId: string, pilot: boolean): Order
     pendingRefundPaise: pending_refund_paise, failedRefundPaise: failed_refund_paise, tickets: support } as const;
   if (kind === "sandbox" || kind === "razorpay_test") return { ...base, kind };
 
-  const { currency, delivery_fee_paise, included_tax_paise, additional_tax_paise, paid_total_paise } = row;
+  const { currency, delivery_fee_paise, included_tax_paise, additional_tax_paise, paid_total_paise,
+    fulfillment_notice, review_refund_paise = 0 } = row;
   if (kind !== "razorpay_live" || currency !== "INR" || !isCount(delivery_fee_paise) ||
       !isCount(included_tax_paise) || !isCount(additional_tax_paise) || !isCount(paid_total_paise) ||
       paid_total_paise < 100 || subtotal_paise + delivery_fee_paise + additional_tax_paise !== paid_total_paise ||
       included_tax_paise > subtotal_paise + delivery_fee_paise ||
-      processed_refund_paise + pending_refund_paise > paid_total_paise || failed_refund_paise > paid_total_paise) {
+      !isCount(review_refund_paise) || processed_refund_paise + pending_refund_paise + review_refund_paise > paid_total_paise ||
+      failed_refund_paise > paid_total_paise) {
     throw new OrderAftercareError("unknown");
   }
   return { ...base, kind, currency, deliveryFeePaise: delivery_fee_paise, includedTaxPaise: included_tax_paise,
-    additionalTaxPaise: additional_tax_paise, paidTotalPaise: paid_total_paise };
+    additionalTaxPaise: additional_tax_paise, paidTotalPaise: paid_total_paise,
+    ...(isMember(fulfillment_notice, fulfillmentNoticeKinds) && { fulfillmentNotice: fulfillment_notice }),
+    ...(row.review_refund_paise !== undefined && { reviewRefundPaise: review_refund_paise }) };
 }
 
 function parseReconciliationEntry(row: unknown): ReconciliationEntry {
@@ -1485,18 +1520,33 @@ function parseStockDiscrepancy(row: unknown): StockDiscrepancy {
     stockBeforeUnits: stock_before_units, stockAfterUnits: stock_after_units };
 }
 
-function parseItemRefund(row: unknown): ItemRefund {
+function parseItemRefundFields(row: unknown) {
   if (!isRecord(row)) throw new ItemRefundError("unknown");
   const { refund_id, request_id, product_id, quantity, reason, status, amount_paise } = row;
   if (typeof refund_id !== "string" || !uuid.test(refund_id) ||
       typeof request_id !== "string" || !uuid.test(request_id) ||
       typeof product_id !== "string" || !uuid.test(product_id) ||
       typeof quantity !== "number" || !Number.isInteger(quantity) || quantity < 1 || quantity > 99 ||
-      !isMember(reason, itemRefundReasons) || !isMember(status, itemRefundStatuses) ||
       typeof amount_paise !== "number" || !Number.isSafeInteger(amount_paise) || amount_paise < 100) {
     throw new ItemRefundError("unknown");
   }
   return { refundId: refund_id, requestId: request_id, productId: product_id, quantity, reason, status, amountPaise: amount_paise };
+}
+
+function parseItemRefund(row: unknown): ItemRefund {
+  const refund = parseItemRefundFields(row);
+  if (!isMember(refund.reason, itemRefundReasons) || !isMember(refund.status, itemRefundStatuses)) {
+    throw new ItemRefundError("unknown");
+  }
+  return { ...refund, reason: refund.reason, status: refund.status };
+}
+
+function parsePilotItemRefund(row: unknown): PilotItemRefund {
+  const refund = parseItemRefundFields(row);
+  if (!isMember(refund.reason, pilotItemRefundReasons) || !isMember(refund.status, pilotItemRefundStatuses)) {
+    throw new ItemRefundError("unknown");
+  }
+  return { ...refund, reason: refund.reason, status: refund.status };
 }
 
 function parseItemRefundOrder(row: unknown): ItemRefundOrder {
@@ -1524,16 +1574,55 @@ function parseItemRefundOrder(row: unknown): ItemRefundOrder {
   return { orderId: order_id, createdAt: created_at, subtotalPaise: subtotal_paise, items, refunds };
 }
 
+function parsePilotItemRefundOrder(row: unknown): PilotItemRefundOrder {
+  if (!isRecord(row)) throw new ItemRefundError("unknown");
+  const { order_id, created_at, subtotal_paise, paid_total_paise, items: lines, item_refunds } = row;
+  if (!isCheckoutQuoteUuid(order_id) || !isTimestamp(created_at) || !isCount(subtotal_paise) || subtotal_paise < 1 ||
+      !isCount(paid_total_paise) || paid_total_paise < Math.max(100, subtotal_paise) ||
+      !Array.isArray(lines) || !Array.isArray(item_refunds)) throw new ItemRefundError("unknown");
+  const items = parseCheckoutItems(lines, subtotal_paise).map((item, index) => {
+    const { refund_unit_price_paise, refund_reasons } = lines[index];
+    if (!isCount(refund_unit_price_paise) || refund_unit_price_paise < item.unitPricePaise ||
+        !Array.isArray(refund_reasons) || !refund_reasons.every(reason => isMember(reason, pilotItemRefundReasons)) ||
+        new Set(refund_reasons).size !== refund_reasons.length) throw new ItemRefundError("unknown");
+    return { ...item, refundUnitPricePaise: refund_unit_price_paise, refundReasons: refund_reasons };
+  });
+  const refunds = item_refunds.map(parsePilotItemRefund);
+  const counts = new Map<string, number>();
+  let committedPaise = 0;
+  let unresolved = 0;
+  for (const refund of refunds) {
+    const item = items.find(({ productId }) => productId === refund.productId);
+    if (!item || item.quantity < refund.quantity || item.refundUnitPricePaise * refund.quantity !== refund.amountPaise) {
+      throw new ItemRefundError("unknown");
+    }
+    if (refund.status === "failed") continue;
+    const count = (counts.get(item.productId) ?? 0) + refund.quantity;
+    if (count > item.quantity) throw new ItemRefundError("unknown");
+    counts.set(item.productId, count);
+    committedPaise += refund.amountPaise;
+    if (refund.status !== "processed") unresolved++;
+  }
+  if (items.reduce((sum, item) => sum + item.refundUnitPricePaise * item.quantity, 0) > paid_total_paise ||
+      committedPaise > paid_total_paise || unresolved > 1 ||
+      new Set(refunds.map(({ refundId }) => refundId)).size !== refunds.length ||
+      new Set(refunds.map(({ requestId }) => requestId)).size !== refunds.length) throw new ItemRefundError("unknown");
+  return { orderId: order_id, createdAt: created_at, subtotalPaise: subtotal_paise, paidTotalPaise: paid_total_paise, items, refunds };
+}
+
 export function createStorefrontClient({ url, publishableKey, pilotPaymentProjectUrl, pilotSettlementProjectUrl,
-  pilotOrderAftercareProjectUrl, pilotOrderCancellationProjectUrl, pilotFulfillmentProjectUrl }: {
+  pilotOrderAftercareProjectUrl, pilotOrderCancellationProjectUrl, pilotFulfillmentProjectUrl, pilotItemRefundProjectUrl }: {
   url: string; publishableKey: string; pilotPaymentProjectUrl?: string; pilotSettlementProjectUrl?: string;
   pilotOrderAftercareProjectUrl?: string; pilotOrderCancellationProjectUrl?: string; pilotFulfillmentProjectUrl?: string;
+  pilotItemRefundProjectUrl?: string;
 }) {
   const base = url.replace(/\/+$/, "");
   const usePilotOrderAftercare = url === url.trim() && isPilotCheckoutQuoteEnabled(url, pilotOrderAftercareProjectUrl);
   const usePilotOrderCancellation = usePilotOrderAftercare && isPilotCheckoutQuoteEnabled(url, pilotOrderCancellationProjectUrl);
   const usePilotFulfillment = isPilotFulfillmentEnabled(url, pilotFulfillmentProjectUrl,
     /^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey));
+  const usePilotItemRefund = url === url.trim() && /^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey) &&
+    isPilotCheckoutQuoteEnabled(url, pilotItemRefundProjectUrl);
 
   async function postJson(path: string, params: Record<string, unknown>, accessToken?: string, timeoutMs = 8_000,
     redirect?: RequestRedirect) {
@@ -1766,6 +1855,39 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
         quantity: data.quantity, reason: data.reason, status: data.status, amount_paise: data.amountPaise
       });
       if (body.action === "refund" && (refund.productId !== body.productId || refund.quantity !== body.quantity ||
+          refund.reason !== body.reason)) throw new ItemRefundError("unknown");
+      return refund;
+    } catch (error) {
+      if (error instanceof ItemRefundError) throw error;
+      throw new ItemRefundError("unknown");
+    }
+  }
+
+  async function pilotItemRefundRequest(
+    action: "refund" | "status", request: PilotItemRefundRequest | Pick<PilotItemRefundRequest, "orderId" | "requestId">,
+    accessToken: string
+  ) {
+    if (!usePilotItemRefund) throw new ItemRefundError("item_refund_disabled");
+    if (!accessToken?.trim()) throw new ItemRefundError("forbidden");
+    const { orderId, requestId } = request;
+    if (!isCheckoutQuoteUuid(orderId) || !isCheckoutQuoteUuid(requestId)) throw new ItemRefundError("invalid_request");
+    const body: Record<string, unknown> = { action, orderId, requestId };
+    if (action === "refund") {
+      if (!("productId" in request) || !isCheckoutQuoteUuid(request.productId) ||
+          !Number.isSafeInteger(request.quantity) || request.quantity < 1 || request.quantity > 99 ||
+          !isMember(request.reason, pilotItemRefundReasons)) throw new ItemRefundError("invalid_request");
+      Object.assign(body, { productId: request.productId, quantity: request.quantity, reason: request.reason });
+    }
+    try {
+      const { ok, status, data } = await postJson("/functions/v1/pilot-item-refund", body, accessToken, 30_000, "error");
+      if (!ok) throw new ItemRefundError(isRecord(data) && isMember(data.code, itemRefundErrors) ? data.code
+        : status === 401 ? "unauthorized" : status === 403 ? "forbidden" : "unknown");
+      if (!isRecord(data) || data.orderId !== orderId || data.requestId !== requestId) throw new ItemRefundError("unknown");
+      const refund = parsePilotItemRefund({
+        refund_id: data.refundId, request_id: data.requestId, product_id: data.productId,
+        quantity: data.quantity, reason: data.reason, status: data.status, amount_paise: data.amountPaise
+      });
+      if (action === "refund" && (refund.productId !== body.productId || refund.quantity !== body.quantity ||
           refund.reason !== body.reason)) throw new ItemRefundError("unknown");
       return refund;
     } catch (error) {
@@ -2023,6 +2145,36 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
 
     checkItemRefund(orderId: string, requestId: string, accessToken: string) {
       return itemRefundRequest({ action: "status", orderId, requestId }, accessToken);
+    },
+
+    async getHubPilotItemRefundOrders(accessToken: string): Promise<PilotItemRefundOrder[]> {
+      if (!usePilotItemRefund) throw new ItemRefundError("item_refund_disabled");
+      if (!accessToken?.trim()) throw new ItemRefundError("forbidden");
+      try {
+        const { ok, status, data } = await postJson("/rest/v1/rpc/hub_pilot_item_refund_orders_v1",
+          { p_hub_slug: cityCenterHubSlug }, accessToken, 8_000, "error");
+        if (!ok) {
+          if (isRecord(data) && data.code === "P0001" && isMember(data.message, itemRefundErrors)) {
+            throw new ItemRefundError(data.message);
+          }
+          throw new ItemRefundError(status === 401 ? "unauthorized" : status === 403 ? "forbidden" : "unknown");
+        }
+        if (!Array.isArray(data) || data.length > 25) throw new ItemRefundError("unknown");
+        const orders = data.map(parsePilotItemRefundOrder);
+        if (new Set(orders.map(order => order.orderId)).size !== orders.length) throw new ItemRefundError("unknown");
+        return orders;
+      } catch (error) {
+        if (error instanceof ItemRefundError) throw error;
+        throw new ItemRefundError("unknown");
+      }
+    },
+
+    refundPilotOrderItem(request: PilotItemRefundRequest, accessToken: string) {
+      return pilotItemRefundRequest("refund", request, accessToken);
+    },
+
+    checkPilotItemRefund(orderId: string, requestId: string, accessToken: string) {
+      return pilotItemRefundRequest("status", { orderId, requestId }, accessToken);
     },
 
     async getHubCaptureRefunds(accessToken: string): Promise<CaptureReview[]> {

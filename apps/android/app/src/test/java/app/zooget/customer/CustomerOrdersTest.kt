@@ -304,13 +304,49 @@ class CustomerOrdersTest {
             "delivery_fee_paise" to Long.MAX_VALUE,
             "included_tax_paise" to 6_251,
             "additional_tax_paise" to -1,
-            "processed_refund_paise" to 1,
-            "pending_refund_paise" to 1,
-            "failed_refund_paise" to 1,
+            "processed_refund_paise" to 6_326,
+            "pending_refund_paise" to 6_326,
+            "failed_refund_paise" to 6_326,
+            "review_refund_paise" to -1,
         )) {
             response = paidReceipt().put(field, badValue).toString()
             assertTrue(field, runCatching { pilot.orderReceipt(orderId, "fixture-access") }.isFailure)
         }
+    }
+
+    @Test
+    fun paidReceiptSeparatesFulfillmentNoticesFromVerifiedRefunds() = runBlocking {
+        var payload = paidReceipt()
+        val pilot = CheckoutClient(pilotAftercareEnabled = true) { name, _, _ ->
+            assertEquals("customer_pilot_order_receipt_v1", name)
+            StorefrontReply(200, payload.toString())
+        }
+        val older = checkNotNull(pilot.orderReceipt(orderId, "fixture-access"))
+        assertNull(older.fulfillmentNotice)
+        assertEquals(0L, older.reviewRefundPaise)
+
+        for (notice in OrderFulfillmentNotice.entries) {
+            payload = paidReceipt().put("fulfillment_notice", notice.backendValue)
+            val receipt = checkNotNull(pilot.orderReceipt(orderId, "fixture-access"))
+            assertEquals(notice, receipt.fulfillmentNotice)
+            assertEquals(0L, receipt.processedRefundPaise)
+            assertEquals(0L, receipt.reviewRefundPaise)
+        }
+        payload.put("fulfillment_notice", "new_notice")
+        assertNull(pilot.orderReceipt(orderId, "fixture-access")?.fulfillmentNotice)
+
+        payload = paidReceipt().put("status", "cancelled").put("processed_refund_paise", 6_325)
+        assertEquals(6_325L, checkNotNull(pilot.orderReceipt(orderId, "fixture-access")).processedRefundPaise)
+
+        payload = paidReceipt().put("status", "delivered").put("fulfillment_notice", "recall_notice")
+            .put("processed_refund_paise", 1_200).put("pending_refund_paise", 300).put("review_refund_paise", 4_800)
+        val reviewed = checkNotNull(pilot.orderReceipt(orderId, "fixture-access"))
+        assertEquals(OrderFulfillmentNotice.RecallNotice, reviewed.fulfillmentNotice)
+        assertEquals(1_200L, reviewed.processedRefundPaise)
+        assertEquals(300L, reviewed.pendingRefundPaise)
+        assertEquals(4_800L, reviewed.reviewRefundPaise)
+        payload.put("review_refund_paise", 4_826)
+        assertTrue(runCatching { pilot.orderReceipt(orderId, "fixture-access") }.isFailure)
     }
 
     @Test

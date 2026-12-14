@@ -81,6 +81,14 @@ struct CustomerOrderAftercareView: View {
             .accessibilityIdentifier(payment == nil ? "staging-order-receipt" : "pilot-order-receipt")
         Text(date(receipt.createdAt)).font(.footnote).foregroundStyle(Brand.muted)
         Text(language.orderStatus(receipt.status)).font(.footnote.weight(.semibold))
+        if let notice = receipt.fulfillmentNotice {
+            Label(copy.fulfillmentNotice(notice), systemImage: "exclamationmark.circle")
+                .font(.subheadline.weight(.semibold))
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Brand.goldWash, in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityIdentifier("receipt-fulfillment-notice")
+        }
         Label(copy.paymentMethod(receipt.kind), systemImage: "creditcard")
             .font(.footnote.weight(.medium))
         Divider()
@@ -113,14 +121,21 @@ struct CustomerOrderAftercareView: View {
                 .accessibilityIdentifier("receipt-real-charge")
         }
         if receipt.processedRefundPaise > 0 {
-            LabeledContent(copy.processedRefund, value: language.price(receipt.processedRefundPaise))
+            LabeledContent(payment == nil ? copy.processedRefund : copy.processedPaidRefund,
+                           value: language.price(receipt.processedRefundPaise))
                 .accessibilityIdentifier("receipt-processed-refund")
         }
         if receipt.pendingRefundPaise > 0 {
-            LabeledContent(copy.pendingRefund, value: language.price(receipt.pendingRefundPaise))
+            LabeledContent(payment == nil ? copy.pendingRefund : copy.pendingPaidRefund,
+                           value: language.price(receipt.pendingRefundPaise))
         }
         if receipt.failedRefundPaise > 0 {
-            LabeledContent(copy.failedRefund, value: language.price(receipt.failedRefundPaise))
+            LabeledContent(payment == nil ? copy.failedRefund : copy.failedPaidRefund,
+                           value: language.price(receipt.failedRefundPaise))
+        }
+        if receipt.reviewRefundPaise > 0 {
+            LabeledContent(copy.reviewPaidRefund, value: language.price(receipt.reviewRefundPaise))
+                .accessibilityIdentifier("receipt-refund-under-review")
         }
     }
 
@@ -243,6 +258,10 @@ struct CustomerOrderAftercareCopy {
     var processedRefund: String { tamil ? "முடிந்த சோதனைத் திருப்புத் தொகை" : "Processed test refund" }
     var pendingRefund: String { tamil ? "நிலுவையிலுள்ள சோதனைத் திருப்புத் தொகை" : "Pending test refund" }
     var failedRefund: String { tamil ? "தோல்வியுற்ற சோதனைத் திருப்புத் தொகை" : "Failed test refund" }
+    var processedPaidRefund: String { tamil ? "திருப்பி வழங்கப்பட்ட தொகை" : "Refund processed" }
+    var pendingPaidRefund: String { tamil ? "நிலுவையிலுள்ள திருப்புத் தொகை" : "Refund pending" }
+    var failedPaidRefund: String { tamil ? "தொகையைத் திருப்ப முடியவில்லை" : "Refund failed" }
+    var reviewPaidRefund: String { tamil ? "ஆய்வில் உள்ள திருப்புத் தொகை" : "Refund under review" }
     var support: String { tamil ? "ஆர்டர் உதவி" : "Order support" }
     var issue: String { tamil ? "பிரச்சினை" : "Issue" }
     var chooseIssue: String { tamil ? "பிரச்சினையைத் தேர்ந்தெடு" : "Choose an issue" }
@@ -257,6 +276,19 @@ struct CustomerOrderAftercareCopy {
         case .sandbox: tamil ? "கட்டணமில்லா சோதனை ஆர்டர்" : "No-charge sandbox order"
         case .razorpayTest: tamil ? "Razorpay சோதனைக் கட்டணம்" : "Razorpay Test Mode"
         case .razorpayLive: tamil ? "Razorpay கட்டணம்" : "Razorpay payment"
+        }
+    }
+
+    func fulfillmentNotice(_ notice: CustomerOrderReceipt.FulfillmentNotice) -> String {
+        switch notice {
+        case .stockReview:
+            tamil ? "இந்த ஆர்டருக்கான இருப்பைச் சரிபார்க்கிறோம்." : "We’re checking stock for your order."
+        case .recallHold:
+            tamil ? "பொருள் திரும்பப்பெறல் காரணமாக உங்கள் ஆர்டர் நிறுத்தப்பட்டுள்ளது. விவரங்களுக்கு ஆர்டர் உதவியைப் பயன்படுத்தவும்."
+                : "Your order is paused while we review a product recall. Use Order support for details."
+        case .recallNotice:
+            tamil ? "பொருள் திரும்பப்பெறல் உங்கள் ஆர்டரைப் பாதிக்கிறது. விவரங்களுக்கு ஆர்டர் உதவியைப் பயன்படுத்தவும்."
+                : "A product recall affects this order. Use Order support for details."
         }
     }
 

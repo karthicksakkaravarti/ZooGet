@@ -117,6 +117,11 @@ returns boolean language sql as $$
   from paid_lot_purchases o where o.label = p_label
 $$;
 
+create function pg_temp.paid_lot_buyer_receipt(p_label text)
+returns jsonb language sql as $$
+  select public.customer_pilot_order_receipt_v1(order_id) from paid_lot_purchases where label = p_label
+$$;
+
 create function pg_temp.bind_paid_lot(p_label text)
 returns void language plpgsql as $$
 declare
@@ -254,6 +259,14 @@ select is((select status from public.report_pilot_stock_discrepancy_v1(
     'c3614000-0000-4000-8000-000000000001')), 'open', 'The picker records a shortage after an earlier lot check');
 select throws_ok($$select pg_temp.confirm_paid_lot('Active')$$, 'P0001', 'stock_discrepancy_open',
   'A picker cannot bypass an open shortage by verifying a lot');
+select is(pg_temp.paid_lot_buyer_receipt('Active'), null::jsonb, 'Staff cannot use the owner receipt to read a shortage');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(1)::text, true);
+select is(pg_temp.paid_lot_buyer_receipt('Active')->>'fulfillment_notice', 'stock_review',
+  'The original buyer sees an open shortage while intake and their invite are paused');
+select ok(pg_temp.paid_lot_buyer_receipt('Active') @>
+  '{"processed_refund_paise":0,"pending_refund_paise":0}'::jsonb
+  and not (pg_temp.paid_lot_buyer_receipt('Active') ?| array['review_refund_paise', 'item_refunds']),
+  'A fulfillment hold does not imply a refund');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(2)::text, true);
 select is((select status from public.resolve_pilot_stock_discrepancy_v1(
   (select case_id from public.hub_pilot_stock_discrepancies_v1('ramanathapuram-city-center')
@@ -263,6 +276,20 @@ select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true
 select throws_ok($$select pg_temp.paid_lot_action('Active', 'pack')$$, 'P0001', 'lot_confirmation_required',
   'Replacement stock requires a new physical lot check before packing');
 select ok(pg_temp.confirm_paid_lot('Active'), 'The picker checks the replacement against the original lot');
+
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(1)::text, true);
+select is(pg_temp.paid_lot_buyer_receipt('Active')->>'fulfillment_notice', null,
+  'The buyer shortage notice clears when the replacement is allocated');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select ok(pg_temp.confirm_paid_lot('Evidence'), 'The restored evidence can now verify');
+select is(pg_temp.paid_lot_action('Evidence', 'pack'), 'packed', 'The verified evidence fixture can pack');
+select is(pg_temp.paid_lot_action('Evidence', 'assign_rider', pg_temp.paid_lot_actor(4)), 'packed',
+  'The evidence fixture receives a rider');
+select is(pg_temp.paid_lot_action('Evidence', 'dispatch'), 'out_for_delivery',
+  'The evidence fixture is dispatched ahead of the recall');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(1)::text, true);
+select ok(public.get_order_delivery_pin_v1((select order_id from paid_lot_purchases where label = 'Evidence')) ~ '^\d{6}$',
+  'The buyer has a delivery PIN before a recall');
 
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(2)::text, true);
 update paid_lot_receipt f set recall_id = (
@@ -292,6 +319,18 @@ select throws_ok($$select pg_temp.confirm_paid_lot('Active')$$, 'P0001', 'produc
   'Prior verification cannot bypass a later recall');
 select throws_ok($$select pg_temp.paid_lot_action('Active', 'pack')$$, 'P0001', 'product_recall_hold',
   'The server prevents packing an affected order after recall');
+select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(1)::text, true);
+select is(pg_temp.paid_lot_buyer_receipt('Active')->>'fulfillment_notice', 'recall_hold',
+  'An exact recalled lot creates a buyer-visible recall hold');
+select is(pg_temp.paid_lot_buyer_receipt('Evidence')->>'fulfillment_notice', 'recall_hold',
+  'A recall can reach a buyer whose order is out for delivery');
+select is(public.get_order_delivery_pin_v1((select order_id from paid_lot_purchases where label = 'Evidence')),
+  null::text, 'The owner no longer receives a PIN for the recall-held delivery');
+select is(pg_temp.paid_lot_buyer_receipt('Delivered')->>'fulfillment_notice', 'recall_notice',
+  'A previously delivered affected order shows a recall notice');
+select ok(pg_temp.paid_lot_buyer_receipt('Delivered')::text not like '%Fixture recall%'
+  and pg_temp.paid_lot_buyer_receipt('Delivered')::text not like '%Fixture supply%',
+  'The buyer receives a typed notice without private staff or supplier details');
 reset role;
 
 select is(pg_temp.capture_paid_lot('Late'), 'refund_required',

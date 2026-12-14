@@ -59,6 +59,12 @@ struct CustomerOrderReceipt: Decodable {
         case razorpayLive = "razorpay_live"
     }
 
+    enum FulfillmentNotice: String {
+        case stockReview = "stock_review"
+        case recallHold = "recall_hold"
+        case recallNotice = "recall_notice"
+    }
+
     struct PilotPayment {
         let deliveryFeePaise: Int
         let includedTaxPaise: Int
@@ -73,9 +79,11 @@ struct CustomerOrderReceipt: Decodable {
     let subtotalPaise: Int
     let items: [CheckoutReservation.Item]
     let pilotPayment: PilotPayment?
+    let fulfillmentNotice: FulfillmentNotice?
     let processedRefundPaise: Int
     let pendingRefundPaise: Int
     let failedRefundPaise: Int
+    let reviewRefundPaise: Int
     var tickets: [CustomerOrderSupportTicket]
 
     enum CodingKeys: String, CodingKey {
@@ -91,6 +99,8 @@ struct CustomerOrderReceipt: Decodable {
         case processedRefundPaise = "processed_refund_paise"
         case pendingRefundPaise = "pending_refund_paise"
         case failedRefundPaise = "failed_refund_paise"
+        case reviewRefundPaise = "review_refund_paise"
+        case fulfillmentNotice = "fulfillment_notice"
     }
 
     init(from decoder: Decoder) throws {
@@ -128,8 +138,13 @@ struct CustomerOrderReceipt: Decodable {
         let processed = try fields.decode(Int.self, forKey: .processedRefundPaise)
         let pending = try fields.decode(Int.self, forKey: .pendingRefundPaise)
         let failed = try fields.decode(Int.self, forKey: .failedRefundPaise)
-        guard (0...subtotal).contains(processed), (0...(subtotal - processed)).contains(pending), failed >= 0,
-              kind == .razorpayTest || (processed == 0 && pending == 0 && failed == 0) else {
+        let review = try kind == .razorpayLive ? fields.decodeIfPresent(Int.self, forKey: .reviewRefundPaise) ?? 0 : 0
+        let refundableTotal = pilotPayment?.paidTotalPaise ?? subtotal
+        guard (0...refundableTotal).contains(processed),
+              (0...(refundableTotal - processed)).contains(pending),
+              (0...(refundableTotal - processed - pending)).contains(review), failed >= 0,
+              kind != .sandbox || (processed == 0 && pending == 0 && failed == 0),
+              kind != .razorpayLive || failed <= refundableTotal else {
             throw DecodingError.dataCorruptedError(
                 forKey: .processedRefundPaise, in: fields, debugDescription: "Invalid receipt refund totals"
             )
@@ -145,9 +160,12 @@ struct CustomerOrderReceipt: Decodable {
         self.kind = kind
         subtotalPaise = subtotal
         items = lines
+        let notice = try? fields.decode(String.self, forKey: .fulfillmentNotice)
+        fulfillmentNotice = kind == .razorpayLive ? notice.flatMap(FulfillmentNotice.init(rawValue:)) : nil
         processedRefundPaise = processed
         pendingRefundPaise = pending
         failedRefundPaise = failed
+        reviewRefundPaise = review
         self.tickets = tickets
     }
 }

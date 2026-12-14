@@ -45,6 +45,7 @@
     <string name="order_items">Items</string>
     <string name="order_subtotal">Subtotal</string>
     <string name="order_aftercare">Test receipt and support</string>
+    <string name="order_aftercare_paid">Receipt and support</string>
     <string name="order_aftercare_view">View receipt and support</string>
     <string name="order_receipt_loading">Loading receipt…</string>
     <string name="order_receipt_unavailable">A test receipt is unavailable for this order.</string>
@@ -54,6 +55,9 @@
     <string name="order_receipt_paid">Razorpay payment receipt</string>
     <string name="order_receipt_paid_unavailable">A payment receipt is unavailable for this order.</string>
     <string name="order_receipt_paid_total">Total paid</string>
+    <string name="order_receipt_stock_review">We’re checking stock for your order.</string>
+    <string name="order_receipt_recall_hold">Your order is paused while we review a product recall. Use Order support for details.</string>
+    <string name="order_receipt_recall_notice">A product recall affects this order. Use Order support for details.</string>
     <string name="order_receipt_total">Original test order total</string>
     <string name="order_receipt_charge">Real charge</string>
     <string name="order_receipt_processed">Processed test refunds</string>

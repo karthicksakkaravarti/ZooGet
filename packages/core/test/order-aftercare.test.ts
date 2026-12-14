@@ -25,6 +25,35 @@ const paidReceipt = {
   currency: "INR", delivery_fee_paise: 350, included_tax_paise: 125, additional_tax_paise: 25, paid_total_paise: 2_875
 };
 
+test("paid receipt keeps fulfillment notices separate from refund evidence and rejects amounts beyond the capture", async context => {
+  const held = { ...paidReceipt, status: "picking", fulfillment_notice: "stock_review",
+    review_refund_paise: 0, staff_note: "internal-only" };
+  const delivered = { ...paidReceipt, status: "delivered", fulfillment_notice: "recall_notice",
+    processed_refund_paise: 100, review_refund_paise: 2500 };
+  const replies = [held, delivered, { ...delivered, fulfillment_notice: "future_notice" },
+    { ...delivered, review_refund_paise: 2800 }, { ...delivered, review_refund_paise: -1 }, paidReceipt];
+  context.mock.method(globalThis, "fetch", async () => Response.json(replies.shift()));
+  const heldReceipt = await pilot.getOrderReceipt(orderId, token);
+  assert.ok(heldReceipt?.kind === "razorpay_live");
+  assert.equal(heldReceipt.fulfillmentNotice, "stock_review");
+  assert.equal(heldReceipt.processedRefundPaise, 0);
+  assert.equal(heldReceipt.reviewRefundPaise, 0);
+  assert.ok(!JSON.stringify(heldReceipt).includes("internal-only"));
+  const deliveredReceipt = await pilot.getOrderReceipt(orderId, token);
+  assert.ok(deliveredReceipt?.kind === "razorpay_live");
+  assert.equal(deliveredReceipt.fulfillmentNotice, "recall_notice");
+  assert.equal(deliveredReceipt.processedRefundPaise, 100);
+  assert.equal(deliveredReceipt.reviewRefundPaise, 2500);
+  const futureReceipt = await pilot.getOrderReceipt(orderId, token);
+  assert.ok(futureReceipt?.kind === "razorpay_live");
+  assert.equal(futureReceipt.fulfillmentNotice, undefined);
+  await assert.rejects(pilot.getOrderReceipt(orderId, token), { code: "unknown" });
+  await assert.rejects(pilot.getOrderReceipt(orderId, token), { code: "unknown" });
+  const legacyReceipt = await pilot.getOrderReceipt(orderId, token);
+  assert.ok(legacyReceipt?.kind === "razorpay_live");
+  assert.equal(legacyReceipt.reviewRefundPaise, undefined);
+});
+
 test("the owner receipt retains original total, refund and ticket status with no private references", async context => {
   const replies = [{ ...receipt, delivery_address: "private", provider_payment_id: "private" }, null,
     { ...receipt, tickets: [{ ...ticket, order_id: productId }] }];

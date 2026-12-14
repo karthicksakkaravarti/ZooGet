@@ -196,6 +196,14 @@ Migrations `20261210003600` and `20261210003610` add a Hub Operations queue for 
 
 For a recall, open the lot in **Product recalls** and record the reason. ZooGet quarantines the lot and holds fulfillment for affected orders. Review the affected orders and any capture routed to **Pilot payment exceptions**. Follow-up and refunds require the approved policy and the existing payment review workflow.
 
+### Paid pilot customer notices and item refunds
+
+The customer’s **Receipt & support** screen shows a stock review while a shortage is open, a recall hold on an active affected order, or a recall notice after delivery. Resolving a stock shortage clears its notice. A recall hold on an order out for delivery closes access to its delivery PIN. Refund amounts and support cases appear separately.
+
+Migrations `20261210003700` and `20261210003720` add item refunds for verified delivered paid orders. Finance and operations approve a private policy revision that specifies the eligible reasons. An active revision is pinned when each new quote is issued. A recalled item qualifies only when its delivered order links to the recalled lot. The refund uses the accepted item price and its share of additional tax, with delivery fees and delivery taxes excluded. Item refunds leave inventory unchanged.
+
+On the exact approved pilot build, set `NEXT_PUBLIC_ENABLE_PILOT_ITEM_REFUNDS=true` for Hub Operations. The Edge Function has a separate opt-in named `ZOOGET_ENABLE_RAZORPAY_PILOT_ITEM_REFUNDS=1`. Keep both off until the policy and payment environment have been approved. An authorized hub admin reviews the exact amount under **Item refunds**. A status check reads provider evidence. If submission returns an uncertain response, refresh the case and use the original request for any retry. Cases under review stay open for reconciliation. [Razorpay normal refunds](https://razorpay.com/docs/api/refunds/create-normal)
+
 ### Staging checkout pause and reopen
 
 Apply `20261210001600_staging_checkout_controls.sql` to ZooGet staging. Sign in to [Hub Operations](https://zoo-get.vercel.app/operations) as a hub admin, open **Checkout controls**, and review the current state. Confirm **Pause new checkout** with an operational reason. The change is recorded in the hub audit.

@@ -1,5 +1,5 @@
 import {
-  formatPrice, OrderAftercareError, pilotCheckoutQuoteCopy, type createStorefrontClient, type Language, type OrderReceipt,
+  formatPrice, OrderAftercareError, pilotCheckoutQuoteCopy, pilotReceiptNoticeCopy, type createStorefrontClient, type Language, type OrderReceipt,
   type OrderSupportCategory, type OrderSupportRequest,
 } from '@zooget/core';
 import { randomUUID } from 'expo-crypto';
@@ -133,6 +133,11 @@ export function OrderAftercareDetails({ orderId, storefront, accessToken, langua
         <Text accessibilityRole="header" style={styles.heading}>{labels[receipt.kind]}</Text>
         <Text style={common.body}>{labels.order} #{receipt.orderId.slice(0, 8).toUpperCase()} · {t.orderStatus[receipt.status]}</Text>
         <Text style={common.muted}>{dates[language].format(new Date(receipt.createdAt))}</Text>
+        {paid && receipt.fulfillmentNotice && (
+          <Text accessibilityLiveRegion="polite" style={common.body}>
+            {pilotReceiptNoticeCopy[language][receipt.fulfillmentNotice]}
+          </Text>
+        )}
         {receipt.items.map(item => (
           <ValueLine
             key={item.productId}
@@ -156,6 +161,9 @@ export function OrderAftercareDetails({ orderId, storefront, accessToken, langua
             <ValueLine label={paid ? labels.paidProcessed : labels.processed} value={formatPrice(receipt.processedRefundPaise, language)} />}
           {receipt.pendingRefundPaise > 0 &&
             <ValueLine label={paid ? labels.paidPending : labels.pending} value={formatPrice(receipt.pendingRefundPaise, language)} />}
+          {paid && (receipt.reviewRefundPaise ?? 0) > 0 &&
+            <ValueLine label={pilotReceiptNoticeCopy[language].refundReview}
+              value={formatPrice(receipt.reviewRefundPaise ?? 0, language)} />}
           {receipt.failedRefundPaise > 0 &&
             <ValueLine label={paid ? labels.paidFailed : labels.refundFailed} value={formatPrice(receipt.failedRefundPaise, language)} />}
         </View>

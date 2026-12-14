@@ -435,7 +435,7 @@ final class CustomerOrdersTests: XCTestCase {
             pilotReceiptJSON().replacingOccurrences(of: "3325", with: "3415"),
             pilotReceiptJSON().replacingOccurrences(of: #""included_tax_paise":90"#, with: #""included_tax_paise":3326"#),
             pilotReceiptJSON().replacingOccurrences(of: #""currency":"INR""#, with: #""currency":"USD""#),
-            pilotReceiptJSON().replacingOccurrences(of: #""pending_refund_paise":0"#, with: #""pending_refund_paise":100"#),
+            pilotReceiptJSON().replacingOccurrences(of: #""pending_refund_paise":0"#, with: #""pending_refund_paise":3326"#),
             pilotReceiptJSON().replacingOccurrences(of: orderID.uuidString, with: UUID().uuidString)
         ] {
             let client = StorefrontClient(
@@ -450,6 +450,50 @@ final class CustomerOrdersTests: XCTestCase {
                 XCTFail("Invalid pilot receipt was accepted")
             } catch {}
         }
+    }
+
+    func testPaidReceiptSeparatesFulfillmentNoticesFromVerifiedRefunds() throws {
+        let source = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(pilotReceiptJSON().utf8)) as? [String: Any])
+        func decode(_ fields: [String: Any]) throws -> CustomerOrderReceipt {
+            try JSONDecoder().decode(CustomerOrderReceipt.self, from: JSONSerialization.data(withJSONObject: fields))
+        }
+
+        let older = try decode(source)
+        XCTAssertNil(older.fulfillmentNotice)
+        XCTAssertEqual(older.reviewRefundPaise, 0)
+
+        for notice in [CustomerOrderReceipt.FulfillmentNotice.stockReview, .recallHold, .recallNotice] {
+            var fields = source
+            fields["fulfillment_notice"] = notice.rawValue
+            let receipt = try decode(fields)
+            XCTAssertEqual(receipt.fulfillmentNotice, notice)
+            XCTAssertEqual(receipt.processedRefundPaise, 0)
+            XCTAssertEqual(receipt.reviewRefundPaise, 0)
+        }
+        var fields = source
+        fields["fulfillment_notice"] = "new_notice"
+        XCTAssertNil(try decode(fields).fulfillmentNotice)
+
+        fields["status"] = "cancelled"
+        fields["processed_refund_paise"] = 3325
+        XCTAssertEqual(try decode(fields).processedRefundPaise, 3325)
+
+        fields = source
+        fields["fulfillment_notice"] = "recall_notice"
+        fields["processed_refund_paise"] = 400
+        fields["pending_refund_paise"] = 100
+        fields["review_refund_paise"] = 2800
+        let reviewed = try decode(fields)
+        XCTAssertEqual(reviewed.fulfillmentNotice, .recallNotice)
+        XCTAssertEqual(reviewed.processedRefundPaise, 400)
+        XCTAssertEqual(reviewed.pendingRefundPaise, 100)
+        XCTAssertEqual(reviewed.reviewRefundPaise, 2800)
+
+        fields["review_refund_paise"] = 2826
+        XCTAssertThrowsError(try decode(fields))
+        fields["review_refund_paise"] = 2800
+        fields["failed_refund_paise"] = 3326
+        XCTAssertThrowsError(try decode(fields))
     }
 
     private func pilotReceiptJSON() -> String {

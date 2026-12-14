@@ -365,12 +365,20 @@ final class StorefrontTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Razorpay payment"].exists)
         XCTAssertFalse(app.staticTexts["Razorpay Test Mode"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["receipt-real-charge"].exists)
+        let recall = app.descendants(matching: .any)["receipt-fulfillment-notice"].firstMatch
+        XCTAssertTrue(recall.exists)
+        XCTAssertTrue(recall.label.contains("A product recall affects this order."))
         let total = app.descendants(matching: .any)["receipt-paid-total"]
         reveal(total, in: app)
         XCTAssertTrue(total.label.contains("₹33.25"))
         XCTAssertTrue(app.descendants(matching: .any)["receipt-delivery-fee"].label.contains("₹4"))
         XCTAssertTrue(app.descendants(matching: .any)["receipt-included-tax"].label.contains("₹0.9"))
         XCTAssertTrue(app.descendants(matching: .any)["receipt-additional-tax"].label.contains("₹1.25"))
+        let review = app.descendants(matching: .any)["receipt-refund-under-review"].firstMatch
+        reveal(review, in: app)
+        XCTAssertTrue(review.label.contains("Refund under review"))
+        XCTAssertTrue(review.label.filter { !$0.isWhitespace }.contains("₹28"))
+        XCTAssertFalse(app.descendants(matching: .any)["receipt-processed-refund"].exists)
 
         let picker = app.descendants(matching: .any)["order-support-category"].firstMatch
         reveal(picker, in: app)

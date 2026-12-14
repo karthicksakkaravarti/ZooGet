@@ -138,6 +138,12 @@ internal enum class ReceiptKind(val backendValue: String, val messageId: Int) {
     RazorpayLive("razorpay_live", R.string.order_receipt_paid),
 }
 
+internal enum class OrderFulfillmentNotice(val backendValue: String, val messageId: Int) {
+    StockReview("stock_review", R.string.order_receipt_stock_review),
+    RecallHold("recall_hold", R.string.order_receipt_recall_hold),
+    RecallNotice("recall_notice", R.string.order_receipt_recall_notice),
+}
+
 internal enum class OrderSupportCategory(val backendValue: String, val messageId: Int) {
     MissingOrDamaged("missing_or_damaged", R.string.order_support_missing_or_damaged),
     Delivery("delivery", R.string.order_support_delivery),
@@ -166,6 +172,8 @@ internal data class OrderReceipt(
     val failedRefundPaise: Long,
     val tickets: List<OrderSupportTicket>,
     val pilotAmounts: PilotReceiptAmounts? = null,
+    val fulfillmentNotice: OrderFulfillmentNotice? = null,
+    val reviewRefundPaise: Long = 0,
 )
 
 internal data class PilotReceiptAmounts(
@@ -367,9 +375,21 @@ internal class CheckoutClient(
         val processed = row.requiredInteger("processed_refund_paise")
         val pending = row.requiredInteger("pending_refund_paise")
         val failed = row.requiredInteger("failed_refund_paise")
-        require(processed in 0..order.subtotalPaise && pending in 0..(order.subtotalPaise - processed) && failed >= 0)
-        require(kind == ReceiptKind.RazorpayTest || (processed == 0L && pending == 0L && failed == 0L))
-        return OrderReceipt(order, kind, processed, pending, failed, tickets, pilotAmounts)
+        val review = if (pilotAmounts != null && !row.isNull("review_refund_paise")) {
+            row.requiredInteger("review_refund_paise")
+        } else 0L
+        val refundableTotal = pilotAmounts?.paidTotalPaise ?: order.subtotalPaise
+        require(processed in 0..refundableTotal && pending in 0..(refundableTotal - processed) &&
+            review in 0..(refundableTotal - processed - pending) && failed >= 0)
+        require(kind != ReceiptKind.Sandbox || (processed == 0L && pending == 0L && failed == 0L))
+        require(kind != ReceiptKind.RazorpayLive || failed <= refundableTotal)
+        val notice = if (pilotAmounts != null) {
+            OrderFulfillmentNotice.entries.firstOrNull { it.backendValue == row.opt("fulfillment_notice") }
+        } else null
+        return OrderReceipt(
+            order, kind, processed, pending, failed, tickets, pilotAmounts,
+            fulfillmentNotice = notice, reviewRefundPaise = review,
+        )
     }
 
     suspend fun openOrderSupport(request: OrderSupportRequest, accessToken: String): OrderSupportTicket {
