@@ -42,6 +42,7 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
     private val storefront = Storefront.fromConfig(
         BuildConfig.SUPABASE_URL,
         BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+        allowPreview = BuildConfig.DEBUG,
     )
     private val prefs = application.getSharedPreferences("zooget", Context.MODE_PRIVATE)
     private val connectedBasketKey = (storefront as? Storefront.Connected)?.let { "basket.${it.base.host}" }

@@ -51,7 +51,7 @@ In [Hub Operations](https://zoo-get.vercel.app/operations), open **Products**, e
 
 ## Verify the Android storefront
 
-Open the Android sample build on an emulator. Pick a category, search by product name or pack size, and adjust an item using **Add**, **−**, and **+** on its card. Confirm that the sticky basket and the open basket show the same count and item subtotal. Toggle Tamil and relaunch to check that the language and basket are restored. Repeat with larger system text to check the category labels and quantity controls on a narrow screen.
+Open an unconfigured Android debug build on an emulator to use the sample catalog. Release builds require the Supabase settings and a customer session. Pick a category, search by product name or pack size, and adjust an item using **Add**, **−**, and **+** on its card. Confirm that the sticky basket and the open basket show the same count and item subtotal. Toggle Tamil and relaunch to check that the language and basket are restored. Repeat with larger system text to check the category labels and quantity controls on a narrow screen.
 
 In the configured staging build, sign in and select the delivery bar. Verify the drop-off using precise location, add an address, and check that the basket opens with the same address. Verify that the catalog displays the approved product photo from Hub Operations. Unavailable photos show a placeholder or an illustrative image for the matching staging sample SKU. The app reads catalog photos through `storefront_catalog_v2` and uses the older catalog response when the v2 function is absent.
 

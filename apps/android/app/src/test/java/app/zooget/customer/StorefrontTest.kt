@@ -106,7 +106,9 @@ class StorefrontTest {
 
     @Test
     fun onlyAbsentConfigurationEnablesPreview() {
-        assertEquals(Storefront.Preview, Storefront.fromConfig("", ""))
+        assertEquals(Storefront.Preview, Storefront.fromConfig("", "", allowPreview = true))
+        assertEquals(Storefront.Unavailable, Storefront.fromConfig("", ""))
+        assertEquals(Storefront.Unavailable, Storefront.fromConfig("https://example.supabase.co", "", allowPreview = true))
         assertEquals(Storefront.Unavailable, Storefront.fromConfig("https://example.supabase.co", ""))
         assertEquals(Storefront.Unavailable, Storefront.fromConfig("http://example.supabase.co", "test-public-key"))
         assertTrue(Storefront.fromConfig("https://example.supabase.co", "test-public-key") is Storefront.Connected)
@@ -114,7 +116,8 @@ class StorefrontTest {
 
     @Test
     fun gateAllowsPreviewButFailsClosedForIncompleteConnection() {
-        assertEquals(StorefrontAccess.Shop, Storefront.fromConfig("", "").accessFor(null))
+        assertEquals(StorefrontAccess.Shop, Storefront.fromConfig("", "", allowPreview = true).accessFor(null))
+        assertEquals(StorefrontAccess.Unavailable, Storefront.fromConfig("", "").accessFor(null))
         assertEquals(
             StorefrontAccess.Unavailable,
             Storefront.fromConfig("https://example.supabase.co", "").accessFor(null),

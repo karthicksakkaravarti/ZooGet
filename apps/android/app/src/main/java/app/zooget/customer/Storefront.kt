@@ -264,8 +264,8 @@ sealed interface Storefront {
     }
 
     companion object {
-        fun fromConfig(url: String, key: String): Storefront {
-            if (url.isBlank() && key.isBlank()) return Preview
+        fun fromConfig(url: String, key: String, allowPreview: Boolean = false): Storefront {
+            if (url.isBlank() && key.isBlank() && allowPreview) return Preview
             val base = runCatching { URI(url) }.getOrNull()
             if (base == null || base.scheme != "https" || base.host.isNullOrBlank() ||
                 base.userInfo != null || base.query != null || base.fragment != null ||
