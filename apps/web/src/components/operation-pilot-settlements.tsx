@@ -8,7 +8,7 @@ import {
 
 export const pilotSettlementCopy = {
   en: {
-    title: "Pilot settlements", date: "Settlement date (IST)", view: "View report",
+    title: "Pilot settlements", date: "Settlement date (IST)", view: "View report", reportDay: "Report for",
     loading: "Checking Razorpay settlements…", empty: "No settlement entries were linked to pilot payments on this date.",
     unavailable: "The settlement report could not be loaded. Try again.",
     disabled: "Pilot settlement reporting is disabled.",
@@ -38,7 +38,7 @@ export const pilotSettlementCopy = {
     }
   },
   ta: {
-    title: "முன்னோடித் திட்ட பணப் பட்டுவாடா", date: "பட்டுவாடா தேதி (IST)", view: "அறிக்கையைப் பார்",
+    title: "முன்னோடித் திட்ட பணப் பட்டுவாடா", date: "பட்டுவாடா தேதி (IST)", view: "அறிக்கையைப் பார்", reportDay: "அறிக்கை தேதி",
     loading: "Razorpay பட்டுவாடா பதிவுகள் சரிபார்க்கப்படுகின்றன…",
     empty: "இந்தத் தேதியில் முன்னோடித் திட்டக் கட்டணங்களுடன் இணைந்த பட்டுவாடா பதிவுகள் இல்லை.",
     unavailable: "பட்டுவாடா அறிக்கையை ஏற்ற முடியவில்லை. மீண்டும் முயலுங்கள்.",
@@ -165,7 +165,9 @@ export function PilotSettlementPanel({ storefront, accessToken, language, openCa
   const data = scopedReport.state === "ready" ? scopedReport.data : undefined;
   const rows = data?.rows ?? [];
   const lastEntry = Math.min(offset + pageSize, rows.length);
-  const number = new Intl.NumberFormat(language === "ta" ? "ta-IN" : "en-IN");
+  const locale = language === "ta" ? "ta-IN" : "en-IN";
+  const number = new Intl.NumberFormat(locale);
+  const reportDate = new Intl.DateTimeFormat(locale, { timeZone: "Asia/Kolkata", dateStyle: "medium" });
   return <section className="operation-queue" aria-label={labels.title} aria-busy={busy}>
     <h2>{labels.title}</h2>
     <form className="operation-form" onSubmit={view}>
@@ -174,6 +176,7 @@ export function PilotSettlementPanel({ storefront, accessToken, language, openCa
     </form>
     {busy && <p role="status">{labels.loading}</p>}
     {scopedReport.state === "failed" && <p className="error" role="alert">{errors[scopedReport.code] ?? labels.unavailable}</p>}
+    {data && <p role="status">{labels.reportDay} <time dateTime={data.day}>{reportDate.format(new Date(`${data.day}T00:00:00+05:30`))}</time></p>}
     {data && (rows.length ? <>
       {data.batches.length > 0 && <>
         <h3>{labels.batches}</h3>
