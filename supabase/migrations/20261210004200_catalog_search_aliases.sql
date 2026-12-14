@@ -18,8 +18,8 @@ begin
       raise exception 'invalid_catalog_aliases';
     end if;
     v_alias := normalize(btrim(v_alias, U&'\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF'), NFC);
-    v_key := normalize(lower(v_alias), NFC);
-    if char_length(v_alias) not between 1 and 80 or v_key = any(v_keys) then
+    v_key := normalize(lower(v_alias collate pg_catalog."pg_c_utf8"), NFC);
+    if char_length(v_alias) not between 1 and 80 or v_key collate "C" = any(v_keys) then
       raise exception 'invalid_catalog_aliases';
     end if;
     v_aliases := array_append(v_aliases, v_alias);

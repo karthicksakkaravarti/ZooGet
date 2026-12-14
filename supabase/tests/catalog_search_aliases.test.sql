@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(20);
+select plan(21);
 
 insert into auth.users(id) values ('42400000-0000-4000-8000-000000000001');
 insert into zooget_private.hub_staff_memberships(hub_slug,user_id,role,active)
@@ -60,6 +60,8 @@ select throws_ok($$select public.admin_save_catalog_aliases_v1('alias-test-other
 
 select throws_ok($$select pg_temp.save_search_aliases(array['Toor Dal','toor dal'])$$,
   'P0001','invalid_catalog_aliases','Case variants of an alias are duplicates');
+select throws_ok($$select pg_temp.save_search_aliases(array['CAFÉ',U&'cafe\0301'])$$,
+  'P0001','invalid_catalog_aliases','Accented uppercase and decomposed forms share a key on every database locale');
 select throws_ok($$select pg_temp.save_search_aliases(array[U&'bad\0085alias'])$$,
   'P0001','invalid_catalog_aliases','Controls within an alias are rejected');
 select throws_ok($$select pg_temp.save_search_aliases(array(select n::text from generate_series(1,9) n))$$,
