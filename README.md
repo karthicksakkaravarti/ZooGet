@@ -246,7 +246,7 @@ Before inviting paid customers, approve the privacy notice, data retention and d
 - Rehearse recovering a private Storage object separately. Restore a synthetic object to a new private location, compare its checksum to the saved copy, and check that anonymous requests are denied. [Supabase Storage access control](https://supabase.com/docs/guides/storage/security/access-control)
 - Test web rollback through a temporary preview alias. Deploy the known-good and candidate revisions without a customer data connection. Switch the preview alias to the candidate and back, check the served revision and key routes, and verify the regular staging alias still points to its existing deployment. [Vercel preview aliases](https://vercel.com/docs/cli/alias)
 
-For the paid pilot, confirm managed backup retention and the recovery target with the rollout owners. Run a separate restored-project drill and measure recovery time and the recovery point in that environment.
+Use the [ZooGet recovery drill](docs/recovery.md) to repeat the isolated database, payment, deletion and private Storage checks. Before the paid pilot, confirm managed backup retention and the recovery target with the rollout owners. Measure the recovery time and the recovery point in the approved managed environment.
 
 ### Weak connection rehearsal
 
