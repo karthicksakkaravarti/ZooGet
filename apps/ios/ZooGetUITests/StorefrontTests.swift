@@ -498,6 +498,7 @@ final class StorefrontTests: XCTestCase {
         let add = app.buttons["add-tomatoes"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["add-ponni-rice"].exists)
+        revealStorefrontAction(add, in: app)
         add.tap()
 
         app.buttons["open-basket"].tap()
@@ -523,7 +524,7 @@ final class StorefrontTests: XCTestCase {
         XCTAssertTrue(produce.waitForExistence(timeout: 5))
         produce.tap()
         let add = app.buttons["add-tomatoes"]
-        if !add.isHittable { app.swipeUp() }
+        revealStorefrontAction(add, in: app)
         XCTAssertEqual(add.label, "Add Tomatoes")
         add.tap()
         let quantity = app.staticTexts["quick-quantity-tomatoes"]
@@ -533,16 +534,25 @@ final class StorefrontTests: XCTestCase {
         XCTAssertEqual(quantity.label, "Tomatoes, 2")
         let basket = app.buttons["open-basket"]
         XCTAssertTrue(basket.label.contains("Basket (2)"))
-        XCTAssertTrue(basket.label.contains("₹56"))
+        XCTAssertTrue(basket.label.filter { !$0.isWhitespace }.contains("₹56"))
 
         let remove = app.buttons["quick-remove-tomatoes"]
         XCTAssertEqual(remove.label, "Remove Tomatoes")
         remove.tap()
-        XCTAssertTrue(basket.label.contains("₹28"))
+        XCTAssertTrue(basket.label.filter { !$0.isWhitespace }.contains("₹28"))
         remove.tap()
         XCTAssertFalse(quantity.exists)
         XCTAssertTrue(add.exists)
         XCTAssertTrue(basket.label.contains("Basket (0)"))
+    }
+
+    @MainActor
+    private func revealStorefrontAction(_ element: XCUIElement, in app: XCUIApplication) {
+        let catalog = app.scrollViews.firstMatch
+        for _ in 0..<3 where !catalog.frame.contains(element.frame) || !element.isHittable {
+            catalog.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(catalog.frame.contains(element.frame) && element.isHittable)
     }
 
     @MainActor

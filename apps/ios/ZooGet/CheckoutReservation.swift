@@ -196,8 +196,15 @@ struct CheckoutReservation: Decodable {
     }
 
     static func parseTimestamp(_ value: String) -> Date? {
-        (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(value)) ??
-            (try? Date.ISO8601FormatStyle().parse(value))
+        let style = Date.ISO8601FormatStyle()
+        guard value.contains(".") else { return try? style.parse(value) }
+
+        // Older Foundation versions discard sub-millisecond precision when parsing ISO 8601.
+        let pattern = #/([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})\.([0-9]{1,9})([Zz]|[+-][0-9]{2}(?::?[0-9]{2})?)/#
+        guard let parts = value.wholeMatch(of: pattern),
+              let second = try? style.parse("\(parts.1)\(parts.3)"),
+              let fraction = Double("0.\(parts.2)") else { return nil }
+        return second.addingTimeInterval(fraction)
     }
 
     func matches(_ quantities: [UUID: Int]) -> Bool {

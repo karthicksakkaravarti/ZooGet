@@ -156,6 +156,18 @@ final class BasketReservationTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(PilotCheckoutQuote.self, from: Data(atExpiry.utf8)))
     }
 
+    func testCheckoutTimestampsPreserveMicrosecondsAcrossOffsets() throws {
+        let expiry = try XCTUnwrap(CheckoutReservation.parseTimestamp("2099-12-10T12:30:45.123456Z"))
+        let sameInstant = try XCTUnwrap(CheckoutReservation.parseTimestamp("2099-12-10T18:00:45.123456+05:30"))
+        let beforeExpiry = try XCTUnwrap(CheckoutReservation.parseTimestamp("2099-12-10T07:00:45.123455-05:30"))
+
+        XCTAssertEqual(expiry, sameInstant)
+        XCTAssertLessThan(beforeExpiry, expiry)
+        let wholeSecond = try XCTUnwrap(CheckoutReservation.parseTimestamp("2099-12-10T12:30:45Z"))
+        XCTAssertEqual(wholeSecond, CheckoutReservation.parseTimestamp("2099-12-10T18:00:45+05:30"))
+        XCTAssertNil(CheckoutReservation.parseTimestamp("2099-12-10T12:30:45Z.123455"))
+    }
+
     private var location: CLLocationCoordinate2D { .init(latitude: 9.37, longitude: 78.83) }
     private var items: [CheckoutAttempt.Item] { [.init(productID: Self.productID, quantity: 2)] }
     private static let productID = "99439f22-5df6-4158-9983-51f596940299"

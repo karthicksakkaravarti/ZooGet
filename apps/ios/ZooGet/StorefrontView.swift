@@ -27,26 +27,28 @@ struct StorefrontView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                deliveryHeader
-                searchField
-                categoryFilters
-                VStack(alignment: .leading, spacing: 12) {
-                    catalogHeading
-                    catalogResults
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    header
+                    deliveryHeader
+                    searchField
+                    categoryFilters
+                    VStack(alignment: .leading, spacing: 12) {
+                        catalogHeading
+                        catalogResults
+                    }
                 }
+                .padding(.horizontal, 18)
+                .padding(.top, 10)
+                .padding(.bottom, 16)
+                .frame(maxWidth: 690)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 10)
-            .padding(.bottom, 16)
-            .frame(maxWidth: 690)
-            .frame(maxWidth: .infinity)
+            .scrollDismissesKeyboard(.interactively)
+            .refreshable { await model.loadCatalog() }
+            basketBar
         }
-        .scrollDismissesKeyboard(.interactively)
-        .refreshable { await model.loadCatalog() }
-        .safeAreaInset(edge: .bottom, spacing: 0) { basketBar }
         .background(Brand.cream.ignoresSafeArea())
         .foregroundStyle(Brand.navy)
         .task(id: scenePhase) {
