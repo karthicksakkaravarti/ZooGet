@@ -51,7 +51,7 @@ jobs:
         working-directory: apps/android
         run: |
           JAVA_HOME="${JAVA_HOME_17_X64:?Missing runner JDK 17}" \
-            ./gradlew --no-daemon :app:assembleDebug
+            ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
           python3 - <<'PY'
           from pathlib import Path
 
@@ -61,7 +61,7 @@ jobs:
               if f'String {key} = "";' not in config:
                   raise SystemExit(f'Expected empty {key} for screenshot capture')
           PY
-      - name: Capture catalog, search, basket and order tracking
+      - name: Verify bilingual storefront, basket and order tracking
         shell: bash
         run: |
           serial=emulator-5554
@@ -102,6 +102,7 @@ jobs:
           python3 .github/scripts/capture-android.py --serial "$serial" --apk "$apk" \
             --sha256 "$apk_digest" --output "$output"
           printf 'Source commit %s\nAPK SHA-256 %s\n' "$GITHUB_SHA" "$apk_digest" > "$output/provenance.txt"
+          printf 'Android source tree %s\n' "$(git rev-parse HEAD:apps/android)" >> "$output/provenance.txt"
           printf 'Device API %s\n' "$(adb -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')" >> "$output/provenance.txt"
           printf 'Offline in-app catalog and order fixtures\n1080 × 1920 original Android frame, 24-bit PNG export\n' >> "$output/provenance.txt"
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
