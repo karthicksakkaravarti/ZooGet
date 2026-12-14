@@ -49,6 +49,12 @@ Sign in to the staging build and choose the delivery address. Search or pick a c
 
 In [Hub Operations](https://zoo-get.vercel.app/operations), open **Products**, edit the SKU, and enter a direct public HTTPS image link in **Product photo URL**. Use an approved photo of the exact item and save. Refresh the iPhone storefront to see the change. Clear the field to remove the catalog photo. The staging build includes illustrative photos for its four sample SKUs.
 
+## Verify the Android storefront
+
+Open the Android sample build on an emulator. Pick a category, search by product name or pack size, and adjust an item using **Add**, **−**, and **+** on its card. Confirm that the sticky basket and the open basket show the same count and item subtotal. Toggle Tamil and relaunch to check that the language and basket are restored. Repeat with larger system text to check the category labels and quantity controls on a narrow screen.
+
+In the configured staging build, sign in and select the delivery bar. Verify the drop-off using precise location, add an address, and check that the basket opens with the same address. Verify that the catalog displays the approved product photo from Hub Operations. Unavailable photos show a placeholder or an illustrative image for the matching staging sample SKU. The app reads catalog photos through `storefront_catalog_v2` and uses the older catalog response when the v2 function is absent.
+
 ## Verify Expo checkout and payment recovery
 
 Use the **ZooGet Expo** comparison app with bundle ID `app.zooget.customer.expo`. For Android, use Node 24, the Android SDK and NDK versions declared by React Native, and the existing emulator. Set the exact staging Supabase URL and publishable key in `apps/mobile/.env.local`. Enable `EXPO_PUBLIC_ENABLE_STAGING_EMAIL_SIGN_IN=1`, `EXPO_PUBLIC_ENABLE_DELIVERY_ADDRESS=1`, and `EXPO_PUBLIC_ENABLE_STAGING_RAZORPAY_CHECKOUT=1`. From `apps/mobile`, run `pnpm exec expo run:android` to generate and launch the custom build. This build includes the native Razorpay module. [Expo development builds](https://docs.expo.dev/develop/development-builds/introduction/) [Razorpay React Native SDK](https://github.com/razorpay/react-native-razorpay)
