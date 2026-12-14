@@ -1,4 +1,7 @@
-begin;
+-- Keep the capture lock, backfill, and schema changes in one statement so the
+-- migration runner can commit them together with its migration history entry.
+do $migration$
+begin
 
 -- Match capture's write lock order before adding the order foreign key and indexes.
 lock table zooget_private.checkout_captures in share row exclusive mode;
@@ -173,4 +176,5 @@ $$;
 revoke all on function public.hub_delivery_deadlines_v1(text, date) from public, anon, authenticated, service_role;
 grant execute on function public.hub_delivery_deadlines_v1(text, date) to authenticated;
 
-commit;
+end;
+$migration$;
