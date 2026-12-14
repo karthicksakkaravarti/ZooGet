@@ -195,6 +195,9 @@ dialog::backdrop { background: rgb(11 34 69 / 55%); }
 .operation-refund-review, .operation-refund-history { display: grid; gap: 8px; }
 .operation-refund-history { list-style: none; margin: 0; padding: 0; }
 .operation-refund-history li { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
+.operation-refund-review h4 { margin: 0; }
+.pilot-refund textarea { min-height: 78px; padding: 8px 10px; border: 1px solid var(--field-border); border-radius: 9px; color: var(--navy); background: var(--paper); font: inherit; font-weight: 400; resize: vertical; }
+.pilot-refund code { overflow-wrap: anywhere; }
 .checkout-control-history { overflow-wrap: anywhere; }
 
 @media (max-width: 1000px) {

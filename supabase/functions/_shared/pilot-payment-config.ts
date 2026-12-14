@@ -32,8 +32,7 @@ export function pilotPaymentProject(env: Environment): Pick<PilotPaymentConfig, 
   return { databaseUrl, serviceRoleKey };
 }
 
-export function pilotPaymentConfig(env: Environment): PilotPaymentConfig | null {
-  if (env('ZOOGET_ENABLE_RAZORPAY_PILOT_PAYMENTS') !== '1') return null;
+export function pilotRazorpayConfig(env: Environment): PilotPaymentConfig | null {
   const project = pilotPaymentProject(env);
   const anonKey = defaultApiKey(env('SUPABASE_PUBLISHABLE_KEYS'), /^sb_publishable_[A-Za-z0-9_-]+$/) ?? env('SUPABASE_ANON_KEY');
   const keyId = env('RAZORPAY_LIVE_KEY_ID');
@@ -46,10 +45,15 @@ export function pilotPaymentConfig(env: Environment): PilotPaymentConfig | null 
   return { ...project, anonKey, razorpay: { keyId, keySecret } };
 }
 
+export function pilotPaymentConfig(env: Environment): PilotPaymentConfig | null {
+  return env('ZOOGET_ENABLE_RAZORPAY_PILOT_PAYMENTS') === '1' ? pilotRazorpayConfig(env) : null;
+}
+
 export function pilotPaymentRpc(
   config: Pick<PilotPaymentConfig, 'databaseUrl' | 'serviceRoleKey'>, fetcher: typeof fetch,
   name: 'pilot_checkout_payment_attempt_v1' | 'pilot_bind_checkout_payment_v1' |
-    'pilot_record_checkout_capture_v1' | 'pilot_receive_razorpay_capture_v1',
+    'pilot_record_checkout_capture_v1' | 'pilot_receive_razorpay_capture_v1' |
+    'pilot_capture_refund_v1' | 'record_pilot_capture_refund_v1',
   body: Record<string, unknown>
 ) {
   const { databaseUrl, serviceRoleKey } = config;

@@ -1,5 +1,5 @@
 import { fetchJson, PaymentFault, record } from './payment-http.ts';
-import { providerPaymentId, testKeyId, type RazorpayConfig } from './razorpay.ts';
+import { liveKeyId, providerOrderId, providerPaymentId, testKeyId, type RazorpayConfig } from './razorpay.ts';
 
 export const providerRefundId = /^rfnd_[A-Za-z0-9]{1,64}$/;
 export const refundReceipt = /^[A-Za-z0-9_-]{10,40}$/;
@@ -137,4 +137,85 @@ export async function reconcileTestRefund(
     throw pending();
   }
   return verifyRefund(created, attempt);
+}
+
+type PilotRefundAttempt = RefundAttempt & { orderId: string; idempotencyKey: string };
+
+function needsReview() {
+  return new PaymentFault(409, 'refund_needs_review');
+}
+
+export async function reconcilePilotCaptureRefund(
+  config: Pick<RazorpayConfig, 'keyId' | 'keySecret'>,
+  fetcher: typeof fetch,
+  attempt: PilotRefundAttempt,
+  authorizeSubmission?: () => Promise<boolean>
+) {
+  if (!liveKeyId.test(config.keyId) || !providerPaymentId.test(attempt.paymentId) ||
+      !providerOrderId.test(attempt.orderId) || !refundReceipt.test(attempt.receipt) ||
+      attempt.idempotencyKey !== attempt.receipt || (attempt.refundId !== null && !providerRefundId.test(attempt.refundId)) ||
+      !Number.isSafeInteger(attempt.amountPaise) || attempt.amountPaise < 100) {
+    throw pending();
+  }
+
+  const paymentUrl = `https://api.razorpay.com/v1/payments/${attempt.paymentId}`;
+  const Authorization = `Basic ${btoa(`${config.keyId}:${config.keySecret}`)}`;
+
+  async function get(path = '') {
+    const { response, data } = await fetchJson(fetcher, `${paymentUrl}${path}`, {
+      headers: { Authorization }, redirect: 'error'
+    });
+    if (!response.ok || !data) throw pending();
+    return data;
+  }
+
+  function verifiedRefund(data: unknown) {
+    try {
+      return verifyRefund(data, attempt);
+    } catch {
+      throw needsReview();
+    }
+  }
+
+  async function findExisting() {
+    const { items } = record(await get('/refunds?count=100'));
+    if (!Array.isArray(items) || items.length > 100) throw pending();
+    if (items.length === 0) return null;
+    // Any other refund could account for some or all of the captured money.
+    if (items.length !== 1) throw needsReview();
+    return verifiedRefund(items[0]);
+  }
+
+  const payment = record(await get());
+  const { id, entity, order_id, amount, amount_refunded, currency, captured, status } = payment;
+  if (id !== attempt.paymentId || entity !== 'payment' || order_id !== attempt.orderId || amount !== attempt.amountPaise ||
+      currency !== 'INR' || captured !== true || (status !== 'captured' && status !== 'refunded') ||
+      typeof amount_refunded !== 'number' || !Number.isSafeInteger(amount_refunded) ||
+      amount_refunded < 0 || amount_refunded > attempt.amountPaise) {
+    throw needsReview();
+  }
+
+  if (attempt.refundId) return verifiedRefund(await get(`/refunds/${attempt.refundId}`));
+  const existing = await findExisting();
+  if (existing || !authorizeSubmission) return existing;
+  // A balance change can precede visibility of the corresponding refund in the provider list.
+  if (status !== 'captured' || amount_refunded !== 0) throw pending();
+  if (!await authorizeSubmission()) return null;
+
+  let created: unknown;
+  try {
+    const { response, data } = await fetchJson(fetcher, `${paymentUrl}/refund`, {
+      method: 'POST',
+      headers: { Authorization, 'Content-Type': 'application/json', 'X-Refund-Idempotency': attempt.idempotencyKey },
+      body: JSON.stringify({ amount: attempt.amountPaise, speed: 'normal', receipt: attempt.receipt }),
+      redirect: 'error'
+    });
+    if (!response.ok || !data) throw pending();
+    created = data;
+  } catch {
+    const recovered = await findExisting();
+    if (recovered) return recovered;
+    throw pending();
+  }
+  return verifiedRefund(created);
 }

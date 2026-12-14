@@ -86,6 +86,14 @@ Use the approved Supabase origin for `ZOOGET_PILOT_RAZORPAY_SUPABASE_URL`. The c
 
 Before enabling a paid pilot, verify the customer checkout handoff, approved finance configuration, late and unmatched payment handling, refunds, settlements, and the signed customer builds. The current Basket screens still show payment as unavailable in the pilot flow.
 
+### Pilot payment exceptions and capture refunds
+
+Migrations `20261210003000_production_pilot_payment_review.sql` and `20261210003100_production_pilot_capture_refunds.sql` add the **Pilot payment exceptions** tab for active Ramanathapuram city-center admins on the configured pilot build. A case shows the capture, webhook receipt, conflicting evidence, and replay history under one reference. After checking the matching order, an admin can retry the original verified receipt for an unmatched capture. A conflicting case requires investigation before any new refund submission.
+
+For an eligible late or extra capture, review the full INR amount, enter a reason, and confirm the refund to the original payment method. ZooGet records the approved amount and attempt before contacting Razorpay. **Check refund status** reconciles provider evidence without submitting a refund. After an interrupted submission, reopen the case and explicitly retry with its recorded attempt and reason. The case resolves when an exact provider refund is verified as processed. The audit records the initiating admin and verified state transitions. [Razorpay normal refunds](https://razorpay.com/docs/api/refunds/create-normal)
+
+`pilot-capture-refund` uses the approved `ZOOGET_PILOT_RAZORPAY_SUPABASE_URL`, the live Razorpay credentials and the dedicated `ZOOGET_ENABLE_RAZORPAY_PILOT_CAPTURE_REFUNDS=1` setting. Keep that setting unset during staging rehearsals. Before paid rollout, verify the refund operator workflow and settlement reconciliation with finance.
+
 ### Sandbox checkout and orders
 
 Apply the migrations through `20261210000700_staging_razorpay_checkout.sql` and deploy `checkout-payment` and `razorpay-webhook` to the ZooGet staging project. In the Razorpay dashboard's **Test Mode**, generate the API key and create a webhook for `payment.captured` at `https://ylmsejecbgavymaqscjt.supabase.co/functions/v1/razorpay-webhook`. Use a separate signing secret for the webhook. Verify that test payments are captured automatically.

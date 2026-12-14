@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import {
-  createStorefrontClient, formatPrice, FulfillmentError, ProductRecallError, StockDiscrepancyError,
+  createStorefrontClient, formatPrice, FulfillmentError, isPilotCheckoutQuoteEnabled, ProductRecallError, StockDiscrepancyError,
   type DeliveryReassignmentRequest, type FulfillmentAction, type FulfillmentErrorCode, type FulfillmentOrder, type FulfillmentRequest,
   type HubFulfillment, type Language, type PickedLotConfirmation, type StockDiscrepancyRequest
 } from "@zooget/core";
@@ -17,6 +17,8 @@ import { ItemRefundWorkspace, itemRefundCopy } from "./operation-item-refunds";
 import { OperationsOverview, operationsOverviewCopy } from "./operation-overview";
 import { PaymentReview, paymentReviewCopy } from "./operation-payment-review";
 import { PaymentReconciliationPanel, paymentReconciliationCopy } from "./operation-payment-reconciliation";
+import { PilotPaymentExceptions } from "./operation-pilot-payment-exceptions";
+import { pilotPaymentCopy } from "./operation-pilot-payment-copy";
 import { RiderReplacement, riderReplacementCopy } from "./operation-rider-replacement";
 import { OrderSupportQueue } from "./operation-order-support";
 import { orderAftercareCopy } from "./order-aftercare";
@@ -31,6 +33,7 @@ const authClient = url && publishableKey ? createClient(url, publishableKey, {
 }) : null;
 const hubSlug = "ramanathapuram-city-center";
 const isStaging = url?.replace(/\/$/, "") === "https://ylmsejecbgavymaqscjt.supabase.co";
+const pilotPaymentExceptionsEnabled = isPilotCheckoutQuoteEnabled(url, process.env.NEXT_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL);
 const allowStaffEmail = process.env.NEXT_PUBLIC_ENABLE_STAGING_STAFF_EMAIL === "true" &&
   (isStaging ||
     (process.env.NODE_ENV === "development" && /^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/?$/.test(url ?? "")));
@@ -343,7 +346,7 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   const [access, setAccess] = useState<"loading" | "admin" | "staff" | "error">("loading");
   const [section, setSection] = useState<
     "overview" | "catalog" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview" |
-    "paymentReconciliation" | "stockDiscrepancies" | "productRecalls" | "orderSupport" | "checkoutControls"
+    "paymentReconciliation" | "pilotPaymentExceptions" | "stockDiscrepancies" | "productRecalls" | "orderSupport" | "checkoutControls"
   >("catalog");
   const [attempt, setAttempt] = useState(0);
   const labels = workspaceCopy[language];
@@ -391,6 +394,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
     content = <PaymentReview storefront={storefront} accessToken={session.access_token} language={language} />;
   } else if (access === "admin" && isStaging && section === "paymentReconciliation") {
     content = <PaymentReconciliationPanel storefront={storefront} accessToken={session.access_token} language={language} />;
+  } else if (access === "admin" && pilotPaymentExceptionsEnabled && section === "pilotPaymentExceptions") {
+    content = <PilotPaymentExceptions client={authClient} hubSlug={hubSlug} language={language} />;
   } else if (access === "admin" && isStaging && section === "orderSupport") {
     content = <OrderSupportQueue storefront={storefront} accessToken={session.access_token} language={language} />;
   } else if (access === "admin" && isStaging && section === "stockDiscrepancies") {
@@ -417,6 +422,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         onClick={() => setSection("paymentReview")}>{paymentReviewCopy[language].title}</button>}
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "paymentReconciliation"}
         onClick={() => setSection("paymentReconciliation")}>{paymentReconciliationCopy[language].title}</button>}
+      {pilotPaymentExceptionsEnabled && <button type="button" className="quiet" aria-pressed={section === "pilotPaymentExceptions"}
+        onClick={() => setSection("pilotPaymentExceptions")}>{pilotPaymentCopy[language].title}</button>}
       {isStaging && <button id="staff-section-orderSupport" type="button" className="quiet" aria-pressed={section === "orderSupport"}
         onClick={() => setSection("orderSupport")}>{orderAftercareCopy[language].support}</button>}
       {isStaging && <button id="staff-section-stockDiscrepancies" type="button" className="quiet" aria-pressed={section === "stockDiscrepancies"}
