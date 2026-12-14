@@ -18,6 +18,7 @@ val stagingTestCheckout = providers.environmentVariable("ZOOGET_ENABLE_STAGING_T
 val stagingRazorpayCheckout = providers.environmentVariable("ZOOGET_ENABLE_STAGING_RAZORPAY_CHECKOUT").orNull == "1"
 val pilotRazorpayCheckout = providers.environmentVariable("ZOOGET_ENABLE_RAZORPAY_PILOT_CHECKOUT").orNull == "1"
 val pilotOrderAftercare = providers.environmentVariable("ZOOGET_ENABLE_PILOT_ORDER_AFTERCARE").orNull == "1"
+val pilotOrderCancellation = providers.environmentVariable("ZOOGET_ENABLE_PILOT_ORDER_CANCELLATIONS").orNull == "1"
 val razorpaySdkEnabled = stagingRazorpayCheckout || (pilotRazorpayCheckout && supabaseKey.isNotEmpty() &&
     supabaseUrl == pilotQuoteSupabaseUrl && supabaseUrl != "https://ylmsejecbgavymaqscjt.supabase.co" &&
     Regex("https://[a-z0-9]{20}\\.supabase\\.co").matches(supabaseUrl))
@@ -57,6 +58,7 @@ android {
         buildConfigField("boolean", "ENABLE_STAGING_RAZORPAY_CHECKOUT", stagingRazorpayCheckout.toString())
         buildConfigField("boolean", "ENABLE_RAZORPAY_PILOT_CHECKOUT", pilotRazorpayCheckout.toString())
         buildConfigField("boolean", "ENABLE_PILOT_ORDER_AFTERCARE", pilotOrderAftercare.toString())
+        buildConfigField("boolean", "ENABLE_PILOT_ORDER_CANCELLATIONS", pilotOrderCancellation.toString())
         manifestPlaceholders["razorpayCheckoutEnabled"] = razorpaySdkEnabled
         manifestPlaceholders["razorpayStartupMarker"] = if (razorpaySdkEnabled) "androidx.startup" else "disabled"
     }

@@ -474,6 +474,9 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
     internal suspend fun loadOrders(): List<CustomerOrder> =
         withOrderCredential { client, token -> client.orders(token) }
 
+    internal suspend fun updatePilotCancellation(order: CustomerOrder, submit: Boolean) =
+        withOrderCredential { client, token -> client.updatePilotCancellation(order, submit, token) }
+
     internal suspend fun loadDeliveryPin(order: CustomerOrder): String? {
         require(order.status == CustomerOrderStatus.OutForDelivery)
         return withOrderCredential { client, token -> client.deliveryPin(order.id, token) }

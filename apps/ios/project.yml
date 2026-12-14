@@ -46,6 +46,7 @@ targets:
         ZooGetDeliveryAddress: $(ZOOGET_ENABLE_DELIVERY_ADDRESS)
         ZooGetPilotQuoteProjectURL: $(ZOOGET_PILOT_QUOTE_SUPABASE_URL)
         ZooGetPilotOrderAftercare: $(ZOOGET_ENABLE_PILOT_ORDER_AFTERCARE)
+        ZooGetPilotOrderCancellation: $(ZOOGET_ENABLE_PILOT_ORDER_CANCELLATIONS)
         ZooGetRazorpayPilotCheckout: $(ZOOGET_ENABLE_RAZORPAY_PILOT_CHECKOUT)
         UILaunchScreen:
           UIColorName: LaunchBackground

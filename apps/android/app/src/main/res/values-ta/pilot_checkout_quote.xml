@@ -5,6 +5,7 @@
     <string name="pilot_quote_tax_included">ஏற்கெனவே சேர்க்கப்பட்ட வரி</string>
     <string name="pilot_quote_tax_additional">கூடுதல் வரி</string>
     <string name="pilot_quote_payable">செலுத்த வேண்டிய மொத்தம்</string>
+    <string name="pilot_quote_cancellation_terms">பொருட்களை எடுக்கத் தொடங்கும் முன் ரத்து செய்தால் செலுத்திய முழுத் தொகையும் திருப்பித் தரப்படும்.</string>
     <string name="pilot_quote_accept">விலை விவரத்தை ஏற்கவும்</string>
     <string name="pilot_quote_accepted">விலை விவரம் ஏற்கப்பட்டது.</string>
     <string name="pilot_quote_loading">செலுத்த வேண்டிய தொகை கணக்கிடப்படுகிறது…</string>

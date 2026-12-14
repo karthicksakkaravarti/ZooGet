@@ -40,6 +40,13 @@ struct PilotCheckoutQuoteView: View {
                 LabeledContent(copy.total, value: language.price(quote.payablePaise))
                     .font(.headline)
                     .accessibilityIdentifier("pilot-quote-payable")
+                if quote.cancellationPolicyRevision != nil {
+                    Text(language == .tamil
+                        ? "பொருட்களை எடுக்கத் தொடங்கும் முன் ரத்து செய்தால் செலுத்திய முழுத் தொகையும் திருப்பித் தரப்படும்."
+                        : "Cancel before picking starts for a full refund.")
+                        .font(.footnote)
+                        .foregroundStyle(Brand.muted)
+                }
             } else {
                 LabeledContent(language.copy.subtotal, value: language.price(reservation.subtotalPaise))
             }

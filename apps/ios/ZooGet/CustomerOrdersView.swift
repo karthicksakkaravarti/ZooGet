@@ -206,13 +206,15 @@ struct CustomerOrdersView: View {
                 ToolbarItem(placement: .topBarTrailing) { refreshButton }
             }
         }
-        .alert(cancellationCopy.confirmTitle, isPresented: $cancelConfirmationPresented, presenting: model.order(id)) { order in
+        .alert(model.order(id)?.usesPilotCancellation == true
+            ? language.paidCancelConfirmationTitle : cancellationCopy.confirmTitle,
+            isPresented: $cancelConfirmationPresented, presenting: model.order(id)) { order in
             Button(cancellationCopy.keep, role: .cancel) {}
-            Button(cancellationCopy.confirm, role: .destructive) {
+            Button(order.usesPilotCancellation ? cancellationCopy.cancelOrder : cancellationCopy.confirm, role: .destructive) {
                 Task { await model.updateCancellation(for: order.id, action: .cancel) }
             }
-        } message: { _ in
-            Text(cancellationCopy.confirmNote)
+        } message: { order in
+            Text(order.fullRefundAmountPaise.map(language.paidCancelConfirmation) ?? cancellationCopy.confirmNote)
         }
         .sheet(isPresented: $aftercarePresented) {
             CustomerOrderAftercareView(orderID: id, model: model, language: language)
@@ -277,19 +279,28 @@ struct CustomerOrdersView: View {
     @ViewBuilder
     private func cancellationDetails(_ order: CustomerOrder) -> some View {
         if let refund = order.refund {
-            Text(language.refundStatus(refund.status)).font(.headline)
+            Text(language.refundStatus(refund.status, pilot: order.usesPilotCancellation)).font(.headline)
                 .accessibilityIdentifier("order-refund-status")
             if refund.amountPaise > 0 {
-                LabeledContent(cancellationCopy.amount, value: language.price(refund.amountPaise))
+                LabeledContent(order.usesPilotCancellation ? language.paidRefundAmount : cancellationCopy.amount,
+                               value: language.price(refund.amountPaise))
                     .accessibilityIdentifier("order-refund-amount")
             }
-            if refund.status == .pending {
+            if refund.status == .pending || (order.usesPilotCancellation && refund.status == .needsReview) {
                 Button(cancellationCopy.checkStatus) {
                     Task { await model.updateCancellation(for: order.id, action: .status) }
                 }
                 .buttonStyle(Brand.Action(fill: Brand.goldWash))
                 .disabled(model.isUpdatingCancellation || model.isRefreshing)
                 .accessibilityIdentifier("check-order-refund")
+                if order.usesPilotCancellation && refund.status == .pending {
+                    Button(language.continuePaidRefund) {
+                        Task { await model.updateCancellation(for: order.id, action: .cancel) }
+                    }
+                    .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                    .disabled(model.isUpdatingCancellation || model.isRefreshing)
+                    .accessibilityIdentifier("continue-order-refund")
+                }
             }
         } else if model.canCancel(order) {
             Button(cancellationCopy.cancelOrder) { cancelConfirmationPresented = true }
@@ -304,7 +315,8 @@ struct CustomerOrdersView: View {
             case .checking:
                 ProgressView(cancellationCopy.checking)
             case .noLongerAvailable, .unavailable, .uncertain:
-                Text(language.cancellationFeedback(feedback)).font(.footnote).foregroundStyle(Brand.muted)
+                Text(language.cancellationFeedback(feedback, pilot: order.usesPilotCancellation))
+                    .font(.footnote).foregroundStyle(Brand.muted)
                     .accessibilityIdentifier("order-cancellation-message")
             }
         }
@@ -496,15 +508,44 @@ extension Language {
         }
     }
 
-    fileprivate func refundStatus(_ status: CustomerOrderRefund.Status) -> String {
-        switch (self, status) {
+    fileprivate var paidCancelConfirmationTitle: String {
+        self == .tamil ? "இந்த ஆர்டரை ரத்து செய்யவா?" : "Cancel this order?"
+    }
+
+    fileprivate var paidRefundAmount: String {
+        self == .tamil ? "திருப்பித் தரும் தொகை" : "Refund amount"
+    }
+
+    fileprivate var continuePaidRefund: String {
+        self == .tamil ? "திருப்புத் தொகையைத் தொடர்" : "Continue refund"
+    }
+
+    fileprivate func paidCancelConfirmation(_ amount: Int) -> String {
+        self == .tamil
+            ? "பொருட்களை எடுக்கத் தொடங்கும் முன் ரத்து செய்தால் \(price(amount)) அசல் கட்டண முறைக்குத் திருப்பிக் கோரப்படும்."
+            : "If picking has yet to start, ZooGet will request a refund of \(price(amount)) to your original payment method."
+    }
+
+    fileprivate func refundStatus(_ status: CustomerOrderRefund.Status, pilot: Bool = false) -> String {
+        if pilot {
+            return switch (self, status) {
+            case (.english, .pending): "Refund pending"
+            case (.english, .processed): "Refund processed"
+            case (.english, .failed), (.english, .needsReview): "Refund needs review"
+            case (.tamil, .pending): "திருப்புத் தொகை நிலுவையில் உள்ளது"
+            case (.tamil, .processed): "தொகை திருப்பித் தரப்பட்டது"
+            case (.tamil, .failed), (.tamil, .needsReview): "திருப்புத் தொகையை ஆய்வு செய்ய வேண்டும்"
+            case (_, .notRequired): price(0)
+            }
+        }
+        return switch (self, status) {
         case (.english, .pending): "Test refund pending"
         case (.english, .processed): "Test refund complete"
-        case (.english, .failed): "Test refund needs review"
+        case (.english, .failed), (.english, .needsReview): "Test refund needs review"
         case (.english, .notRequired): "Payment collected ₹0"
         case (.tamil, .pending): "சோதனைத் தொகை திருப்பித் தர நிலுவையில் உள்ளது"
         case (.tamil, .processed): "சோதனைத் தொகை திருப்பித் தரப்பட்டது"
-        case (.tamil, .failed): "சோதனைத் தொகையைத் திருப்பித் தர ஆய்வு தேவை"
+        case (.tamil, .failed), (.tamil, .needsReview): "சோதனைத் தொகையைத் திருப்பித் தர ஆய்வு தேவை"
         case (.tamil, .notRequired): "பெறப்பட்ட கட்டணம் ₹0"
         }
     }
@@ -517,17 +558,19 @@ extension Language {
         }
     }
 
-    fileprivate func cancellationFeedback(_ feedback: CustomerOrdersModel.CancellationFeedback) -> String {
+    fileprivate func cancellationFeedback(_ feedback: CustomerOrdersModel.CancellationFeedback, pilot: Bool = false) -> String {
         switch (self, feedback) {
         case (.english, .cancelling): cancellationCopy.cancelling
         case (.english, .checking): cancellationCopy.checking
         case (.english, .noLongerAvailable): "The order status changed. Refresh for the latest details."
-        case (.english, .unavailable): "Test cancellation and refund checks are currently unavailable."
+        case (.english, .unavailable): pilot ? "Cancellation and refund checks are currently unavailable."
+            : "Test cancellation and refund checks are currently unavailable."
         case (.english, .uncertain): "Refresh the order to check the result before trying again."
         case (.tamil, .cancelling): cancellationCopy.cancelling
         case (.tamil, .checking): cancellationCopy.checking
         case (.tamil, .noLongerAvailable): "ஆர்டரின் நிலை மாறிவிட்டது. சமீபத்திய விவரங்களைப் பார்க்க புதுப்பிக்கவும்."
-        case (.tamil, .unavailable): "சோதனை ஆர்டர் ரத்தும், கட்டணத் திருப்பு நிலைச் சரிபார்ப்பும் தற்போது கிடைக்கவில்லை."
+        case (.tamil, .unavailable): pilot ? "ஆர்டர் ரத்தும், திருப்புத் தொகை நிலைச் சரிபார்ப்பும் தற்போது கிடைக்கவில்லை."
+            : "சோதனை ஆர்டர் ரத்தும், கட்டணத் திருப்பு நிலைச் சரிபார்ப்பும் தற்போது கிடைக்கவில்லை."
         case (.tamil, .uncertain): "மீண்டும் முயலும் முன் முடிவைக் காண ஆர்டரைப் புதுப்பிக்கவும்."
         }
     }

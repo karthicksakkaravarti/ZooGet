@@ -5,6 +5,7 @@
     <string name="pilot_quote_tax_included">Tax already included</string>
     <string name="pilot_quote_tax_additional">Additional tax</string>
     <string name="pilot_quote_payable">Total payable</string>
+    <string name="pilot_quote_cancellation_terms">Cancel before picking starts for a full refund.</string>
     <string name="pilot_quote_accept">Accept quote</string>
     <string name="pilot_quote_accepted">Quote accepted.</string>
     <string name="pilot_quote_loading">Getting your checkout total…</string>

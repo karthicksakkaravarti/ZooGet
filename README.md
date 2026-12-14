@@ -175,6 +175,14 @@ Migration `20261210003300_production_pilot_order_aftercare.sql` adds paid-pilot 
 
 Use `NEXT_PUBLIC_ENABLE_PILOT_ORDER_AFTERCARE=true` for the approved web build, `EXPO_PUBLIC_ENABLE_PILOT_ORDER_AFTERCARE=1` for Expo, or `ZOOGET_ENABLE_PILOT_ORDER_AFTERCARE=1` for native iOS or Android. Each switch requires the exact approved pilot Supabase origin already used for quotes. Leave the switches off on staging. The receipt uses the original verified capture. Paid cancellations and order refunds require an approved policy and independently verified refund evidence.
 
+### Paid pilot cancellation and full refunds
+
+Migration `20261210003400_production_pilot_order_cancellation.sql` adds a private cancellation policy. It pins an approved revision at quote issuance and allows cancellation before picking. The full refund uses the verified accepted amount, including delivery and tax, and returns to the original payment method. Publish customer-facing terms and obtain finance and operations approval before activating a revision in the designated project. The migration seeds no active revisions.
+
+On the exact pilot build, enable aftercare and set `NEXT_PUBLIC_ENABLE_PILOT_ORDER_CANCELLATIONS=true` for web, `EXPO_PUBLIC_ENABLE_PILOT_ORDER_CANCELLATIONS=1` for Expo, or `ZOOGET_ENABLE_PILOT_ORDER_CANCELLATIONS=1` for native builds. The `pilot-order-cancellation` Edge Function has a separate live switch, `ZOOGET_ENABLE_RAZORPAY_PILOT_ORDER_CANCELLATIONS=1`. Leave these switches off on staging. An interrupted response can be reconciled from Orders. Customers can check the current refund or continue the same pending request.
+
+The cancellation transaction competes for the same order lock as picking. It restores sellable stock only after verifying the original lot and records withheld items in **Pilot cancellations**. Razorpay retries keep the original refund identity and amount. Only verified processed refunds count toward settlement, and conflicting captures require review. [Razorpay normal refund API](https://razorpay.com/docs/api/refunds/create-normal)
+
 In [Hub Operations](https://zoo-get.vercel.app/operations), open **Order support** as a hub admin. Use the order and case references to review the issue. Mark the case resolved after handling it, then verify the new status after refreshing the customer receipt. Payment adjustments use the existing refund workflows. [iPhone test steps](docs/native-apps.md#verify-a-staging-receipt-and-support-case)
 
 ### Staging checkout pause and reopen

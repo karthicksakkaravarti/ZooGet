@@ -165,8 +165,8 @@ export async function reconcilePilotCaptureRefund(
     const { response, data } = await fetchJson(fetcher, `${paymentUrl}${path}`, {
       headers: { Authorization }, redirect: 'error'
     });
-    if (!response.ok || !data) throw pending();
-    return data;
+    if (!response.ok || !data || typeof data !== 'object' || Array.isArray(data)) throw pending();
+    return data as Record<string, unknown>;
   }
 
   function verifiedRefund(data: unknown) {
@@ -178,7 +178,7 @@ export async function reconcilePilotCaptureRefund(
   }
 
   async function findExisting() {
-    const { items } = record(await get('/refunds?count=100'));
+    const { items } = await get('/refunds?count=100');
     if (!Array.isArray(items) || items.length > 100) throw pending();
     if (items.length === 0) return null;
     // Any other refund could account for some or all of the captured money.
@@ -186,7 +186,7 @@ export async function reconcilePilotCaptureRefund(
     return verifiedRefund(items[0]);
   }
 
-  const payment = record(await get());
+  const payment = await get();
   const { id, entity, order_id, amount, amount_refunded, currency, captured, status } = payment;
   if (id !== attempt.paymentId || entity !== 'payment' || order_id !== attempt.orderId || amount !== attempt.amountPaise ||
       currency !== 'INR' || captured !== true || (status !== 'captured' && status !== 'refunded') ||

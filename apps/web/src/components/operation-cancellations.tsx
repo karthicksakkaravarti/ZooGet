@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatPrice, type CancellationRefund, type Language, type createStorefrontClient } from "@zooget/core";
+import { formatPrice, type CancellationRefund, type HubPilotCancellationRefund, type Language, type createStorefrontClient } from "@zooget/core";
+import { pilotCancellationCopy } from "./pilot-cancellation-copy";
 
 export const cancellationCopy = {
   en: {
@@ -20,14 +21,37 @@ export const cancellationCopy = {
   }
 };
 
-type Ledger = { state: "loading" | "failed" } | { state: "ready"; refunds: CancellationRefund[] };
+export const pilotCancellationReportCopy = {
+  en: {
+    title: "Pilot cancellations", empty: "No paid pilot orders have been cancelled.",
+    withheld: "Items withheld from sellable stock",
+    reasons: {
+      missing_lot: "Original lot missing", quantity_mismatch: "Lot quantity mismatch", lot_retired: "Lot retired",
+      lot_recalled: "Lot recalled", catalog_disabled: "Listing disabled", capacity_conflict: "Stock capacity conflict"
+    }
+  },
+  ta: {
+    title: "முன்னோட்ட ஆர்டர் ரத்துகள்", empty: "கட்டணம் செலுத்திய முன்னோட்ட ஆர்டர்கள் எதுவும் ரத்து செய்யப்படவில்லை.",
+    withheld: "விற்பனை இருப்பில் சேர்க்கப்படாத பொருட்கள்",
+    reasons: {
+      missing_lot: "அசல் தொகுதி இல்லை", quantity_mismatch: "தொகுதி எண்ணிக்கை பொருந்தவில்லை", lot_retired: "தொகுதி ஓய்வுபெற்றது",
+      lot_recalled: "தொகுதி திரும்பப் பெறப்பட்டது", catalog_disabled: "பொருள் பட்டியல் முடக்கப்பட்டது", capacity_conflict: "இருப்புத் திறன் முரண்பாடு"
+    }
+  }
+};
 
-export function CancellationLedger({ storefront, accessToken, language }: {
+type Ledger = { state: "loading" | "failed" } |
+  { state: "ready"; refunds: (CancellationRefund | HubPilotCancellationRefund)[] };
+
+export function CancellationLedger({ storefront, accessToken, language, pilot = false }: {
   storefront: ReturnType<typeof createStorefrontClient>;
   accessToken: string;
   language: Language;
+  pilot?: boolean;
 }) {
   const copy = cancellationCopy[language];
+  const report = pilotCancellationReportCopy[language];
+  const paidCopy = pilotCancellationCopy[language];
   const [ledger, setLedger] = useState<Ledger>({ state: "loading" });
   const [revision, setRevision] = useState(0);
   const date = new Intl.DateTimeFormat(language === "ta" ? "ta-IN" : "en-IN", {
@@ -36,33 +60,40 @@ export function CancellationLedger({ storefront, accessToken, language }: {
 
   useEffect(() => {
     let active = true;
-    void storefront.getHubCancellationRefunds(accessToken).then((refunds) => {
+    const load = pilot ? storefront.getHubPilotCancellationRefunds(accessToken) : storefront.getHubCancellationRefunds(accessToken);
+    void load.then((refunds) => {
       if (active) setLedger({ state: "ready", refunds });
     }, () => {
       if (active) setLedger({ state: "failed" });
     });
     return () => { active = false; };
-  }, [storefront, accessToken, revision]);
+  }, [storefront, accessToken, revision, pilot]);
 
-  return <section className="operation-queue" aria-label={copy.title} aria-busy={ledger.state === "loading"}>
+  return <section className="operation-queue" aria-label={pilot ? report.title : copy.title} aria-busy={ledger.state === "loading"}>
     <button type="button" className="quiet" disabled={ledger.state === "loading"} onClick={() => {
       setLedger({ state: "loading" });
       setRevision(value => value + 1);
     }}>{copy.refresh}</button>
     {ledger.state === "loading" && <p role="status">{copy.loading}</p>}
     {ledger.state === "failed" && <p className="error" role="alert">{copy.error}</p>}
-    {ledger.state === "ready" && (ledger.refunds.length === 0 ? <p>{copy.empty}</p> :
+    {ledger.state === "ready" && (ledger.refunds.length === 0 ? <p>{pilot ? report.empty : copy.empty}</p> :
       <ul className="operation-list">
         {ledger.refunds.map(refund => <li className="operation-card" key={refund.orderId}>
           <div className="operation-card-heading">
-            <h2>{copy.statuses[refund.status]}
+            <h2>{"withheldItems" in refund ? paidCopy.statuses[refund.status] : copy.statuses[refund.status]}
               <span className="order-id">#{refund.orderId.slice(0, 8).toUpperCase()}</span>
             </h2>
             <time dateTime={refund.cancelledAt}>{date.format(new Date(refund.cancelledAt))}</time>
           </div>
           {refund.amountPaise > 0 && <div className="order-total">
-            <span>{copy.amount}</span><strong>{formatPrice(refund.amountPaise, language)}</strong>
+            <span>{pilot ? paidCopy.refundAmount : copy.amount}</span><strong>{formatPrice(refund.amountPaise, language)}</strong>
           </div>}
+          {"withheldItems" in refund && refund.withheldItems.length > 0 && <>
+            <h3>{report.withheld}</h3>
+            <ul>{refund.withheldItems.map(item => <li key={item.productId}>
+              <span className="order-id">{item.productId}</span> × {item.quantity} · {report.reasons[item.reason]}
+            </li>)}</ul>
+          </>}
         </li>)}
       </ul>)}
   </section>;

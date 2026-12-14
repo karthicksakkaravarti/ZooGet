@@ -123,6 +123,10 @@ dialog::backdrop { background: rgb(11 34 69 / 55%); }
 .order-list ul > li, .order-total { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; line-height: 1.5; }
 .order-total { margin-top: 7px; }
 .order-refresh { margin-top: 14px; }
+.pilot-cancellation { display: grid; justify-items: start; gap: 7px; }
+.pilot-cancellation:not(:empty) { margin-top: 8px; }
+.pilot-cancellation-confirmation { background: var(--cream); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.pilot-cancellation-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .delivery-pin { display: grid; justify-items: start; gap: 7px; margin-top: 12px; }
 .delivery-pin strong { font-variant-numeric: tabular-nums; letter-spacing: .12em; }
 

@@ -94,6 +94,30 @@ test("checkout explicitly accepts a specific quote and can subsequently retrieve
   assert.deepEqual(JSON.parse(String(options.body)), { p_reservation_id: quote.reservation_id, p_quote_id: quote.quote_id });
 });
 
+test("the policy pinned at quote issuance stays part of the terms accepted by the buyer", async context => {
+  let response: unknown = { ...quote, cancellation_policy_revision: otherId, full_cancellation_before_picking: true };
+  context.mock.method(globalThis, "fetch", async () => Response.json(response));
+  const offer = await storefront.getCheckoutQuote(quote.reservation_id, accessToken);
+  assert.equal(offer.cancellationPolicyRevision, otherId);
+  assert.equal(offer.fullCancellationBeforePicking, true);
+  assert.equal(quoteAcceptanceMatchesOffer(offer, { ...offer, acceptedAt }), true);
+  assert.equal(quoteAcceptanceMatchesOffer(offer, { ...offer, acceptedAt,
+    cancellationPolicyRevision: quote.pricing_revision }), false);
+  assert.equal(quoteAcceptanceMatchesOffer(offer, { ...displayed, acceptedAt }), false);
+  assert.equal(quoteAcceptanceMatchesOffer(displayed, { ...displayed, acceptedAt,
+    cancellationPolicyRevision: null, fullCancellationBeforePicking: false }), true);
+
+  for (const fields of [
+    { cancellation_policy_revision: otherId },
+    { cancellation_policy_revision: otherId, full_cancellation_before_picking: false },
+    { cancellation_policy_revision: null, full_cancellation_before_picking: true },
+    { cancellation_policy_revision: "unverified-policy", full_cancellation_before_picking: true }
+  ]) {
+    response = { ...quote, ...fields };
+    await assert.rejects(storefront.getCheckoutQuote(quote.reservation_id, accessToken), { code: "unknown" });
+  }
+});
+
 test("quote totals permit integer-paise boundaries and include tax only as information", async (context) => {
   const boundary = {
     ...quote, merchandise_paise: Number.MAX_SAFE_INTEGER - 2, delivery_fee_paise: 1,

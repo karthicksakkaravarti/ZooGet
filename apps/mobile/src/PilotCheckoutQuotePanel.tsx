@@ -32,6 +32,7 @@ export function PilotCheckoutQuotePanel({ checkoutQuote, language, paymentConfig
           </View>
         </View>
       )}
+      {quote?.fullCancellationBeforePicking && <Text style={common.muted}>{t.cancellationTerms}</Text>}
       {retry && <Text accessibilityRole="alert" style={common.error}>{t.error}</Text>}
       {accepted ? (
         <Text testID="pilot-quote-accepted" accessibilityLiveRegion="polite" style={styles.accepted}>{t.accepted}</Text>

@@ -30,10 +30,12 @@ const pilotProjectUrl = process.env.NEXT_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL;
 const pilotQuotesEnabled = configured && isPilotCheckoutQuoteEnabled(url, pilotProjectUrl);
 const pilotPaymentsEnabled = pilotQuotesEnabled && process.env.NEXT_PUBLIC_ENABLE_RAZORPAY_PILOT_CHECKOUT === "true";
 const pilotAftercareEnabled = pilotQuotesEnabled && process.env.NEXT_PUBLIC_ENABLE_PILOT_ORDER_AFTERCARE === "true";
+const pilotCancellationEnabled = pilotAftercareEnabled && process.env.NEXT_PUBLIC_ENABLE_PILOT_ORDER_CANCELLATIONS === "true";
 const orderAftercareEnabled = isZooGetStaging || pilotAftercareEnabled;
 const storefront = url && publishableKey ? createStorefrontClient({
   url, publishableKey, pilotPaymentProjectUrl: pilotPaymentsEnabled ? pilotProjectUrl : undefined,
-  pilotOrderAftercareProjectUrl: pilotAftercareEnabled ? pilotProjectUrl : undefined
+  pilotOrderAftercareProjectUrl: pilotAftercareEnabled ? pilotProjectUrl : undefined,
+  pilotOrderCancellationProjectUrl: pilotCancellationEnabled ? pilotProjectUrl : undefined
 }) : null;
 const categories = ["all", "pantry", "produce", "household"] as const;
 
@@ -97,6 +99,7 @@ export default function Storefront() {
   };
   const getOrders = useCallback(async () => {
     if (!storefront || !session?.access_token) throw new Error("Order history unavailable");
+    if (pilotCancellationEnabled) return storefront.getPilotCancellationOrdersWithAddress(session.access_token);
     return orderAftercareEnabled ? storefront.getAftercareOrders(session.access_token) : storefront.getOrders(session.access_token);
   }, [session?.access_token]);
   const getDeliveryPin = useCallback(async (orderId: string) => {
@@ -347,7 +350,11 @@ export default function Storefront() {
             } : undefined} />}
           {storefront && session && <OrderHistory key={session.user.id} language={language} getOrders={getOrders}
             getDeliveryPin={getDeliveryPin} orderRevision={orderRevision}
-            aftercare={orderAftercareEnabled ? { getReceipt, openSupport } : undefined} />}
+            aftercare={orderAftercareEnabled ? { getReceipt, openSupport } : undefined}
+            pilotCancellation={pilotCancellationEnabled ? {
+              cancel: orderId => storefront.cancelPilotOrder(orderId, session.access_token),
+              status: orderId => storefront.getPilotOrderCancellationStatus(orderId, session.access_token)
+            } : undefined} />}
           <a href="#basket" className="basket-link">{labels.basket}{count > 0 && <span>{count}</span>}</a>
         </div>
       </div>

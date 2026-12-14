@@ -68,6 +68,7 @@ internal data class PilotCheckoutQuote(
     val currency: String,
     val expiresAt: Instant,
     val acceptedAt: Instant?,
+    val cancellationPolicyRevision: UUID? = null,
 )
 
 internal enum class CustomerOrderStatus(val backendValue: String, val messageId: Int) {
@@ -86,7 +87,18 @@ internal data class CustomerOrder(
     val createdAt: Instant,
     val items: List<ReservationLine>,
     val deliveryAddress: DeliveryAddressDetails? = null,
+    val fullRefundAmountPaise: Long? = null,
+    val pilotRefund: PilotCancellationRefund? = null,
 )
+
+internal enum class PilotRefundStatus(val backendValue: String, val messageId: Int) {
+    Pending("pending", R.string.pilot_order_refund_pending),
+    Processed("processed", R.string.pilot_order_refund_processed),
+    Failed("failed", R.string.pilot_order_refund_failed),
+    NeedsReview("needs_review", R.string.pilot_order_refund_review),
+}
+
+internal data class PilotCancellationRefund(val status: PilotRefundStatus, val amountPaise: Long)
 
 internal enum class CheckoutFailure(val backendCode: String, val messageId: Int) {
     Closed("checkout_closed", R.string.hold_closed),
@@ -186,9 +198,11 @@ internal class CheckoutClient(
     private val postSandbox: (suspend (body: JSONObject, accessToken: String) -> StorefrontReply)? = null,
     val pilotQuoteEnabled: Boolean = false,
     val pilotAftercareEnabled: Boolean = false,
+    private val postPilotCancellation: (suspend (body: JSONObject, accessToken: String) -> StorefrontReply)? = null,
     private val post: suspend (name: String, body: JSONObject, accessToken: String) -> StorefrontReply,
 ) {
     val orderAftercareEnabled: Boolean get() = stagingAftercareEnabled || pilotAftercareEnabled
+    val pilotCancellationEnabled: Boolean get() = pilotAftercareEnabled && postPilotCancellation != null
     val stagingTestCheckoutEnabled: Boolean get() = !pilotQuoteEnabled && deliveryAddressEnabled && postSandbox != null
     private val openSupportRpc = if (pilotAftercareEnabled) "customer_open_pilot_order_support_v1" else "customer_open_order_support_v1"
 
@@ -285,16 +299,45 @@ internal class CheckoutClient(
     }
 
     suspend fun orders(accessToken: String): List<CustomerOrder> {
-        val name = if (orderAftercareEnabled) "customer_orders_v4" else "customer_orders_v2"
+        val name = when {
+            pilotCancellationEnabled -> "customer_pilot_orders_v1"
+            orderAftercareEnabled -> "customer_orders_v4"
+            deliveryAddressEnabled -> "customer_orders_v3"
+            else -> "customer_orders_v2"
+        }
         val rows = JSONArray(call(name, JSONObject(), accessToken))
         require(rows.length() <= 25)
         val orders = List(rows.length()) { index ->
             val row = rows.getJSONObject(index)
             row.requiredUUID("reservation_id")
-            parseOrder(row).also { require(orderAftercareEnabled || it.status != CustomerOrderStatus.Cancelled) }
+            val order = parseOrder(row)
+            require(orderAftercareEnabled || order.status != CustomerOrderStatus.Cancelled)
+            if (pilotCancellationEnabled) order.withPilotCancellation(row) else order
         }
         require(orders.distinctBy { it.id }.size == orders.size)
         return orders
+    }
+
+    suspend fun updatePilotCancellation(order: CustomerOrder, submit: Boolean, accessToken: String): PilotCancellationRefund {
+        check(pilotCancellationEnabled)
+        require(accessToken.isNotBlank())
+        val amount = when (order.status) {
+            CustomerOrderStatus.Confirmed -> order.fullRefundAmountPaise?.takeIf { submit }
+            CustomerOrderStatus.Cancelled -> order.pilotRefund?.takeIf {
+                it.status == PilotRefundStatus.Pending || (!submit && it.status == PilotRefundStatus.NeedsReview)
+            }?.amountPaise
+            else -> null
+        }
+        require(amount != null && amount in maxOf(100L, order.subtotalPaise)..MaxQuotePaise)
+        val body = JSONObject().put("action", if (submit) "cancel" else "status").put("orderId", order.id.toString())
+        val reply = checkNotNull(postPilotCancellation)(body, accessToken)
+        check(reply.status == 200) { "Pilot order cancellation could not be confirmed" }
+        val result = JSONObject(reply.body)
+        require(result.requiredUUID("orderId") == order.id && result.opt("status") == "cancelled" &&
+            result.requiredInteger("refundAmountPaise") == amount &&
+            OffsetDateTime.parse(result.requiredText("cancelledAt")).toInstant() >= order.createdAt)
+        val status = PilotRefundStatus.entries.single { it.backendValue == result.opt("refundStatus") }
+        return PilotCancellationRefund(status, amount)
     }
 
     suspend fun deliveryPin(orderId: UUID, accessToken: String): String? {
@@ -394,6 +437,10 @@ private fun parsePilotQuote(row: JSONObject, reservation: CheckoutReservation): 
     require(row.has("accepted_at"))
     val acceptedAt = if (row.isNull("accepted_at")) null else
         OffsetDateTime.parse(row.requiredText("accepted_at")).toInstant()
+    val cancellationPolicyRevision = if (row.isNull("cancellation_policy_revision")) null
+        else row.requiredUUID("cancellation_policy_revision")
+    val fullCancellation = if (row.isNull("full_cancellation_before_picking")) false
+        else row.get("full_cancellation_before_picking") as? Boolean ?: error("Invalid cancellation policy")
 
     require(reservationId == reservation.id && expiresAt == reservation.expiresAt && currency == "INR")
     require(merchandise == reservation.subtotalPaise && merchandise in 1..MaxQuotePaise &&
@@ -401,6 +448,7 @@ private fun parsePilotQuote(row: JSONObject, reservation: CheckoutReservation): 
     require(includedTax in 0..(merchandise + deliveryFee) && payable in 100..MaxQuotePaise &&
         payable == merchandise + deliveryFee + additionalTax)
     require(acceptedAt == null || acceptedAt.isBefore(expiresAt))
+    require(fullCancellation == (cancellationPolicyRevision != null))
 
     return PilotCheckoutQuote(
         id = row.requiredUUID("quote_id"),
@@ -414,7 +462,26 @@ private fun parsePilotQuote(row: JSONObject, reservation: CheckoutReservation): 
         currency = currency,
         expiresAt = expiresAt,
         acceptedAt = acceptedAt,
+        cancellationPolicyRevision = cancellationPolicyRevision,
     )
+}
+
+private fun CustomerOrder.withPilotCancellation(row: JSONObject): CustomerOrder {
+    require(row.has("full_refund_amount_paise") && row.has("refund_status") && row.has("refund_amount_paise"))
+    val canCancel = row.opt("can_cancel") as? Boolean ?: error("Missing cancellation eligibility")
+    val fullRefund = if (row.isNull("full_refund_amount_paise")) null else row.requiredInteger("full_refund_amount_paise")
+    val refundStatus = if (row.isNull("refund_status")) null
+        else PilotRefundStatus.entries.single { it.backendValue == row.opt("refund_status") }
+    val refundAmount = if (row.isNull("refund_amount_paise")) null else row.requiredInteger("refund_amount_paise")
+    val allowedFullAmount = maxOf(100L, subtotalPaise)..MaxQuotePaise
+    require(if (canCancel) status == CustomerOrderStatus.Confirmed && fullRefund != null && fullRefund in allowedFullAmount
+        else fullRefund == null)
+    val refund = if (refundStatus == null && refundAmount == null) null else {
+        require(status == CustomerOrderStatus.Cancelled && refundStatus != null &&
+            refundAmount != null && refundAmount in allowedFullAmount)
+        PilotCancellationRefund(refundStatus, refundAmount)
+    }
+    return copy(fullRefundAmountPaise = fullRefund, pilotRefund = refund)
 }
 
 private fun parseOrder(row: JSONObject): CustomerOrder {

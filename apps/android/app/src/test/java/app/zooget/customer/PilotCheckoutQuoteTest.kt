@@ -146,6 +146,27 @@ class PilotCheckoutQuoteTest {
         assertTrue(sentQuotes.all { it == quoteId.toString() })
     }
 
+    @Test
+    fun paidCancellationTermsStayBoundToTheReviewedQuote() = runBlocking {
+        val policy = UUID.fromString("40000000-0000-4000-8000-000000000004")
+        fun withPolicy(offer: JSONObject, value: UUID = policy) =
+            offer.put("cancellation_policy_revision", value.toString()).put("full_cancellation_before_picking", true)
+        var response = withPolicy(offer())
+        val client = CheckoutClient(deliveryAddressEnabled = true, pilotQuoteEnabled = true) { _, _, _ ->
+            StorefrontReply(200, response.toString())
+        }
+        val draft = client.pilotCheckoutQuote(reservation, "owner-token")
+        assertEquals(policy, draft.cancellationPolicyRevision)
+        response = withPolicy(offer(acceptedAt), revision)
+        assertTrue(runCatching { client.acceptPilotCheckoutQuote(reservation, draft, "owner-token") }.isFailure)
+        response = withPolicy(offer(acceptedAt))
+        assertEquals(policy, client.acceptPilotCheckoutQuote(reservation, draft, "owner-token").cancellationPolicyRevision)
+        response = withPolicy(offer()).put("full_cancellation_before_picking", false)
+        assertTrue(runCatching { client.pilotCheckoutQuote(reservation, "owner-token") }.isFailure)
+        response = offer().put("full_cancellation_before_picking", true)
+        assertTrue(runCatching { client.pilotCheckoutQuote(reservation, "owner-token") }.isFailure)
+    }
+
     private fun offer(accepted: String? = null) = JSONObject()
         .put("quote_id", quoteId.toString())
         .put("reservation_id", reservation.id.toString())

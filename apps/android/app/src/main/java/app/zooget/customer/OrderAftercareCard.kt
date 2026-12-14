@@ -129,7 +129,11 @@ internal fun OrderAftercareCard(
                         ReceiptAmount(strings.getString(R.string.order_receipt_total), formatPrice(receipt.order.subtotalPaise, language))
                         ReceiptAmount(strings.getString(R.string.order_receipt_charge), formatPrice(0, language))
                     }
-                    val refunds = listOf(
+                    val refunds = if (paidAmounts != null) listOf(
+                        R.string.pilot_order_refund_processed to receipt.processedRefundPaise,
+                        R.string.pilot_order_refund_pending to receipt.pendingRefundPaise,
+                        R.string.pilot_order_refund_failed to receipt.failedRefundPaise,
+                    ) else listOf(
                         R.string.order_receipt_processed to receipt.processedRefundPaise,
                         R.string.order_receipt_pending to receipt.pendingRefundPaise,
                         R.string.order_receipt_refund_failed to receipt.failedRefundPaise,

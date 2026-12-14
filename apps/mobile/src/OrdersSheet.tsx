@@ -1,16 +1,17 @@
-import { formatPrice, type AftercareOrder, type DeliveryAddress, type Language } from '@zooget/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { formatPrice, type AftercareOrder, type DeliveryAddress, type Language, type PilotCancellationOrderWithAddress } from '@zooget/core';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, AppState, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { copy } from './copy';
 import { checkoutCopy } from './checkoutCopy';
 import { OrderAftercareDetails } from './OrderAftercareDetails';
+import { PilotOrderCancellationControls } from './PilotOrderCancellationControls';
 import { services } from './services';
 import { colors, common } from './theme';
 
 type Props = { language: Language; accessToken: string; onClose: () => void };
-type Order = AftercareOrder & { deliveryAddress?: DeliveryAddress | null };
+type Order = (AftercareOrder & { deliveryAddress?: DeliveryAddress | null }) | PilotCancellationOrderWithAddress;
 type Result = { kind: 'loading' | 'error' } | { kind: 'ready'; orders: Order[] };
 type PinDisplay = { kind: 'loading' | 'unavailable' | 'error' } | { kind: 'revealed'; code: string };
 type PinRecord = { orderId: string; accessToken: string; display: PinDisplay };
@@ -33,6 +34,7 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
   const pinRequest = useRef(0);
   const loading = result.kind === 'loading';
   const pilotAftercare = services.kind === 'connected' && services.pilotOrderAftercareEnabled;
+  const pilotCancellation = services.kind === 'connected' && services.pilotOrderCancellationEnabled;
   const aftercareEnabled = services.kind === 'connected' && (services.isStaging || pilotAftercare);
 
   const clearPin = useCallback(() => {
@@ -55,7 +57,9 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
     if (services.kind !== 'connected') return;
 
     let active = true;
-    const request = aftercareEnabled
+    const request = pilotCancellation
+      ? services.storefront.getPilotCancellationOrdersWithAddress(accessToken)
+      : aftercareEnabled
       ? services.deliveryAddressEnabled
         ? services.storefront.getAftercareOrdersWithAddress(accessToken)
         : services.storefront.getAftercareOrders(accessToken)
@@ -67,7 +71,7 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
       () => active && setResult({ kind: 'error' }),
     );
     return () => { active = false; };
-  }, [accessToken, aftercareEnabled, loadAttempt]);
+  }, [accessToken, aftercareEnabled, pilotCancellation, loadAttempt]);
 
   function refresh() {
     if (loading) return;
@@ -149,6 +153,10 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
                 clearPin();
                 setSelectedOrderId(item.id);
               } : undefined}
+              cancellation={pilotCancellation && services.kind === 'connected' && 'fullRefundAmountPaise' in item
+                ? <PilotOrderCancellationControls order={item} storefront={services.storefront} accessToken={accessToken}
+                  language={language} refresh={refresh} />
+                : undefined}
             />
           )}
           ListEmptyComponent={loading ? (
@@ -174,9 +182,10 @@ type OrderCardProps = {
   onShowPin: () => void;
   onHidePin: () => void;
   onOpenAftercare?: () => void;
+  cancellation?: ReactNode;
 };
 
-function OrderCard({ order, language, pin, onShowPin, onHidePin, onOpenAftercare }: OrderCardProps) {
+function OrderCard({ order, language, pin, onShowPin, onHidePin, onOpenAftercare, cancellation }: OrderCardProps) {
   const t = copy[language];
   const checkout = checkoutCopy[language];
   const pinLoading = pin?.kind === 'loading';
@@ -238,6 +247,7 @@ function OrderCard({ order, language, pin, onShowPin, onHidePin, onOpenAftercare
           <Text style={common.quietButtonText}>{t.aftercare.view}</Text>
         </Pressable>
       )}
+      {cancellation}
     </View>
   );
 }

@@ -107,14 +107,18 @@ sealed interface Storefront {
             val staging = isZooGetStagingOrigin(base)
             val addresses = staging && BuildConfig.ENABLE_DELIVERY_ADDRESS
             val pilotQuote = pilotQuoteAllowed(base, BuildConfig.PILOT_QUOTE_SUPABASE_URL)
+            val pilotAftercare = pilotAftercareAllowed(
+                base, BuildConfig.PILOT_QUOTE_SUPABASE_URL, BuildConfig.ENABLE_PILOT_ORDER_AFTERCARE,
+            )
             return CheckoutClient(
                 stagingAftercareEnabled = staging,
                 deliveryAddressEnabled = addresses || pilotQuote,
                 postSandbox = if (addresses && BuildConfig.ENABLE_STAGING_TEST_CHECKOUT) ::postSandboxOrder else null,
                 pilotQuoteEnabled = pilotQuote,
-                pilotAftercareEnabled = pilotAftercareAllowed(
-                    base, BuildConfig.PILOT_QUOTE_SUPABASE_URL, BuildConfig.ENABLE_PILOT_ORDER_AFTERCARE,
-                ),
+                pilotAftercareEnabled = pilotAftercare,
+                postPilotCancellation = if (pilotAftercare && BuildConfig.ENABLE_PILOT_ORDER_CANCELLATIONS) {
+                    ::postPilotOrderCancellation
+                } else null,
                 post = ::postRpc,
             )
         }
@@ -182,6 +186,9 @@ sealed interface Storefront {
 
         private suspend fun postPilotRazorpayPayment(params: JSONObject, accessToken: String): StorefrontReply =
             postJson("/functions/v1/pilot-checkout-payment", params, accessToken, 35_000)
+
+        private suspend fun postPilotOrderCancellation(params: JSONObject, accessToken: String): StorefrontReply =
+            postJson("/functions/v1/pilot-order-cancellation", params, accessToken, 40_000)
 
         private suspend fun postJson(
             path: String,

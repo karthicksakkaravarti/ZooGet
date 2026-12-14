@@ -67,6 +67,7 @@ export function PilotQuoteReview({ reservation, client, accessToken, language, i
       <div className="pilot-quote-included"><dt>{labels.includedTax}</dt><dd>{formatPrice(offer.includedTaxPaise, language)}</dd></div>
       <div className="pilot-quote-total"><dt>{labels.total}</dt><dd>{formatPrice(offer.payablePaise, language)}</dd></div>
     </dl>}
+    {offer?.fullCancellationBeforePicking && <p>{labels.cancellationTerms}</p>}
     {busy && <p role="status">{review.status === "loading" ? labels.loading : labels.accepting}</p>}
     {review.status === "expired" && <p className="error" role="alert">{labels.expired}</p>}
     {review.status === "idle" && <button type="button" className="primary" onClick={() => void reviewTotal()}>{labels.load}</button>}

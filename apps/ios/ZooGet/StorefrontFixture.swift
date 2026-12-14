@@ -9,7 +9,8 @@ enum StorefrontFixture {
     private static let deliveryAddress = process.arguments.contains("--uitest-delivery-address")
     private static let orderCancellation = process.arguments.contains("--uitest-order-cancellation")
     private static let orderAftercare = process.arguments.contains("--uitest-order-aftercare")
-    private static let pilotOrderAftercare = process.arguments.contains("--uitest-pilot-order-aftercare")
+    private static let pilotOrderCancellation = process.arguments.contains("--uitest-pilot-order-cancellation")
+    private static let pilotOrderAftercare = pilotOrderCancellation || process.arguments.contains("--uitest-pilot-order-aftercare")
     private static let itemRefunds = orderAftercare || process.arguments.contains("--uitest-item-refunds")
     private static let razorpay = deliveryAddress || process.arguments.contains("--uitest-razorpay-checkout")
     private static let checkoutFixture = testCheckout || razorpay
@@ -52,7 +53,7 @@ enum StorefrontFixture {
             stagingOrderCancellationOptIn: orderCancellation, stagingItemRefundsOptIn: itemRefunds,
             stagingOrderAftercareOptIn: orderAftercare,
             pilotQuoteProjectURL: pilotOrderAftercare ? pilotOrigin.absoluteString : nil,
-            pilotOrderAftercareOptIn: pilotOrderAftercare, transport: send
+            pilotOrderAftercareOptIn: pilotOrderAftercare, pilotOrderCancellationOptIn: pilotOrderCancellation, transport: send
         )
     }
 
@@ -122,6 +123,8 @@ enum StorefrontFixture {
             result = (200, await ordersResponse())
         case ("/rest/v1/rpc/customer_orders_v5", nil) where authenticated && itemRefunds:
             result = (200, await itemRefundOrderResponse())
+        case ("/rest/v1/rpc/customer_pilot_orders_v1", nil) where authenticated && pilotOrderCancellation:
+            result = (200, await pilotCancellationOrders())
         case ("/rest/v1/rpc/customer_orders_v3", nil) where authenticated && pilotOrderAftercare:
             result = (200, """
             [{"order_id":"\(checkoutOrderID)","reservation_id":"\(checkoutReservationID)","status":"delivered",
@@ -145,6 +148,9 @@ enum StorefrontFixture {
         case ("/functions/v1/staging-order-cancellation", nil)
             where authenticated && orderCancellation && body?["orderId"] as? String == checkoutOrderID:
             result = await updateOrderCancellation(body?["action"] as? String)
+        case ("/functions/v1/pilot-order-cancellation", nil)
+            where authenticated && pilotOrderCancellation && body?["orderId"] as? String == checkoutOrderID:
+            result = await updatePilotCancellation(body?["action"] as? String)
         default:
             result = (400, #"{"error_code":"invalid_credentials"}"#)
         }
@@ -256,6 +262,36 @@ enum StorefrontFixture {
         }
         return (200, """
         {"orderId":"\(checkoutOrderID)","status":"cancelled","refundStatus":"processed","refundAmountPaise":2800}
+        """)
+    }
+
+    @MainActor private static func pilotCancellationOrders() -> String {
+        let status = cancellationRefundStatus == nil ? "confirmed" : "cancelled"
+        let fields = cancellationRefundStatus.map {
+            """
+            "can_cancel":false,"full_refund_amount_paise":null,"refund_status":"\($0.rawValue)","refund_amount_paise":3325
+            """
+        } ?? #""can_cancel":true,"full_refund_amount_paise":3325,"refund_status":null,"refund_amount_paise":null"#
+        return """
+        [{"order_id":"\(checkoutOrderID)","reservation_id":"\(checkoutReservationID)","status":"\(status)",
+          "created_at":"\(aftercareDate)","subtotal_paise":2800,"items":\(checkoutItems),
+          "delivery_address":\(addressSnapshot),\(fields)}]
+        """
+    }
+
+    @MainActor private static func updatePilotCancellation(_ action: String?) -> (Int, String) {
+        if action == "cancel" && cancellationRefundStatus == nil {
+            cancellationRefundStatus = .pending
+            return (503, #"{"code":"refund_pending"}"#)
+        }
+        guard let status = cancellationRefundStatus, action == "status" || action == "cancel" else {
+            return (409, #"{"code":"not_cancelled"}"#)
+        }
+        let next: CustomerOrderRefund.Status = action == "cancel" ? .processed : status
+        cancellationRefundStatus = next
+        return (200, """
+        {"orderId":"\(checkoutOrderID)","status":"cancelled","cancelledAt":"2026-12-13T05:36:22Z",
+          "refundStatus":"\(next.rawValue)","refundAmountPaise":3325}
         """)
     }
 

@@ -52,6 +52,8 @@ export type CheckoutQuote = {
   currency: "INR";
   expiresAt: string;
   acceptedAt: string | null;
+  cancellationPolicyRevision?: string | null;
+  fullCancellationBeforePicking?: boolean;
 };
 
 export function isPilotCheckoutQuoteEnabled(databaseUrl?: string, pilotQuoteProjectUrl?: string) {
@@ -74,6 +76,8 @@ export function quoteAcceptanceMatchesOffer(offer: CheckoutQuote, accepted: Chec
     accepted.merchandisePaise === offer.merchandisePaise && accepted.deliveryFeePaise === offer.deliveryFeePaise &&
     accepted.includedTaxPaise === offer.includedTaxPaise && accepted.additionalTaxPaise === offer.additionalTaxPaise &&
     accepted.payablePaise === offer.payablePaise && accepted.currency === offer.currency &&
+    (accepted.cancellationPolicyRevision ?? null) === (offer.cancellationPolicyRevision ?? null) &&
+    (accepted.fullCancellationBeforePicking ?? false) === (offer.fullCancellationBeforePicking ?? false) &&
     compareCheckoutQuoteTimestamps(accepted.expiresAt, offer.expiresAt) === 0;
 }
 
@@ -84,7 +88,8 @@ export const pilotCheckoutQuoteCopy = {
     load: "Review total", loading: "Checking your total…", accept: "Accept total", accepting: "Confirming your total…",
     accepted: "Total accepted", unavailable: "Payment is currently unavailable.",
     expired: "This total has expired. Hold your items again to get a new total.",
-    error: "We couldn’t confirm your total. Try again.", retry: "Try again"
+    error: "We couldn’t confirm your total. Try again.", retry: "Try again",
+    cancellationTerms: "You can cancel before picking starts for a full refund of the amount paid, including delivery fees and tax."
   },
   ta: {
     title: "செலுத்த வேண்டிய தொகையைச் சரிபாருங்கள்", merchandise: "பொருட்களின் மொத்தம்", deliveryFee: "விநியோகக் கட்டணம்",
@@ -93,7 +98,8 @@ export const pilotCheckoutQuoteCopy = {
     accepting: "மொத்தத் தொகையை உறுதிசெய்கிறோம்…", accepted: "மொத்தத் தொகை ஏற்கப்பட்டது",
     unavailable: "தற்போது பணம் செலுத்தும் வசதி இல்லை.",
     expired: "இந்தத் தொகை காலாவதியானது. புதிய தொகையைப் பெற பொருட்களை மீண்டும் ஒதுக்குங்கள்.",
-    error: "உங்கள் மொத்தத் தொகையை உறுதிசெய்ய முடியவில்லை. மீண்டும் முயலுங்கள்.", retry: "மீண்டும் முயலுங்கள்"
+    error: "உங்கள் மொத்தத் தொகையை உறுதிசெய்ய முடியவில்லை. மீண்டும் முயலுங்கள்.", retry: "மீண்டும் முயலுங்கள்",
+    cancellationTerms: "பொருட்களை எடுக்கத் தொடங்கும் முன் ரத்து செய்தால், விநியோகக் கட்டணம் மற்றும் வரி உட்பட செலுத்திய முழுத் தொகையும் திரும்பக் கிடைக்கும்."
   }
 } as const satisfies Record<Language, Record<string, string>>;
 
@@ -126,6 +132,14 @@ const captureWorkerSchedulerStates = ["active", "paused", "not_registered", "una
 const hubRoles = ["picker", "dispatcher", "rider"] as const;
 const fulfillmentActions = ["start_picking", "pack", "assign_rider", "dispatch", "deliver"] as const;
 const cancellationRefundStatuses = ["pending", "processed", "failed", "not_required"] as const;
+const pilotCancellationRefundStatuses = ["pending", "processed", "failed", "needs_review"] as const;
+const pilotCancellationStockHoldReasons = [
+  "missing_lot", "quantity_mismatch", "lot_retired", "lot_recalled", "catalog_disabled", "capacity_conflict"
+] as const;
+const pilotOrderCancellationErrors = [
+  "invalid_request", "unauthorized", "forbidden", "order_not_found", "not_cancelled",
+  "not_cancellable", "cancellation_disabled", "refund_conflict", "refund_pending"
+] as const;
 const itemRefundStatuses = ["pending", "processed", "failed"] as const;
 const captureReviewStatuses = ["needs_review", ...itemRefundStatuses] as const;
 const captureRefundErrors = ["capture_refund_disabled", "refund_not_found", "refund_not_started", "forbidden", "unauthorized"] as const;
@@ -550,6 +564,36 @@ export type CustomerOrder = {
 export type AftercareOrder = Omit<CustomerOrder, "status"> & { status: OrderStatus | "cancelled" };
 export type CustomerOrderWithAddress = CustomerOrder & { deliveryAddress: DeliveryAddress | null };
 export type AftercareOrderWithAddress = AftercareOrder & { deliveryAddress: DeliveryAddress | null };
+export type PilotCancellationRefundStatus = (typeof pilotCancellationRefundStatuses)[number];
+export type PilotCancellationOrderWithAddress = AftercareOrderWithAddress & {
+  canCancel: boolean;
+  fullRefundAmountPaise: number | null;
+  refundStatus: PilotCancellationRefundStatus | null;
+  refundAmountPaise: number | null;
+};
+export type PilotOrderCancellation = {
+  orderId: string;
+  status: "cancelled";
+  cancelledAt: string;
+  refundStatus: PilotCancellationRefundStatus;
+  refundAmountPaise: number;
+};
+export type PilotCancellationStockHoldReason = (typeof pilotCancellationStockHoldReasons)[number];
+export type HubPilotCancellationRefund = Omit<CancellationRefund, "status"> & {
+  status: PilotCancellationRefundStatus;
+  withheldItems: { productId: string; quantity: number; reason: PilotCancellationStockHoldReason }[];
+};
+export type PilotOrderCancellationErrorCode = (typeof pilotOrderCancellationErrors)[number] | "unknown";
+
+export class PilotOrderCancellationError extends Error {
+  readonly code: PilotOrderCancellationErrorCode;
+
+  constructor(code: PilotOrderCancellationErrorCode) {
+    super(code);
+    this.name = "PilotOrderCancellationError";
+    this.code = code;
+  }
+}
 
 export type FulfillmentUpdate = { id: string; status: OrderStatus; updatedAt: string; riderId: string | null };
 
@@ -752,7 +796,8 @@ function parseCheckoutQuote(data: unknown, reservationId: string, quoteId?: stri
   if (!isRecord(data)) throw new CheckoutQuoteError("unknown");
   const {
     quote_id, reservation_id, pricing_revision, merchandise_paise, delivery_fee_paise,
-    included_tax_paise, additional_tax_paise, payable_paise, currency, expires_at, accepted_at
+    included_tax_paise, additional_tax_paise, payable_paise, currency, expires_at, accepted_at,
+    cancellation_policy_revision, full_cancellation_before_picking
   } = data;
   if (!isCheckoutQuoteUuid(quote_id) || reservation_id !== reservationId ||
       (quoteId !== undefined && quote_id !== quoteId) || !isCheckoutQuoteUuid(pricing_revision) ||
@@ -767,11 +812,19 @@ function parseCheckoutQuote(data: unknown, reservationId: string, quoteId?: stri
       (accepted_at !== null && compareCheckoutQuoteTimestamps(accepted_at, expires_at) >= 0)) {
     throw new CheckoutQuoteError("unknown");
   }
-  return {
+  const quote: CheckoutQuote = {
     quoteId: quote_id, reservationId, pricingRevision: pricing_revision, merchandisePaise: merchandise_paise,
     deliveryFeePaise: delivery_fee_paise, includedTaxPaise: included_tax_paise, additionalTaxPaise: additional_tax_paise,
     payablePaise: payable_paise, currency, expiresAt: expires_at, acceptedAt: accepted_at
   };
+  if (cancellation_policy_revision === undefined && full_cancellation_before_picking === undefined) return quote;
+  if (cancellation_policy_revision === null && full_cancellation_before_picking === false) {
+    return { ...quote, cancellationPolicyRevision: null, fullCancellationBeforePicking: false };
+  }
+  if (isCheckoutQuoteUuid(cancellation_policy_revision) && full_cancellation_before_picking === true) {
+    return { ...quote, cancellationPolicyRevision: cancellation_policy_revision, fullCancellationBeforePicking: true };
+  }
+  throw new CheckoutQuoteError("unknown");
 }
 
 function parsePayment(data: unknown, expectedReservation: string, live = false): CheckoutPayment {
@@ -815,6 +868,51 @@ function parseCustomerOrder(row: unknown): CustomerOrder {
   const { status, ...order } = parseAftercareOrder(row);
   if (status === "cancelled") throw new CheckoutError("unknown");
   return { ...order, status };
+}
+
+function parsePilotCancellationOrder(row: unknown): Omit<PilotCancellationOrderWithAddress, "deliveryAddress"> {
+  const order = parseAftercareOrder(row);
+  if (!isRecord(row) || !isCheckoutQuoteUuid(order.id) || !isCheckoutQuoteUuid(order.reservationId)) {
+    throw new PilotOrderCancellationError("unknown");
+  }
+  const { can_cancel, full_refund_amount_paise, refund_status, refund_amount_paise } = row;
+  const minimumPaidAmount = Math.max(order.subtotalPaise, 100);
+  if (typeof can_cancel !== "boolean" || (can_cancel && order.status !== "confirmed") ||
+      (!can_cancel && full_refund_amount_paise !== null)) {
+    throw new PilotOrderCancellationError("unknown");
+  }
+  const fullRefundAmountPaise = isCount(full_refund_amount_paise) && full_refund_amount_paise >= minimumPaidAmount
+    ? full_refund_amount_paise : null;
+  if (can_cancel && fullRefundAmountPaise === null) throw new PilotOrderCancellationError("unknown");
+  const refundStatus = isMember(refund_status, pilotCancellationRefundStatuses) ? refund_status : null;
+  const refundAmountPaise = isCount(refund_amount_paise) && refund_amount_paise >= minimumPaidAmount ? refund_amount_paise : null;
+  if (refundStatus === null
+    ? refund_status !== null || refund_amount_paise !== null
+    : order.status !== "cancelled" || refundAmountPaise === null) {
+    throw new PilotOrderCancellationError("unknown");
+  }
+  return { ...order, canCancel: can_cancel, fullRefundAmountPaise, refundStatus, refundAmountPaise };
+}
+
+function parseHubPilotCancellationRefund(row: unknown): HubPilotCancellationRefund {
+  if (!isRecord(row)) throw new PilotOrderCancellationError("unknown");
+  const { order_id, cancelled_at, refund_status, refund_amount_paise, withheld_items } = row;
+  if (!isCheckoutQuoteUuid(order_id) || !isCheckoutQuoteTimestamp(cancelled_at) ||
+      !isMember(refund_status, pilotCancellationRefundStatuses) || !isCount(refund_amount_paise) ||
+      refund_amount_paise < 100 || !Array.isArray(withheld_items) || withheld_items.length > 50) {
+    throw new PilotOrderCancellationError("unknown");
+  }
+  const withheldItems = withheld_items.map(item => {
+    if (!isRecord(item)) throw new PilotOrderCancellationError("unknown");
+    const { product_id, quantity, reason } = item;
+    if (!isCheckoutQuoteUuid(product_id) || !isCount(quantity) || quantity < 1 || quantity > 99 ||
+        !isMember(reason, pilotCancellationStockHoldReasons)) throw new PilotOrderCancellationError("unknown");
+    return { productId: product_id, quantity, reason };
+  });
+  if (new Set(withheldItems.map(item => item.productId)).size !== withheldItems.length) {
+    throw new PilotOrderCancellationError("unknown");
+  }
+  return { orderId: order_id, cancelledAt: cancelled_at, status: refund_status, amountPaise: refund_amount_paise, withheldItems };
 }
 
 function parseFulfillmentUpdate(data: unknown): FulfillmentUpdate {
@@ -1408,12 +1506,13 @@ function parseItemRefundOrder(row: unknown): ItemRefundOrder {
 }
 
 export function createStorefrontClient({ url, publishableKey, pilotPaymentProjectUrl, pilotSettlementProjectUrl,
-  pilotOrderAftercareProjectUrl }: {
+  pilotOrderAftercareProjectUrl, pilotOrderCancellationProjectUrl }: {
   url: string; publishableKey: string; pilotPaymentProjectUrl?: string; pilotSettlementProjectUrl?: string;
-  pilotOrderAftercareProjectUrl?: string;
+  pilotOrderAftercareProjectUrl?: string; pilotOrderCancellationProjectUrl?: string;
 }) {
   const base = url.replace(/\/+$/, "");
   const usePilotOrderAftercare = url === url.trim() && isPilotCheckoutQuoteEnabled(url, pilotOrderAftercareProjectUrl);
+  const usePilotOrderCancellation = usePilotOrderAftercare && isPilotCheckoutQuoteEnabled(url, pilotOrderCancellationProjectUrl);
 
   async function postJson(path: string, params: Record<string, unknown>, accessToken?: string, timeoutMs = 8_000,
     redirect?: RequestRedirect) {
@@ -1436,6 +1535,35 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  async function pilotCancellationRequest(path: string, params: Record<string, unknown>, accessToken: string, timeoutMs?: number) {
+    if (!usePilotOrderCancellation) throw new PilotOrderCancellationError("cancellation_disabled");
+    if (!accessToken?.trim()) throw new PilotOrderCancellationError("unauthorized");
+    try {
+      const { ok, status, data } = await postJson(path, params, accessToken, timeoutMs, "error");
+      if (ok) return data;
+      const code = isRecord(data) ? data.code === "P0001" ? data.message : data.code : undefined;
+      throw new PilotOrderCancellationError(isMember(code, pilotOrderCancellationErrors) ? code
+        : status === 401 ? "unauthorized" : status === 403 ? "forbidden" : "unknown");
+    } catch (error) {
+      if (error instanceof PilotOrderCancellationError) throw error;
+      throw new PilotOrderCancellationError("unknown");
+    }
+  }
+
+  async function requestPilotOrderCancellation(action: "cancel" | "status", orderId: string, accessToken: string):
+    Promise<PilotOrderCancellation> {
+    const id = typeof orderId === "string" ? orderId.toLowerCase() : undefined;
+    if (!isCheckoutQuoteUuid(id)) throw new PilotOrderCancellationError("invalid_request");
+    const data = await pilotCancellationRequest("/functions/v1/pilot-order-cancellation", { action, orderId: id }, accessToken, 30_000);
+    if (!isRecord(data) || data.orderId !== id || data.status !== "cancelled" ||
+        !isCheckoutQuoteTimestamp(data.cancelledAt) || !isMember(data.refundStatus, pilotCancellationRefundStatuses) ||
+        !isCount(data.refundAmountPaise) || data.refundAmountPaise < 100) {
+      throw new PilotOrderCancellationError("unknown");
+    }
+    return { orderId: id, status: "cancelled", cancelledAt: data.cancelledAt, refundStatus: data.refundStatus,
+      refundAmountPaise: data.refundAmountPaise };
   }
 
   async function rpc(name: string, params: Record<string, unknown>, accessToken?: string): Promise<unknown> {
@@ -2033,6 +2161,34 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
       } catch {
         throw new OrderAftercareError("unknown");
       }
+    },
+
+    async getPilotCancellationOrdersWithAddress(accessToken: string): Promise<PilotCancellationOrderWithAddress[]> {
+      const rows = await pilotCancellationRequest("/rest/v1/rpc/customer_pilot_orders_v1", {}, accessToken);
+      try {
+        return parseAddressedOrders(rows, parsePilotCancellationOrder);
+      } catch {
+        throw new PilotOrderCancellationError("unknown");
+      }
+    },
+
+    cancelPilotOrder(orderId: string, accessToken: string) {
+      return requestPilotOrderCancellation("cancel", orderId, accessToken);
+    },
+
+    getPilotOrderCancellationStatus(orderId: string, accessToken: string) {
+      return requestPilotOrderCancellation("status", orderId, accessToken);
+    },
+
+    async getHubPilotCancellationRefunds(accessToken: string): Promise<HubPilotCancellationRefund[]> {
+      const rows = await pilotCancellationRequest("/rest/v1/rpc/hub_pilot_cancellation_refunds_v1",
+        { p_hub_slug: cityCenterHubSlug }, accessToken);
+      if (!Array.isArray(rows) || rows.length > 25) throw new PilotOrderCancellationError("unknown");
+      const refunds = rows.map(parseHubPilotCancellationRefund);
+      if (new Set(refunds.map(refund => refund.orderId)).size !== refunds.length) {
+        throw new PilotOrderCancellationError("unknown");
+      }
+      return refunds;
     },
 
     async getOrderReceipt(orderId: string, accessToken: string): Promise<OrderReceipt | null> {

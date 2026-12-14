@@ -156,6 +156,69 @@ final class CustomerOrdersTests: XCTestCase {
         } catch CustomerCancellationError.disabled {}
     }
 
+    func testPilotCancellationUsesApprovedHistoryAndExactRefundIncludingDeliveryAndTax() async throws {
+        let pilot = URL(string: "https://abcdefghijklmnopqrst.supabase.co")!
+        let confirmed = orderJSON(status: "confirmed", extra: #","can_cancel":true,"full_refund_amount_paise":6350"#)
+        var replies = [6350, 6350, 5600]
+        var actions: [String] = []
+        let client = StorefrontClient(baseURL: pilot, key: "sb_publishable_fixture",
+                                      pilotQuoteProjectURL: pilot.absoluteString, pilotOrderAftercareOptIn: true,
+                                      pilotOrderCancellationOptIn: true) { request in
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(url.host, pilot.host)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer customer-session")
+            if url.path == "/rest/v1/rpc/customer_pilot_orders_v1" {
+                return (Data("[\(confirmed)]".utf8), self.response(url, status: 200))
+            }
+            XCTAssertEqual(url.path, "/functions/v1/pilot-order-cancellation")
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
+            let action = try XCTUnwrap(body["action"])
+            actions.append(action)
+            XCTAssertEqual(body, ["action": action, "orderId": self.orderID.uuidString])
+            return (Data("""
+                {"orderId":"\(self.orderID)","status":"cancelled","cancelledAt":"2026-12-10T12:01:00Z",
+                 "refundStatus":"pending","refundAmountPaise":\(replies.removeFirst())}
+                """.utf8), self.response(url, status: 200))
+        }
+        let orders = try await client.orders(accessToken: "customer-session")
+        let order = try XCTUnwrap(orders.first)
+        XCTAssertTrue(order.usesPilotCancellation)
+        XCTAssertEqual(order.fullRefundAmountPaise, 6350)
+        let refund = try await client.updateCancellation(.cancel, for: order, accessToken: "customer-session")
+        XCTAssertEqual(refund.amountPaise, 6350)
+        let cancelled = CustomerOrder(cancelled: order, refund: refund)
+        let checked = try await client.updateCancellation(.status, for: cancelled, accessToken: "customer-session")
+        XCTAssertEqual(checked, refund)
+        do {
+            _ = try await client.updateCancellation(.cancel, for: cancelled, accessToken: "customer-session")
+            XCTFail("Merchandise-only refund was accepted for a paid total")
+        } catch {}
+        XCTAssertEqual(actions, ["cancel", "status", "cancel"])
+    }
+
+    func testPilotCancellationDefaultsOffAndRejectsUnverifiedOrderAmounts() throws {
+        let pilot = URL(string: "https://abcdefghijklmnopqrst.supabase.co")!
+        let staging = URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")!
+        XCTAssertFalse(StorefrontClient(baseURL: pilot, key: "sb_publishable_fixture",
+                                        pilotQuoteProjectURL: pilot.absoluteString,
+                                        pilotOrderCancellationOptIn: true).allowsPilotOrderCancellation)
+        XCTAssertFalse(StorefrontClient(baseURL: staging, key: "sb_publishable_fixture",
+                                        pilotQuoteProjectURL: staging.absoluteString, pilotOrderAftercareOptIn: true,
+                                        pilotOrderCancellationOptIn: true).allowsPilotOrderCancellation)
+        for payload in [
+            orderJSON(status: "confirmed", extra: #","can_cancel":true,"full_refund_amount_paise":null"#),
+            orderJSON(status: "confirmed", extra: #","can_cancel":true,"full_refund_amount_paise":5500"#),
+            orderJSON(status: "picking", extra: #","can_cancel":true,"full_refund_amount_paise":6350"#),
+            orderJSON(status: "cancelled", extra: #","can_cancel":false,"full_refund_amount_paise":null,"refund_status":"not_required","refund_amount_paise":0"#)
+        ] {
+            XCTAssertThrowsError(try JSONDecoder().decode(CustomerOrder.self, from: Data(payload.utf8)))
+        }
+        let reviewed = try JSONDecoder().decode(CustomerOrder.self, from: Data(orderJSON(
+            status: "cancelled", extra: #","can_cancel":false,"full_refund_amount_paise":null,"refund_status":"needs_review","refund_amount_paise":6350"#
+        ).utf8))
+        XCTAssertEqual(reviewed.refund?.status, .needsReview)
+    }
+
     func testStagingItemRefundHistoryUsesTheOwnerSessionWithoutCountingFailedRetries() async throws {
         let staging = URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")!
         let payload = orderWithItemRefunds([

@@ -71,12 +71,14 @@ enum StorefrontConfiguration {
         let stagingItemRefundsOptIn = bundle.object(forInfoDictionaryKey: "ZooGetStagingItemRefunds") as? String == "1"
         let stagingOrderAftercareOptIn = bundle.object(forInfoDictionaryKey: "ZooGetStagingOrderAftercare") as? String == "1"
         let pilotOrderAftercareOptIn = bundle.object(forInfoDictionaryKey: "ZooGetPilotOrderAftercare") as? String == "1"
+        let pilotOrderCancellationOptIn = bundle.object(forInfoDictionaryKey: "ZooGetPilotOrderCancellation") as? String == "1"
         return .connected(StorefrontClient(
             baseURL: baseURL, key: key, stagingTestCheckoutOptIn: allowsTestCheckout,
             stagingRazorpayCheckoutOptIn: allowsRazorpayCheckout, deliveryAddressOptIn: deliveryAddressOptIn,
             stagingOrderCancellationOptIn: stagingOrderCancellationOptIn, stagingItemRefundsOptIn: stagingItemRefundsOptIn,
             stagingOrderAftercareOptIn: stagingOrderAftercareOptIn, pilotQuoteProjectURL: pilotQuoteProjectURL,
-            pilotPaymentOptIn: pilotPaymentOptIn, pilotOrderAftercareOptIn: pilotOrderAftercareOptIn
+            pilotPaymentOptIn: pilotPaymentOptIn, pilotOrderAftercareOptIn: pilotOrderAftercareOptIn,
+            pilotOrderCancellationOptIn: pilotOrderCancellationOptIn
         ))
     }
 }
@@ -91,7 +93,9 @@ struct StorefrontClient {
     let allowsStagingItemRefunds: Bool
     let allowsStagingOrderAftercare: Bool
     let allowsPilotOrderAftercare: Bool
+    let allowsPilotOrderCancellation: Bool
     var allowsOrderAftercare: Bool { allowsStagingOrderAftercare || allowsPilotOrderAftercare }
+    var allowsOrderCancellation: Bool { allowsStagingOrderCancellation || allowsPilotOrderCancellation }
     let razorpayPaymentClient: RazorpayPaymentClient
     private let transport: (URLRequest) async throws -> (Data, URLResponse)
 
@@ -107,6 +111,7 @@ struct StorefrontClient {
         pilotQuoteProjectURL: String? = nil,
         pilotPaymentOptIn: Bool = false,
         pilotOrderAftercareOptIn: Bool = false,
+        pilotOrderCancellationOptIn: Bool = false,
         transport: @escaping (URLRequest) async throws -> (Data, URLResponse) = { try await ZooGetHTTPTransport.session.data(for: $0) }
     ) {
         self.baseURL = baseURL
@@ -123,6 +128,7 @@ struct StorefrontClient {
         allowsStagingItemRefunds = stagingItemRefundsOptIn && usesStagingPublishableKey
         allowsStagingOrderAftercare = stagingOrderAftercareOptIn && usesStagingPublishableKey
         allowsPilotOrderAftercare = pilotOrderAftercareOptIn && allowsPilotQuote && usesPublishableKey
+        allowsPilotOrderCancellation = pilotOrderCancellationOptIn && allowsPilotOrderAftercare
         razorpayPaymentClient = RazorpayPaymentClient(
             baseURL: baseURL, key: key,
             optedIn: allowsPilotQuote ? pilotPaymentOptIn : stagingRazorpayCheckoutOptIn,
@@ -224,7 +230,9 @@ struct StorefrontClient {
     func orders(accessToken: String) async throws -> [CustomerOrder] {
         guard !accessToken.isEmpty else { throw StorefrontError.requestFailed }
         let function: String
-        if allowsStagingItemRefunds {
+        if allowsPilotOrderCancellation {
+            function = "customer_pilot_orders_v1"
+        } else if allowsStagingItemRefunds {
             function = "customer_orders_v5"
         } else if allowsStagingOrderCancellation {
             function = "customer_orders_v4"
@@ -232,7 +240,8 @@ struct StorefrontClient {
             function = allowsDeliveryAddress ? "customer_orders_v3" : "customer_orders_v2"
         }
         let orders: [CustomerOrder] = try await rpc(function, [String: String](), accessToken: accessToken)
-        guard orders.count <= 25, Set(orders.map(\.id)).count == orders.count else {
+        guard orders.count <= 25, Set(orders.map(\.id)).count == orders.count,
+              orders.allSatisfy({ $0.usesPilotCancellation == allowsPilotOrderCancellation }) else {
             throw StorefrontError.invalidResponse
         }
         return orders
@@ -271,9 +280,12 @@ struct StorefrontClient {
     func updateCancellation(
         _ action: CustomerCancellationAction, for order: CustomerOrder, accessToken: String
     ) async throws -> CustomerOrderRefund {
-        guard allowsStagingOrderCancellation else { throw CustomerCancellationError.disabled }
+        guard allowsOrderCancellation, order.usesPilotCancellation == allowsPilotOrderCancellation else {
+            throw CustomerCancellationError.disabled
+        }
         guard !accessToken.isEmpty else { throw StorefrontError.requestFailed }
-        let endpoint = baseURL.appending(path: "functions/v1/staging-order-cancellation")
+        let function = allowsPilotOrderCancellation ? "pilot-order-cancellation" : "staging-order-cancellation"
+        let endpoint = baseURL.appending(path: "functions/v1/\(function)")
         var request = URLRequest(url: endpoint, timeoutInterval: 20)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -290,10 +302,20 @@ struct StorefrontClient {
             throw StorefrontError.requestFailed
         }
         let result = try JSONDecoder().decode(CancellationResponse.self, from: data)
-        guard result.orderId == order.id, result.status == .cancelled,
-              let refund = CustomerOrderRefund(
-                status: result.refundStatus, amountPaise: result.refundAmountPaise, subtotalPaise: order.subtotalPaise
-              ) else { throw StorefrontError.invalidResponse }
+        guard result.orderId == order.id, result.status == .cancelled else { throw StorefrontError.invalidResponse }
+        if allowsPilotOrderCancellation {
+            let expected = order.refund?.amountPaise ?? (action == .cancel ? order.fullRefundAmountPaise : nil)
+            guard let expected, let cancelledAt = result.cancelledAt,
+                  let timestamp = CheckoutReservation.parseTimestamp(cancelledAt), timestamp >= order.createdAt,
+                  let refund = CustomerOrderRefund(
+                    pilotStatus: result.refundStatus, amountPaise: result.refundAmountPaise,
+                    merchandisePaise: order.subtotalPaise, expectedAmount: expected
+                  ) else { throw StorefrontError.invalidResponse }
+            return refund
+        }
+        guard let refund = CustomerOrderRefund(
+            status: result.refundStatus, amountPaise: result.refundAmountPaise, subtotalPaise: order.subtotalPaise
+        ) else { throw StorefrontError.invalidResponse }
         return refund
     }
 
@@ -341,7 +363,8 @@ struct StorefrontClient {
                     }
                 }
             }
-            if ["customer_orders_v2", "customer_orders_v3", "customer_orders_v4", "customer_orders_v5"].contains(function),
+            if ["customer_orders_v2", "customer_orders_v3", "customer_orders_v4", "customer_orders_v5",
+                "customer_pilot_orders_v1"].contains(function),
                http.statusCode == 404,
                let issue = try? JSONDecoder().decode(RPCError.self, from: data), issue.code == "PGRST202" {
                 throw CustomerOrdersError.unavailable
@@ -377,6 +400,7 @@ struct StorefrontClient {
         let status: CustomerOrder.Status
         let refundStatus: CustomerOrderRefund.Status
         let refundAmountPaise: Int
+        let cancelledAt: String?
     }
     private enum StorefrontError: Error { case invalidResponse, requestFailed }
 }

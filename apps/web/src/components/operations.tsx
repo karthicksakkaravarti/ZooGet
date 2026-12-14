@@ -11,7 +11,7 @@ import { Account } from "./account";
 import { HubAdmin } from "./admin-workspace";
 import { Brand } from "./brand";
 import { copy } from "./copy";
-import { CancellationLedger, cancellationCopy } from "./operation-cancellations";
+import { CancellationLedger, cancellationCopy, pilotCancellationReportCopy } from "./operation-cancellations";
 import { CheckoutControls, checkoutControlCopy } from "./operation-checkout-controls";
 import { ItemRefundWorkspace, itemRefundCopy } from "./operation-item-refunds";
 import { OperationsOverview, operationsOverviewCopy } from "./operation-overview";
@@ -32,9 +32,11 @@ const pilotProjectUrl = process.env.NEXT_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL;
 const pilotPaymentExceptionsEnabled = isPilotCheckoutQuoteEnabled(url, pilotProjectUrl);
 const pilotSettlementsEnabled = pilotPaymentExceptionsEnabled && process.env.NEXT_PUBLIC_ENABLE_RAZORPAY_PILOT_SETTLEMENTS === "true";
 const pilotAftercareEnabled = pilotPaymentExceptionsEnabled && process.env.NEXT_PUBLIC_ENABLE_PILOT_ORDER_AFTERCARE === "true";
+const pilotCancellationEnabled = pilotAftercareEnabled && process.env.NEXT_PUBLIC_ENABLE_PILOT_ORDER_CANCELLATIONS === "true";
 const client = url && publishableKey ? createStorefrontClient({
   url, publishableKey, pilotSettlementProjectUrl: pilotSettlementsEnabled ? pilotProjectUrl : undefined,
-  pilotOrderAftercareProjectUrl: pilotAftercareEnabled ? pilotProjectUrl : undefined
+  pilotOrderAftercareProjectUrl: pilotAftercareEnabled ? pilotProjectUrl : undefined,
+  pilotOrderCancellationProjectUrl: pilotCancellationEnabled ? pilotProjectUrl : undefined
 }) : null;
 const authClient = url && publishableKey ? createClient(url, publishableKey, {
   auth: { storageKey: "zooget-staff-auth", persistSession: false, detectSessionInUrl: false }
@@ -395,8 +397,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
     content = <HubAdmin client={authClient} language={language} section={section} hubSlug={hubSlug} />;
   } else if (access === "admin" && isStaging && section === "checkoutControls") {
     content = <CheckoutControls storefront={storefront} accessToken={session.access_token} language={language} />;
-  } else if (access === "admin" && isStaging && section === "cancellations") {
-    content = <CancellationLedger storefront={storefront} accessToken={session.access_token} language={language} />;
+  } else if (access === "admin" && (isStaging || pilotCancellationEnabled) && section === "cancellations") {
+    content = <CancellationLedger storefront={storefront} accessToken={session.access_token} language={language} pilot={pilotCancellationEnabled} />;
   } else if (access === "admin" && isStaging && section === "itemRefunds") {
     content = <ItemRefundWorkspace storefront={storefront} accessToken={session.access_token}
       actorId={session.user.id} language={language} />;
@@ -432,8 +434,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
           onClick={() => setSection(view)}>{labels[view]}</button>)}
       {isStaging && <button id="staff-section-checkoutControls" type="button" className="quiet" aria-pressed={section === "checkoutControls"}
         onClick={() => setSection("checkoutControls")}>{checkoutControlCopy[language].title}</button>}
-      {isStaging && <button type="button" className="quiet" aria-pressed={section === "cancellations"}
-        onClick={() => setSection("cancellations")}>{cancellationCopy[language].title}</button>}
+      {(isStaging || pilotCancellationEnabled) && <button type="button" className="quiet" aria-pressed={section === "cancellations"}
+        onClick={() => setSection("cancellations")}>{(pilotCancellationEnabled ? pilotCancellationReportCopy : cancellationCopy)[language].title}</button>}
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "itemRefunds"}
         onClick={() => setSection("itemRefunds")}>{itemRefundCopy[language].title}</button>}
       {isStaging && <button id="staff-section-paymentReview" type="button" className="quiet" aria-pressed={section === "paymentReview"}

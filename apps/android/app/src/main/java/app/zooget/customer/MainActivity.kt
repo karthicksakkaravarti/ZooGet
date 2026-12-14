@@ -640,6 +640,9 @@ private fun PilotQuoteActions(store: StorefrontViewModel, strings: Resources) {
                     Text(formatPrice(amount, store.language), fontWeight = if (total) FontWeight.Bold else null)
                 }
             }
+            if (quote.cancellationPolicyRevision != null) {
+                Text(strings.getString(R.string.pilot_quote_cancellation_terms), color = Muted)
+            }
         }
     }
     if (quote.acceptedAt != null) {

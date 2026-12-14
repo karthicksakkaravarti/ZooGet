@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -67,6 +68,8 @@ private sealed interface OrderHistory {
     data class Ready(val orders: List<CustomerOrder>) : OrderHistory
 }
 
+private data class PilotOrderAction(val order: CustomerOrder, val submit: Boolean)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OrdersScreen(
@@ -78,6 +81,9 @@ internal fun OrdersScreen(
     var sample by remember { mutableStateOf(store.isPreview) }
     val owner = store.ordersOwner
     var selectedId by remember(sample, owner) { mutableStateOf<UUID?>(null) }
+    var cancellationConfirmation by remember(sample, owner) { mutableStateOf<UUID?>(null) }
+    var pilotAction by remember(sample, owner) { mutableStateOf<PilotOrderAction?>(null) }
+    var pilotActionError by remember(sample, owner) { mutableStateOf<UUID?>(null) }
     var refresh by remember(sample, owner) { mutableIntStateOf(0) }
     var history by remember(sample, refresh, owner) {
         mutableStateOf<OrderHistory>(if (sample) OrderHistory.Ready(sampleOrders) else OrderHistory.Loading)
@@ -94,15 +100,60 @@ internal fun OrdersScreen(
         }
     }
     val selected = (history as? OrderHistory.Ready)?.orders?.find { it.id == selectedId }
+    LaunchedEffect(pilotAction, owner) {
+        val action = pilotAction ?: return@LaunchedEffect
+        pilotActionError = null
+        try {
+            val refund = store.updatePilotCancellation(action.order, action.submit)
+            (history as? OrderHistory.Ready)?.let { current ->
+                history = current.copy(orders = current.orders.map { order ->
+                    if (order.id == action.order.id) order.copy(
+                        status = CustomerOrderStatus.Cancelled, fullRefundAmountPaise = null, pilotRefund = refund,
+                    ) else order
+                })
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            pilotActionError = action.order.id
+            refresh++
+        }
+        pilotAction = null
+    }
     val goBack: () -> Unit = {
         when {
-            selectedId != null -> selectedId = null
+            selectedId != null -> {
+                cancellationConfirmation = null
+                selectedId = null
+            }
             sample && !store.isPreview -> sample = false
             else -> close()
         }
     }
     BackHandler(onBack = goBack)
     val backLabel = if (selectedId != null || (sample && !store.isPreview)) R.string.orders else R.string.back_to_shop
+    val confirmationAmount = selected?.takeIf { it.id == cancellationConfirmation }?.fullRefundAmountPaise
+
+    if (selected != null && confirmationAmount != null) {
+        AlertDialog(
+            onDismissRequest = { cancellationConfirmation = null },
+            title = { Text(strings.getString(R.string.pilot_order_cancel)) },
+            text = {
+                Text(strings.getString(R.string.pilot_order_cancel_confirm, formatPrice(confirmationAmount, language)))
+            },
+            dismissButton = {
+                TextButton(onClick = { cancellationConfirmation = null }) {
+                    Text(strings.getString(R.string.pilot_order_keep))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    cancellationConfirmation = null
+                    if (pilotAction == null) pilotAction = PilotOrderAction(selected, submit = true)
+                }) { Text(strings.getString(R.string.pilot_order_cancel)) }
+            },
+        )
+    }
 
     Scaffold(containerColor = Cream) { insets ->
         LazyColumn(
@@ -118,7 +169,11 @@ internal fun OrdersScreen(
                     ) {
                         TextButton(onClick = goBack) { Text(strings.getString(backLabel)) }
                         if (!sample && history != OrderHistory.Loading) {
-                            TextButton(onClick = { refresh++ }) { Text(strings.getString(R.string.refresh_orders)) }
+                            TextButton(enabled = pilotAction == null, onClick = {
+                                cancellationConfirmation = null
+                                pilotActionError = null
+                                refresh++
+                            }) { Text(strings.getString(R.string.refresh_orders)) }
                         }
                     }
                     val title = when {
@@ -139,6 +194,22 @@ internal fun OrdersScreen(
                 item {
                     OrderProgress(selected, language, strings)
                 }
+                if (!sample && (selected.fullRefundAmountPaise != null || selected.pilotRefund != null ||
+                        pilotActionError == selected.id)) {
+                    item(key = "cancellation-${selected.id}-$owner") {
+                        PilotOrderCancellationCard(
+                            order = selected,
+                            language = language,
+                            strings = strings,
+                            busy = pilotAction != null,
+                            failed = pilotActionError == selected.id,
+                            confirm = { if (pilotAction == null) cancellationConfirmation = selected.id },
+                            updateRefund = { submit ->
+                                if (pilotAction == null) pilotAction = PilotOrderAction(selected, submit)
+                            },
+                        )
+                    }
+                }
                 if (selected.status == CustomerOrderStatus.OutForDelivery) {
                     item(key = "pin-${selected.id}") {
                         DeliveryPinCard(strings, sample) {
@@ -150,7 +221,7 @@ internal fun OrdersScreen(
                     OrderItems(selected, language, strings)
                 }
                 if (!sample && store.orderAftercareEnabled) {
-                    item(key = "aftercare-${selected.id}-$owner") {
+                    item(key = "aftercare-${selected.id}-$owner-${selected.pilotRefund?.status}") {
                         OrderAftercareCard(
                             orderId = selected.id,
                             language = language,
@@ -211,6 +282,51 @@ internal fun OrdersScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PilotOrderCancellationCard(
+    order: CustomerOrder,
+    language: Language,
+    strings: Resources,
+    busy: Boolean,
+    failed: Boolean,
+    confirm: () -> Unit,
+    updateRefund: (submit: Boolean) -> Unit,
+) {
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(17.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            order.pilotRefund?.let { refund ->
+                Text(
+                    strings.getString(refund.status.messageId),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(strings.getString(R.string.pilot_order_refund_amount, formatPrice(refund.amountPaise, language)))
+                if (refund.status == PilotRefundStatus.Pending || refund.status == PilotRefundStatus.NeedsReview) {
+                    TextButton(enabled = !busy, onClick = { updateRefund(false) }) {
+                        Text(strings.getString(R.string.pilot_order_refund_check))
+                    }
+                }
+                if (refund.status == PilotRefundStatus.Pending) {
+                    TextButton(enabled = !busy, onClick = { updateRefund(true) }) {
+                        Text(strings.getString(R.string.pilot_order_refund_retry))
+                    }
+                }
+            }
+            if (order.fullRefundAmountPaise != null) {
+                TextButton(enabled = !busy, onClick = confirm) {
+                    Text(strings.getString(R.string.pilot_order_cancel))
+                }
+            }
+            if (busy) Text(strings.getString(R.string.pilot_order_update_pending), color = Muted)
+            if (failed) Text(strings.getString(R.string.pilot_order_update_unconfirmed), color = Muted)
         }
     }
 }

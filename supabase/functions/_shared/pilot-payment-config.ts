@@ -54,6 +54,7 @@ export function pilotPaymentRpc(
   name: 'pilot_checkout_payment_attempt_v1' | 'pilot_bind_checkout_payment_v1' |
     'pilot_record_checkout_capture_v1' | 'pilot_receive_razorpay_capture_v1' |
     'pilot_capture_refund_v1' | 'record_pilot_capture_refund_v1' |
+    'pilot_order_cancellation_v1' | 'record_pilot_order_refund_v1' |
     'pilot_settlement_access_v1' | 'pilot_settlement_evidence_v1',
   body: Record<string, unknown>
 ) {

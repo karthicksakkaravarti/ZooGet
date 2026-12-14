@@ -87,6 +87,119 @@ class CustomerOrdersTest {
     }
 
     @Test
+    fun pilotCancellationKeepsTheVerifiedFullAmountAndScopesEachActionToTheOwnerAndOrder() = runBlocking {
+        val amount = 6_325L
+        val pending = PilotCancellationRefund(PilotRefundStatus.Pending, amount)
+        var row = pilotCancellationRow("confirmed", amount)
+        val actions = mutableListOf<String>()
+        val reply = JSONObject()
+            .put("orderId", orderId.toString()).put("status", "cancelled")
+            .put("cancelledAt", "2026-12-11T06:10:00.123456+00:00")
+            .put("refundStatus", "pending").put("refundAmountPaise", amount)
+        val client = CheckoutClient(
+            pilotAftercareEnabled = true,
+            postPilotCancellation = { body, token ->
+                assertEquals("fixture-access", token)
+                assertEquals(2, body.length())
+                assertEquals(orderId.toString(), body.getString("orderId"))
+                actions.add(body.getString("action"))
+                StorefrontReply(200, reply.toString())
+            },
+        ) { name, _, token ->
+            assertEquals("customer_pilot_orders_v1", name)
+            assertEquals("fixture-access", token)
+            StorefrontReply(200, JSONArray().put(row).toString())
+        }
+
+        val confirmed = client.orders("fixture-access").single()
+        assertEquals(amount, confirmed.fullRefundAmountPaise)
+        assertEquals(5_600L, confirmed.subtotalPaise)
+        assertNull(confirmed.pilotRefund)
+        assertTrue(runCatching { client.updatePilotCancellation(confirmed, submit = false, "fixture-access") }.isFailure)
+        assertTrue(runCatching { client.updatePilotCancellation(confirmed, submit = true, "") }.isFailure)
+        assertTrue(actions.isEmpty())
+        assertEquals(pending, client.updatePilotCancellation(confirmed, submit = true, "fixture-access"))
+
+        row = pilotCancellationRow("cancelled", refundStatus = "pending", refundAmount = amount)
+        val cancelled = client.orders("fixture-access").single()
+        assertNull(cancelled.fullRefundAmountPaise)
+        assertEquals(pending, cancelled.pilotRefund)
+        client.updatePilotCancellation(cancelled, submit = false, "fixture-access")
+        client.updatePilotCancellation(cancelled, submit = true, "fixture-access")
+        assertEquals(listOf("cancel", "status", "cancel"), actions)
+
+        reply.put("refundAmountPaise", confirmed.subtotalPaise)
+        assertTrue(runCatching { client.updatePilotCancellation(cancelled, submit = false, "fixture-access") }.isFailure)
+        reply.put("refundAmountPaise", amount).put("orderId", UUID.randomUUID().toString())
+        assertTrue(runCatching { client.updatePilotCancellation(cancelled, submit = false, "fixture-access") }.isFailure)
+
+        row = pilotCancellationRow("cancelled", refundStatus = "needs_review", refundAmount = amount)
+        reply.put("orderId", orderId.toString()).put("refundStatus", "needs_review")
+        val reviewing = client.orders("fixture-access").single()
+        assertTrue(runCatching { client.updatePilotCancellation(reviewing, submit = true, "fixture-access") }.isFailure)
+        assertEquals(PilotCancellationRefund(PilotRefundStatus.NeedsReview, amount),
+            client.updatePilotCancellation(reviewing, submit = false, "fixture-access"))
+        assertEquals("status", actions.last())
+
+        for (terminal in listOf(PilotRefundStatus.Processed, PilotRefundStatus.Failed)) {
+            row = pilotCancellationRow("cancelled", refundStatus = terminal.backendValue, refundAmount = amount)
+            val updated = client.orders("fixture-access").single()
+            assertEquals(PilotCancellationRefund(terminal, amount), updated.pilotRefund)
+            val callsBefore = actions.size
+            assertTrue(runCatching { client.updatePilotCancellation(updated, submit = false, "fixture-access") }.isFailure)
+            assertTrue(runCatching { client.updatePilotCancellation(updated, submit = true, "fixture-access") }.isFailure)
+            assertEquals(callsBefore, actions.size)
+        }
+    }
+
+    @Test
+    fun cancellationSnapshotsRejectInvalidAmountsOrStatusesAndKeepHistoricalOrders() = runBlocking {
+        var row = pilotCancellationRow("cancelled")
+        val client = CheckoutClient(pilotAftercareEnabled = true, postPilotCancellation = { _, _ -> error("Unexpected action") }) {
+                _, _, _ -> StorefrontReply(200, JSONArray().put(row).toString())
+        }
+        assertNull(client.orders("fixture-access").single().pilotRefund)
+        val invalid = listOf(
+            pilotCancellationRow("picking", 6_325),
+            pilotCancellationRow("confirmed", 5_599),
+            pilotCancellationRow("confirmed", 6_325).put("can_cancel", false),
+            pilotCancellationRow("confirmed").put("can_cancel", true),
+            pilotCancellationRow("cancelled", refundStatus = "processed"),
+            pilotCancellationRow("cancelled", refundAmount = 6_325),
+            pilotCancellationRow("cancelled", refundStatus = "unrecognized", refundAmount = 6_325),
+            pilotCancellationRow("cancelled", refundStatus = "pending", refundAmount = 5_599),
+        )
+        for (snapshot in invalid) {
+            row = snapshot
+            assertTrue(runCatching { client.orders("fixture-access") }.isFailure)
+        }
+    }
+
+    @Test
+    fun paidOrderCancellationCannotUseStagingAftercareAndRequiresItsOwnActivation() = runBlocking {
+        var actions = 0
+        val proposedAction: suspend (JSONObject, String) -> StorefrontReply = { _, _ ->
+            actions++
+            error("The disabled endpoint must not be called")
+        }
+        val staging = CheckoutClient(stagingAftercareEnabled = true, postPilotCancellation = proposedAction) { name, _, _ ->
+            assertEquals("customer_orders_v4", name)
+            StorefrontReply(200, orders)
+        }
+        val pilotAftercare = CheckoutClient(pilotAftercareEnabled = true) { name, _, _ ->
+            assertEquals("customer_orders_v4", name)
+            StorefrontReply(200, orders)
+        }
+        for (client in listOf(staging, pilotAftercare)) {
+            assertFalse(client.pilotCancellationEnabled)
+            val order = client.orders("fixture-access").single()
+            assertNull(order.fullRefundAmountPaise)
+            assertTrue(runCatching { client.updatePilotCancellation(order, submit = true, "fixture-access") }.isFailure)
+        }
+        assertEquals(0, actions)
+    }
+
+    @Test
     fun stagingCanReadCancelledOrderReceiptsAndRejectsOtherOrders() = runBlocking {
         var response = orders.replace("out_for_delivery", "cancelled")
         var callName = "customer_orders_v4"
@@ -273,6 +386,19 @@ class CustomerOrdersTest {
             put("additional_tax_paise", 75)
             put("paid_total_paise", 6_325)
             put("processed_refund_paise", 0)
+        }
+
+        fun pilotCancellationRow(
+            status: String,
+            fullRefund: Long? = null,
+            refundStatus: String? = null,
+            refundAmount: Long? = null,
+        ) = JSONArray(orders).getJSONObject(0).apply {
+            put("status", status)
+            put("can_cancel", fullRefund != null)
+            put("full_refund_amount_paise", fullRefund ?: JSONObject.NULL)
+            put("refund_status", refundStatus ?: JSONObject.NULL)
+            put("refund_amount_paise", refundAmount ?: JSONObject.NULL)
         }
     }
 }

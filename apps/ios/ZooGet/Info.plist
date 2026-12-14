@@ -48,6 +48,8 @@
 	<string>$(ZOOGET_ENABLE_DELIVERY_ADDRESS)</string>
 	<key>ZooGetPilotOrderAftercare</key>
 	<string>$(ZOOGET_ENABLE_PILOT_ORDER_AFTERCARE)</string>
+	<key>ZooGetPilotOrderCancellation</key>
+	<string>$(ZOOGET_ENABLE_PILOT_ORDER_CANCELLATIONS)</string>
 	<key>ZooGetPilotQuoteProjectURL</key>
 	<string>$(ZOOGET_PILOT_QUOTE_SUPABASE_URL)</string>
 	<key>ZooGetRazorpayPilotCheckout</key>

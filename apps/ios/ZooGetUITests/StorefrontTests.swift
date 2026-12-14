@@ -307,25 +307,47 @@ final class StorefrontTests: XCTestCase {
     }
 
     @MainActor
+    func testPilotCancellationShowsFullPaidAmountAndRecoversLostResponse() {
+        let app = launch("--uitest-pilot-order-cancellation")
+        defer { app.terminate() }
+        signInWithPhoneFixture(app)
+        app.buttons["open-orders"].tap()
+        let order = app.buttons["customer-order-A5416653-5459-4809-A15C-ADCD058C2330"]
+        XCTAssertTrue(order.waitForExistence(timeout: 6))
+        order.tap()
+        let cancel = app.buttons["cancel-customer-order"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 6))
+        reveal(cancel, in: app)
+        cancel.tap()
+        let dialog = app.alerts["Cancel this order?"]
+        XCTAssertTrue(dialog.waitForExistence(timeout: 6))
+        XCTAssertTrue(dialog.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "₹33.25")).firstMatch.exists)
+        dialog.buttons["Keep order"].tap()
+        XCTAssertTrue(cancel.exists)
+        cancel.tap()
+        dialog.buttons["Cancel order"].tap()
+        let refund = app.staticTexts["order-refund-status"]
+        XCTAssertTrue(refund.waitForExistence(timeout: 8))
+        XCTAssertEqual(refund.label, "Refund pending")
+        XCTAssertTrue(app.staticTexts["order-status-cancelled"].exists)
+        let check = app.buttons["check-order-refund"]
+        reveal(check, in: app)
+        check.tap()
+        let resume = app.buttons["continue-order-refund"]
+        reveal(resume, in: app)
+        XCTAssertTrue(resume.isEnabled)
+        XCTAssertEqual(refund.label, "Refund pending")
+        resume.tap()
+        expectation(for: NSPredicate(format: "label == %@", "Refund processed"), evaluatedWith: refund)
+        waitForExpectations(timeout: 6)
+        XCTAssertFalse(resume.exists)
+    }
+
+    @MainActor
     func testPilotReceiptShowsCapturedTotalAndRetriesSupportAfterRelaunch() {
         let app = launch("--uitest-pilot-order-aftercare")
         defer { app.terminate() }
-        let phone = app.textFields["account-phone"]
-        XCTAssertTrue(phone.waitForExistence(timeout: 6))
-        XCTAssertFalse(app.buttons["open-orders"].exists)
-        phone.tap()
-        phone.typeText("9876543210")
-        let send = app.buttons["send-account-code"]
-        reveal(send, in: app)
-        send.tap()
-        let code = app.textFields["account-otp"]
-        XCTAssertTrue(code.waitForExistence(timeout: 6))
-        code.tap()
-        code.typeText("123456")
-        let verify = app.buttons["verify-account-code"]
-        reveal(verify, in: app)
-        verify.tap()
-        XCTAssertTrue(app.buttons["open-orders"].waitForExistence(timeout: 6))
+        signInWithPhoneFixture(app)
 
         app.terminate()
         app.launch()
@@ -501,6 +523,26 @@ final class StorefrontTests: XCTestCase {
         app.launchEnvironment = ["ZOOGET_TEST_DEFAULTS": "zooget.ui-tests.\(UUID().uuidString)"]
         app.launch()
         return app
+    }
+
+    @MainActor
+    private func signInWithPhoneFixture(_ app: XCUIApplication) {
+        let phone = app.textFields["account-phone"]
+        XCTAssertTrue(phone.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["open-orders"].exists)
+        phone.tap()
+        phone.typeText("9876543210")
+        let send = app.buttons["send-account-code"]
+        reveal(send, in: app)
+        send.tap()
+        let code = app.textFields["account-otp"]
+        XCTAssertTrue(code.waitForExistence(timeout: 6))
+        code.tap()
+        code.typeText("123456")
+        let verify = app.buttons["verify-account-code"]
+        reveal(verify, in: app)
+        verify.tap()
+        XCTAssertTrue(app.buttons["open-orders"].waitForExistence(timeout: 6))
     }
 
     @MainActor

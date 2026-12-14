@@ -22,6 +22,7 @@ struct PilotCheckoutQuote: Decodable, Equatable {
     let currency: String
     let expiresAt: Date
     private(set) var acceptedAt: Date?
+    let cancellationPolicyRevision: UUID?
 
     private static let maximumPaise = 9_007_199_254_740_991
 
@@ -37,6 +38,8 @@ struct PilotCheckoutQuote: Decodable, Equatable {
         case currency
         case expiresAt = "expires_at"
         case acceptedAt = "accepted_at"
+        case cancellationPolicyRevision = "cancellation_policy_revision"
+        case fullCancellationBeforePicking = "full_cancellation_before_picking"
     }
 
     init(from decoder: Decoder) throws {
@@ -52,12 +55,14 @@ struct PilotCheckoutQuote: Decodable, Equatable {
         currency = try fields.decode(String.self, forKey: .currency)
         expiresAt = try Self.timestamp(from: fields, key: .expiresAt)
         acceptedAt = try fields.decodeNil(forKey: .acceptedAt) ? nil : Self.timestamp(from: fields, key: .acceptedAt)
+        cancellationPolicyRevision = try fields.decodeIfPresent(UUID.self, forKey: .cancellationPolicyRevision)
+        let fullCancellation = try fields.decodeIfPresent(Bool.self, forKey: .fullCancellationBeforePicking) ?? false
 
         guard Self.hasValidPricing(
             merchandisePaise: merchandisePaise, deliveryFeePaise: deliveryFeePaise, includedTaxPaise: includedTaxPaise,
             additionalTaxPaise: additionalTaxPaise, payablePaise: payablePaise, currency: currency
         ),
-              acceptedAt.map({ $0 < expiresAt }) ?? true else {
+              acceptedAt.map({ $0 < expiresAt }) ?? true, fullCancellation == (cancellationPolicyRevision != nil) else {
             throw DecodingError.dataCorruptedError(forKey: .payablePaise, in: fields, debugDescription: "Invalid checkout quote")
         }
     }
