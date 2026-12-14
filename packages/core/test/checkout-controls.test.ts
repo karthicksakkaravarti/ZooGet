@@ -3,8 +3,10 @@ import test from "node:test";
 import { cityCenterHubSlug, createStorefrontClient } from "../src/index.ts";
 
 const url = "https://ylmsejecbgavymaqscjt.supabase.co";
+const pilotUrl = "https://abcdefghijklmnopqrst.supabase.co";
 const publishableKey = "sb_publishable_fixture";
 const store = createStorefrontClient({ url, publishableKey });
+const pilot = createStorefrontClient({ url: pilotUrl, publishableKey, pilotCheckoutControlProjectUrl: pilotUrl });
 const token = "admin-session";
 const revision = "10000000-0000-4000-8000-000000000001";
 const anotherRevision = "10000000-0000-4000-8000-000000000002";
@@ -54,6 +56,94 @@ test("stale checkout revision requires a fresh snapshot", async context => {
   context.mock.method(globalThis, "fetch", async () => Response.json({ code: "P0001", message: "stale_checkout_control" }, { status: 400 }));
   await assert.rejects(store.setHubCheckoutControl({ checkoutEnabled: false, expectedRevision: revision, requestId, reason }, token),
     { code: "stale_checkout_control" });
+});
+
+test("the approved pilot sends only manual checkout control requests with exact retry fields", async context => {
+  const replies = [{ ...snapshot, can_reopen: false }, paused];
+  let failedWrite = false;
+  const fetcher = context.mock.method(globalThis, "fetch", async (endpoint: string) => {
+    if (endpoint.endsWith("/hub_set_checkout_control_v1") && !failedWrite) {
+      failedWrite = true;
+      throw new TypeError("Fixture interrupted response");
+    }
+    return Response.json(replies.shift());
+  });
+  assert.deepEqual(await pilot.getHubCheckoutControl(token),
+    { checkoutEnabled: true, revision, canReopen: false, history: [] });
+  const request = { checkoutEnabled: false, expectedRevision: revision, requestId, reason: " " + reason };
+  await assert.rejects(pilot.setHubCheckoutControl(request, token), { code: "unknown" });
+  const result = await pilot.setHubCheckoutControl(request, token);
+  assert.equal(result.checkoutEnabled, false);
+  assert.deepEqual(result.history[0], { eventId, checkoutEnabled: false, reason, changedAt });
+
+  const calls = fetcher.mock.calls.map(call => call.arguments as unknown as [string, RequestInit]);
+  assert.deepEqual(calls.map(([endpoint]) => endpoint), [
+    pilotUrl + "/rest/v1/rpc/hub_checkout_control_v1",
+    pilotUrl + "/rest/v1/rpc/hub_set_checkout_control_v1",
+    pilotUrl + "/rest/v1/rpc/hub_set_checkout_control_v1"
+  ]);
+  assert.deepEqual(JSON.parse(String(calls[0][1].body)), { p_hub_slug: cityCenterHubSlug });
+  assert.deepEqual(JSON.parse(String(calls[1][1].body)), {
+    p_hub_slug: cityCenterHubSlug, p_checkout_enabled: false, p_expected_revision: revision, p_request_id: requestId, p_reason: reason
+  });
+  assert.equal(calls[1][1].body, calls[2][1].body);
+  for (const [, init] of calls) {
+    const headers = new Headers(init.headers);
+    assert.equal(headers.get("authorization"), `Bearer ${token}`);
+    assert.equal(headers.get("apikey"), publishableKey);
+    assert.equal(init.redirect, "error");
+  }
+});
+
+test("manual pilot controls reject unapproved projects, missing auth and invalid changes without networking", async context => {
+  const fetcher = context.mock.method(globalThis, "fetch", async () => assert.fail("Unexpected network request"));
+  const request = { checkoutEnabled: true, expectedRevision: revision, requestId, reason };
+  for (const client of [
+    createStorefrontClient({ url: pilotUrl, publishableKey }),
+    createStorefrontClient({ url: pilotUrl, publishableKey, pilotCheckoutControlProjectUrl: url }),
+    createStorefrontClient({ url: pilotUrl + "/", publishableKey, pilotCheckoutControlProjectUrl: pilotUrl }),
+    createStorefrontClient({ url: "https://other-project.invalid", publishableKey,
+      pilotCheckoutControlProjectUrl: "https://other-project.invalid" }),
+    createStorefrontClient({ url: pilotUrl, publishableKey: "sb_secret_fixture", pilotCheckoutControlProjectUrl: pilotUrl })
+  ]) {
+    await assert.rejects(client.getHubCheckoutControl(token), { code: "wrong_environment" });
+    await assert.rejects(client.setHubCheckoutControl(request, token), { code: "wrong_environment" });
+  }
+  await assert.rejects(pilot.getHubCheckoutControl(" "), { code: "forbidden" });
+  await assert.rejects(pilot.setHubCheckoutControl(request, ""), { code: "forbidden" });
+  for (const invalid of [
+    { ...request, checkoutEnabled: "true" } as unknown as typeof request,
+    { ...request, expectedRevision: revision + "\n" },
+    { ...request, requestId: "bad-id" },
+    { ...request, reason: "x" },
+    { ...request, reason: "x".repeat(161) },
+    { ...request, reason: "Invalid\nreason" }
+  ]) await assert.rejects(pilot.setHubCheckoutControl(invalid, token), { code: "invalid_request" });
+
+  await assert.rejects(pilot.getHubCheckoutWindows(token), { code: "forbidden" });
+  await assert.rejects(pilot.updateHubCheckoutWindows({ action: "enable", expectedRevision: revision, requestId, reason }, token),
+    { code: "forbidden" });
+  await assert.rejects(pilot.getCheckoutAvailability(), { code: "wrong_environment" });
+  await assert.rejects(pilot.getCheckoutWindowAvailability(), { code: "forbidden" });
+  assert.equal(fetcher.mock.callCount(), 0);
+});
+
+test("pilot checkout controls preserve authorization and reopen refusals from the server", async context => {
+  const replies = [
+    Response.json({ code: "42501", message: "mfa_required" }, { status: 403 }),
+    Response.json({ message: "JWT expired" }, { status: 401 }),
+    Response.json({ code: "P0001", message: "service_area_unavailable" }, { status: 400 }),
+    Response.json({ code: "P0001", message: "stale_checkout_control" }, { status: 400 }),
+    Response.json({ code: "P0001", message: "request_conflict" }, { status: 400 }),
+    Response.json({ ...snapshot, can_reopen: "yes" })
+  ];
+  const fetcher = context.mock.method(globalThis, "fetch", async () => replies.shift());
+  await assert.rejects(pilot.getHubCheckoutControl(token), { code: "forbidden" });
+  const request = { checkoutEnabled: true, expectedRevision: revision, requestId, reason };
+  for (const code of ["forbidden", "service_area_unavailable", "stale_checkout_control", "request_conflict", "unknown"]) {
+    await assert.rejects(pilot.setHubCheckoutControl(request, token), { code });
+  }
+  assert.equal(fetcher.mock.callCount(), 6);
 });
 
 const startsAt = "2026-12-13T05:00:00Z";

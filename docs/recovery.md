@@ -4,7 +4,7 @@ The recovery owner keeps checkout paused until the restored project has passed p
 
 ## Rehearse locally
 
-Use a disposable PostgreSQL 17 cluster with a private Unix socket and no TCP listener. Prepare an empty `zooget_recovery_seed` database with the local Supabase roles, Auth and Storage schemas, installed extensions and the tracked ZooGet migrations. Use a synthetic fixture cluster without customer records, payments, objects, payment keys or outbound-job extensions. Keep the stage and pilot fixtures in separate databases.
+Use a disposable PostgreSQL 17 cluster with a private Unix socket and no TCP listener. Prepare an empty `zooget_recovery_seed` database with the local Supabase roles, Auth and Storage schemas, `auth.uid()` and `auth.jwt()`, installed extensions and the tracked ZooGet migrations. Use a synthetic fixture cluster without customer records, payments, objects, payment keys or outbound-job extensions. Keep the stage and pilot fixtures in separate databases.
 
 ```sh
 python3 scripts/recovery/rehearse-local.py \

@@ -57,16 +57,59 @@ export const checkoutControlCopy = {
   }
 };
 
+export const pilotCheckoutControlCopy = {
+  en: {
+    ...checkoutControlCopy.en,
+    title: "Pilot checkout controls",
+    open: "Manual pilot checkout enabled",
+    paused: "Pilot checkout is paused",
+    eligibility: "Invited customers with a verified phone can start checkout inside the approved delivery area when an approved window has capacity.",
+    reviewPause: "Pause new pilot checkout",
+    reviewReopen: "Reopen pilot checkout",
+    pauseEffect: "New holds and payment starts will stop. Customers can release unpaid holds. Payments already linked to a hold can settle, and accepted orders, support and refunds can continue.",
+    reopenEffect: "This enables the manual checkout switch. Approved delivery area and checkout-window revisions, operating hours and order limits still apply.",
+    reopenUnavailable: "Pilot intake requires an enabled hub and current approvals for the delivery area and checkout-window policy.",
+    pausedEvent: "Pilot checkout paused",
+    reopenedEvent: "Pilot checkout reopened",
+    errors: {
+      ...checkoutControlCopy.en.errors,
+      service_area_unavailable: "Pilot intake requires an enabled hub and current approvals for the delivery area and checkout-window policy.",
+      wrong_environment: "Pilot checkout controls require the approved pilot project."
+    }
+  },
+  ta: {
+    ...checkoutControlCopy.ta,
+    title: "முன்னோட்ட ஆர்டர் கட்டுப்பாடுகள்",
+    open: "முன்னோட்ட ஆர்டர்களுக்கான கைமுறை அனுமதி உள்ளது",
+    paused: "முன்னோட்ட ஆர்டர்கள் தற்காலிகமாக நிறுத்தப்பட்டுள்ளன",
+    eligibility: "கைபேசி எண்ணை உறுதிசெய்த அழைக்கப்பட்ட வாடிக்கையாளர்கள், அங்கீகரிக்கப்பட்ட விநியோகப் பகுதியில், அங்கீகரிக்கப்பட்ட ஆர்டர் நேரத்திற்குள் இடம் இருந்தால் ஆர்டரைத் தொடங்கலாம்.",
+    reviewPause: "புதிய முன்னோட்ட ஆர்டர்களை நிறுத்து",
+    reviewReopen: "முன்னோட்ட ஆர்டர்களை மீண்டும் அனுமதி",
+    pauseEffect: "புதிய இருப்பு ஒதுக்கீடுகளும் கட்டணத் தொடக்கங்களும் நிறுத்தப்படும். பணம் செலுத்தாத ஒதுக்கீடுகளை வாடிக்கையாளர்கள் விடுவிக்கலாம். ஒதுக்கீட்டுடன் ஏற்கெனவே இணைக்கப்பட்ட கட்டணங்கள், ஏற்றுக்கொண்ட ஆர்டர்கள், உதவி மற்றும் பணத் திருப்பங்கள் தொடரலாம்.",
+    reopenEffect: "இது கைமுறை ஆர்டர் அனுமதியைச் செயல்படுத்தும். அங்கீகரிக்கப்பட்ட விநியோகப் பகுதி மற்றும் ஆர்டர் நேரக் கொள்கையின் பதிப்புகள், செயல்பாட்டு நேரங்கள் மற்றும் ஆர்டர் வரம்புகள் தொடர்ந்து பொருந்தும்.",
+    reopenUnavailable: "முன்னோட்ட ஆர்டர்களை ஏற்க மையம் செயல்பட வேண்டும். விநியோகப் பகுதிக்கும் ஆர்டர் நேரக் கொள்கைக்கும் தற்போதைய ஒப்புதல் தேவை.",
+    pausedEvent: "முன்னோட்ட ஆர்டர்கள் நிறுத்தப்பட்டன",
+    reopenedEvent: "முன்னோட்ட ஆர்டர்கள் மீண்டும் அனுமதிக்கப்பட்டன",
+    errors: {
+      ...checkoutControlCopy.ta.errors,
+      service_area_unavailable: "முன்னோட்ட ஆர்டர்களை ஏற்க மையம் செயல்பட வேண்டும். விநியோகப் பகுதிக்கும் ஆர்டர் நேரக் கொள்கைக்கும் தற்போதைய ஒப்புதல் தேவை.",
+      wrong_environment: "முன்னோட்ட ஆர்டர் கட்டுப்பாடுகளுக்கு அங்கீகரிக்கப்பட்ட முன்னோட்டத் திட்டம் தேவை."
+    }
+  }
+};
+
 type Storefront = ReturnType<typeof createStorefrontClient>;
 type Snapshot = { state: "loading" | "failed" } | { state: "ready"; control: HubCheckoutControl };
 type Notice = "updated" | CheckoutControlError["code"];
 
-export function CheckoutControls({ storefront, accessToken, language }: {
+export function CheckoutControls({ storefront, accessToken, language, paidPilot = false }: {
   storefront: Storefront;
   accessToken: string;
   language: Language;
+  paidPilot?: boolean;
 }) {
-  const labels = checkoutControlCopy[language];
+  const pilotLabels = paidPilot ? pilotCheckoutControlCopy[language] : null;
+  const labels = pilotLabels ?? checkoutControlCopy[language];
   const [snapshot, setSnapshot] = useState<Snapshot>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [reviewing, setReviewing] = useState(false);
@@ -150,9 +193,10 @@ export function CheckoutControls({ storefront, accessToken, language }: {
         <section className="operation-card">
           <div className="operation-card-heading">
             <h2>{pending ? labels.unknownState : control.checkoutEnabled ?
-              (control.canReopen ? labels.open : labels.areaUnavailable) : labels.paused}</h2>
+              (paidPilot || control.canReopen ? labels.open : labels.areaUnavailable) : labels.paused}</h2>
           </div>
-          {!control.checkoutEnabled && !control.canReopen && <p>{labels.reopenUnavailable}</p>}
+          {pilotLabels ? <p>{control.canReopen ? pilotLabels.eligibility : labels.reopenUnavailable}</p>
+            : !control.checkoutEnabled && !control.canReopen && <p>{labels.reopenUnavailable}</p>}
           {!reviewing && <div className="operation-actions">
             <button type="button" className="primary" disabled={!canChange || Boolean(pending)}
               onClick={() => { setNotice(undefined); setReviewing(true); }}>
@@ -182,7 +226,7 @@ export function CheckoutControls({ storefront, accessToken, language }: {
           </>}
         </section>
     </div>}
-    <CheckoutWindows storefront={storefront} accessToken={accessToken} language={language} manualRevision={control?.revision} />
+    {!paidPilot && <CheckoutWindows storefront={storefront} accessToken={accessToken} language={language} manualRevision={control?.revision} />}
     {control && <section className="operation-list" aria-labelledby="checkout-control-history">
         <h2 id="checkout-control-history">{labels.history}</h2>
         {control.history.length ? <ol className="operation-refund-history checkout-control-history">

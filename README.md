@@ -226,6 +226,12 @@ Verify a fresh stock hold and a new payment start are declined. An unpaid hold c
 
 When conditions permit, use **Reopen checkout** with a reason. The hub and its delivery area must be enabled. Refresh the storefront and verify ordering is available again.
 
+### Paid-pilot checkout pause and reopen
+
+In the approved pilot project, a city-center admin who has completed staff verification can open **Pilot checkout controls** in Hub Operations. Use **Pause new checkout** and record the operational reason. Verify that new reservations and first payment bindings are declined. Previously bound payments can still reconcile, and accepted orders remain available for fulfillment and support. Refresh the audit to confirm the pause.
+
+Use **Reopen checkout** once the hub is ready. The server checks the approved delivery boundary and enforced window policy before enabling the manual switch. The current operating interval, remaining capacity, buyer invitation, and serviceable address still govern whether a new checkout can start. Verify the switch and recheck actual storefront availability before admitting buyers.
+
 ### Staging checkout windows and capacity
 
 Apply `20261210002100_staging_checkout_windows.sql` and `20261210002200_staging_checkout_window_admin.sql`. In [Hub Operations](https://zoo-get.vercel.app/operations), a city-center admin can schedule an interval in IST with an accepted-order limit and a reason. Confirm the approved rehearsal hours and limit before enabling enforcement. Staging starts with enforcement disabled and an empty schedule.

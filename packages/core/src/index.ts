@@ -1611,10 +1611,11 @@ function parsePilotItemRefundOrder(row: unknown): PilotItemRefundOrder {
 }
 
 export function createStorefrontClient({ url, publishableKey, pilotPaymentProjectUrl, pilotSettlementProjectUrl,
-  pilotOrderAftercareProjectUrl, pilotOrderCancellationProjectUrl, pilotFulfillmentProjectUrl, pilotItemRefundProjectUrl }: {
+  pilotOrderAftercareProjectUrl, pilotOrderCancellationProjectUrl, pilotFulfillmentProjectUrl, pilotItemRefundProjectUrl,
+  pilotCheckoutControlProjectUrl }: {
   url: string; publishableKey: string; pilotPaymentProjectUrl?: string; pilotSettlementProjectUrl?: string;
   pilotOrderAftercareProjectUrl?: string; pilotOrderCancellationProjectUrl?: string; pilotFulfillmentProjectUrl?: string;
-  pilotItemRefundProjectUrl?: string;
+  pilotItemRefundProjectUrl?: string; pilotCheckoutControlProjectUrl?: string;
 }) {
   const base = url.replace(/\/+$/, "");
   const usePilotOrderAftercare = url === url.trim() && isPilotCheckoutQuoteEnabled(url, pilotOrderAftercareProjectUrl);
@@ -1623,6 +1624,8 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     /^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey));
   const usePilotItemRefund = url === url.trim() && /^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey) &&
     isPilotCheckoutQuoteEnabled(url, pilotItemRefundProjectUrl);
+  const usePilotCheckoutControl = url === url.trim() && /^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey) &&
+    isPilotCheckoutQuoteEnabled(url, pilotCheckoutControlProjectUrl);
 
   async function postJson(path: string, params: Record<string, unknown>, accessToken?: string, timeoutMs = 8_000,
     redirect?: RequestRedirect) {
@@ -1991,13 +1994,16 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     }
   }
 
-  async function checkoutControlRpc(name: string, params: Record<string, unknown>, accessToken: string) {
-    if (!accessToken) throw new CheckoutControlError("forbidden");
-    if (base !== stagingProjectUrl) throw new CheckoutControlError("wrong_environment");
+  async function checkoutControlRpc(name: "hub_checkout_control_v1" | "hub_set_checkout_control_v1",
+    params: Record<string, unknown>, accessToken: string) {
+    if (!accessToken?.trim()) throw new CheckoutControlError("forbidden");
+    if (base !== stagingProjectUrl && !usePilotCheckoutControl) throw new CheckoutControlError("wrong_environment");
     try {
-      const { ok, data } = await postJson(`/rest/v1/rpc/${name}`, { p_hub_slug: cityCenterHubSlug, ...params }, accessToken);
+      const { ok, status, data } = await postJson(`/rest/v1/rpc/${name}`,
+        { p_hub_slug: cityCenterHubSlug, ...params }, accessToken, 8_000, usePilotCheckoutControl ? "error" : undefined);
       if (ok) return parseCheckoutControl(data);
       if (isRecord(data) && data.code === "42501") throw new CheckoutControlError("forbidden");
+      if (usePilotCheckoutControl && (status === 401 || status === 403)) throw new CheckoutControlError("forbidden");
       throw new CheckoutControlError(isRecord(data) && data.code === "P0001" &&
         isMember(data.message, checkoutControlErrors) ? data.message : "unknown");
     } catch (error) {
@@ -2479,9 +2485,16 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
       return parseHubDeliveryDeadlines(data, serviceDate);
     },
 
-    setHubCheckoutControl({ checkoutEnabled, expectedRevision, requestId, reason }: CheckoutControlRequest, accessToken: string) {
+    async setHubCheckoutControl(request: CheckoutControlRequest, accessToken: string) {
+      const { checkoutEnabled, expectedRevision, requestId, reason } = request ?? {};
+      const trimmedReason = typeof reason === "string" ? reason.trim() : "";
+      const reasonLength = [...trimmedReason].length;
+      if (typeof checkoutEnabled !== "boolean" || !isCheckoutQuoteUuid(expectedRevision) || !isCheckoutQuoteUuid(requestId) ||
+          reasonLength < 3 || reasonLength > 160 || /\p{Cc}/u.test(trimmedReason)) {
+        throw new CheckoutControlError("invalid_request");
+      }
       return checkoutControlRpc("hub_set_checkout_control_v1", {
-        p_checkout_enabled: checkoutEnabled, p_expected_revision: expectedRevision, p_request_id: requestId, p_reason: reason.trim()
+        p_checkout_enabled: checkoutEnabled, p_expected_revision: expectedRevision, p_request_id: requestId, p_reason: trimmedReason
       }, accessToken);
     },
 

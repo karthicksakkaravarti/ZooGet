@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(64);
+select plan(77);
 
 create function pg_temp.pilot_buyer(p_number integer)
 returns uuid language sql immutable as $$
@@ -351,11 +351,62 @@ select throws_ok($$select * from public.bind_checkout_payment_v1(
   'P0001', 'checkout_closed', 'An existing pending payment cannot first bind against a different active window');
 reset role;
 
-update zooget_private.pilot_checkout_policy set intake_enabled = false where hub_slug = 'ramanathapuram-city-center';
+create temporary table pilot_checkout_control_results (label text primary key, snapshot jsonb not null);
+grant select, insert on pilot_checkout_control_results to authenticated;
+insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, active)
+values ('ramanathapuram-city-center', pg_temp.pilot_buyer(6), 'admin', true),
+  ('ramanathapuram-city-center', pg_temp.pilot_buyer(9), 'admin', false);
+
+set local role authenticated;
+set local request.jwt.claim.sub = '1e000000-0000-4000-8000-000000000009';
+set local request.jwt.claims = '{"aal":"aal2"}';
+select throws_ok($$select public.hub_set_checkout_control_v1('ramanathapuram-city-center', false,
+  gen_random_uuid(), gen_random_uuid(), 'Staffed pilot pause')$$,
+  'P0001', 'forbidden', 'Verified assurance alone does not let an inactive admin pause the pilot');
+set local request.jwt.claim.sub = '1e000000-0000-4000-8000-000000000006';
+set local request.jwt.claims = '{"aal":"aal1"}';
+select throws_ok($$select public.hub_checkout_control_v1('ramanathapuram-city-center')$$,
+  'P0001', 'forbidden', 'Single-factor admins cannot read the paid checkout controls');
+select throws_ok($$select public.hub_set_checkout_control_v1('ramanathapuram-city-center', false,
+  gen_random_uuid(), gen_random_uuid(), 'Staffed pilot pause')$$,
+  '42501', 'mfa_required', 'Even an active pilot admin needs verified assurance to pause checkout');
+
+set local request.jwt.claims = '{"aal":"aal2"}';
+insert into pilot_checkout_control_results values ('open', public.hub_checkout_control_v1('ramanathapuram-city-center'));
+insert into pilot_checkout_control_results
+select 'paused', public.hub_set_checkout_control_v1('ramanathapuram-city-center', false, (snapshot->>'revision')::uuid,
+  '3e000000-0000-4000-8000-000000000021', '  Staffed pilot pause  ')
+from pilot_checkout_control_results where label = 'open';
+select ok((select snapshot->'checkout_enabled' = 'false'::jsonb and snapshot->'can_reopen' = 'true'::jsonb
+  and snapshot->'history'->0->>'reason' = 'Staffed pilot pause'
+  from pilot_checkout_control_results where label = 'paused'),
+  'A verified city-center admin pauses the pilot and can see the resulting control snapshot');
+select is((select public.hub_set_checkout_control_v1('ramanathapuram-city-center', false, (snapshot->>'revision')::uuid,
+  '3e000000-0000-4000-8000-000000000021', 'Staffed pilot pause') from pilot_checkout_control_results where label = 'open'),
+  (select snapshot from pilot_checkout_control_results where label = 'paused'),
+  'An exact paid pause retry returns the existing snapshot even when its expected revision is now stale');
+select throws_ok($$select public.hub_set_checkout_control_v1('ramanathapuram-city-center', true, (snapshot->>'revision')::uuid,
+  gen_random_uuid(), 'Staffed pilot reopen') from pilot_checkout_control_results where label = 'open'$$,
+  'P0001', 'stale_checkout_control', 'A different request cannot reopen with the revision from before the pause');
+reset role;
+select ok((select count(*) = 1 and bool_and(e.actor_id = pg_temp.pilot_buyer(6) and not e.checkout_enabled
+  and e.reason = 'Staffed pilot pause' and e.resulting_revision = h.admin_revision)
+  from zooget_private.checkout_control_events e join zooget_private.hubs h on h.slug = e.hub_slug),
+  'The paid pause and its replay leave one audit row with the verified actor and resulting revision');
+
+set local role anon;
+select is(public.storefront_checkout_window_status_v1('ramanathapuram-city-center')->>'status',
+  'paused', 'The manual pause closes shopper intake during the approved successor window');
+set local role authenticated;
+set local request.jwt.claim.sub = '1e000000-0000-4000-8000-000000000007';
+set local request.jwt.claims = '{"aal":"aal1"}';
+select throws_ok($$select pg_temp.pilot_hold(gen_random_uuid())$$, 'P0001', 'checkout_closed',
+  'A currently invited buyer cannot reserve during the manual pause even with free operating capacity');
+
 set local role service_role;
 select is((select status from public.record_checkout_capture_v1(
     'order_PilotBoundFixture', 'pay_PilotBoundFixture', 2500, 'INR')), 'confirmed',
-  'A previously bound live payment can settle after window close and pilot pause');
+  'A previously bound live payment can settle after its window closes and an admin pauses the pilot');
 select is((select status from public.record_checkout_capture_v1(
     'order_PilotBoundFixture', 'pay_PilotBoundFixture', 2500, 'INR')), 'confirmed',
   'Live capture replay after pause returns the original recorded result');
@@ -369,6 +420,38 @@ select is((select count(*) from zooget_private.checkout_captures where provider_
 select is((select provider_order_id from zooget_private.checkout_payments
     where reservation_id = pg_temp.pilot_hold_id('unbound')), null,
   'Every refused first binding leaves the payment unbound');
+
+update zooget_private.pilot_checkout_policy set window_revision = gen_random_uuid()
+where hub_slug = 'ramanathapuram-city-center';
+set local role authenticated;
+set local request.jwt.claim.sub = '1e000000-0000-4000-8000-000000000006';
+set local request.jwt.claims = '{"aal":"aal2"}';
+select is(public.hub_checkout_control_v1('ramanathapuram-city-center')->'can_reopen', 'false'::jsonb,
+  'The paid control snapshot reports that stale schedule approval blocks reopening');
+select throws_ok($$select public.hub_set_checkout_control_v1('ramanathapuram-city-center', true,
+  (snapshot->>'revision')::uuid, '3e000000-0000-4000-8000-000000000022', 'Staffed pilot reopen')
+  from pilot_checkout_control_results where label = 'paused'$$,
+  'P0001', 'service_area_unavailable', 'Even the current hub revision cannot reopen without an approved schedule revision');
+reset role;
+update zooget_private.pilot_checkout_policy p set window_revision = w.revision
+from zooget_private.staging_checkout_window_policies w where w.hub_slug = p.hub_slug;
+
+set local role authenticated;
+insert into pilot_checkout_control_results
+select 'reopened', public.hub_set_checkout_control_v1('ramanathapuram-city-center', true, (snapshot->>'revision')::uuid,
+  '3e000000-0000-4000-8000-000000000022', 'Staffed pilot reopen')
+from pilot_checkout_control_results where label = 'paused';
+select ok((select snapshot->'checkout_enabled' = 'true'::jsonb and snapshot->'can_reopen' = 'true'::jsonb
+  and jsonb_array_length(snapshot->'history') = 2 and snapshot->'history'->0->>'reason' = 'Staffed pilot reopen'
+  from pilot_checkout_control_results where label = 'reopened'),
+  'Once the schedule revision is approved, the verified admin reopens and records a separate audit event');
+set local request.jwt.claim.sub = '1e000000-0000-4000-8000-000000000007';
+set local request.jwt.claims = '{"aal":"aal1"}';
+insert into pilot_test_holds values ('reopened', pg_temp.pilot_hold(gen_random_uuid()));
+reset role;
+select is((select checkout_window_id from zooget_private.checkout_reservations
+  where id = pg_temp.pilot_hold_id('reopened')), '2e000000-0000-4000-8000-000000000021'::uuid,
+  'After manual reopening the invited buyer reserves in the approved successor window');
 
 select * from finish();
 rollback;
