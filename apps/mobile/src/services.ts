@@ -3,7 +3,7 @@ import 'react-native-url-polyfill/auto';
 import { createClient, processLock, type SupabaseClient } from '@supabase/supabase-js';
 import { createStorefrontClient, isPilotCheckoutQuoteEnabled } from '@zooget/core';
 
-import { isStagingAccountDeletionEnabled, isStagingEmailSignInEnabled, isStagingSupabaseProject, stagingAuthStorageKey } from './customerAuth';
+import { isStagingAccountDeletionEnabled, isStagingEmailSignInEnabled, isStagingSupabaseProject, pilotAccountDeletionPage, stagingAuthStorageKey } from './customerAuth';
 import { customerAuthStorage } from './customerAuthStorage';
 
 type Services =
@@ -16,6 +16,7 @@ type Services =
       isStaging: boolean;
       stagingEmailSignIn: boolean;
       stagingAccountDeletionEnabled: boolean;
+      pilotDeletionPage: string | null;
       deliveryAddressEnabled: boolean;
       pilotCheckoutQuoteEnabled: boolean;
       pilotRazorpayProjectUrl: string | null;
@@ -36,6 +37,13 @@ function configureServices(): Services {
     const stagingEmailSignIn = isStagingEmailSignInEnabled(url, process.env.EXPO_PUBLIC_ENABLE_STAGING_EMAIL_SIGN_IN === '1');
     const stagingAccountDeletionEnabled = isStagingAccountDeletionEnabled(
       url, Boolean(customerAuthStorage), stagingEmailSignIn, process.env.EXPO_PUBLIC_ENABLE_STAGING_ACCOUNT_DELETION === '1',
+    );
+    const pilotDeletionPage = pilotAccountDeletionPage(
+      process.env.EXPO_PUBLIC_SUPABASE_URL,
+      process.env.EXPO_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL,
+      process.env.EXPO_PUBLIC_ZOOGET_PILOT_ACCOUNT_DELETION_WEB_ORIGIN,
+      Boolean(customerAuthStorage),
+      process.env.EXPO_PUBLIC_ENABLE_PILOT_ACCOUNT_DELETION_REQUESTS === '1',
     );
     const stagingAddressEnabled = isStaging && process.env.EXPO_PUBLIC_ENABLE_DELIVERY_ADDRESS === '1';
     const pilotCheckoutQuoteEnabled = isPilotCheckoutQuoteEnabled(url, process.env.EXPO_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL);
@@ -60,7 +68,7 @@ function configureServices(): Services {
     });
 
     return {
-      kind: 'connected', auth, storefront, isStaging, stagingEmailSignIn, stagingAccountDeletionEnabled,
+      kind: 'connected', auth, storefront, isStaging, stagingEmailSignIn, stagingAccountDeletionEnabled, pilotDeletionPage,
       pilotCheckoutQuoteEnabled, pilotRazorpayProjectUrl, pilotOrderAftercareEnabled, pilotOrderCancellationEnabled,
       deliveryAddressEnabled: stagingAddressEnabled || pilotCheckoutQuoteEnabled,
       stagingRazorpayCheckoutEnabled: stagingAddressEnabled && stagingEmailSignIn &&

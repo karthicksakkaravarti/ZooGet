@@ -3,4 +3,6 @@
     <string name="account_deletion_title">Delete test account</string>
     <string name="account_deletion_web_help">Sign in again on the ZooGet website to confirm deletion.</string>
     <string name="account_deletion_open_failed">Could not open the account deletion page. Try again.</string>
+    <string name="pilot_account_deletion_title">Request account deletion</string>
+    <string name="pilot_account_deletion_web_help">Verify your phone again on the ZooGet website to request deletion and check its status. You can still view orders and refunds here while we review your request.</string>
 </resources>

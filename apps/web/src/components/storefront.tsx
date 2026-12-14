@@ -14,6 +14,7 @@ import { copy } from "./copy";
 import { Account } from "./account";
 import { Brand } from "./brand";
 import { OrderHistory } from "./order-history";
+import { pilotDeletionConfig } from "./pilot-account-deletion-model";
 import { PilotPayment } from "./pilot-payment";
 import { PilotQuoteReview } from "./pilot-quote-review";
 import { SandboxPayment } from "./sandbox-payment";
@@ -59,6 +60,7 @@ function hasDeliveryAddress(reservation: CheckoutReservation): reservation is Ch
 }
 
 export default function Storefront() {
+  const [paidDeletionAvailable, setPaidDeletionAvailable] = useState(false);
   const [authClient] = useState(() => url && publishableKey ? createClient(url, publishableKey, {
     auth: { persistSession: false, detectSessionInUrl: false }
   }) : null);
@@ -129,6 +131,9 @@ export default function Storefront() {
   }, []);
 
   useEffect(() => { document.documentElement.lang = language; }, [language]);
+  useEffect(() => {
+    setPaidDeletionAvailable(Boolean(pilotDeletionConfig && window.location.origin === pilotDeletionConfig.webOrigin));
+  }, []);
 
   useEffect(() => {
     if (!stagingAccountDeletionConfig) return;
@@ -344,9 +349,10 @@ export default function Storefront() {
             onClick={() => setLanguage(language === "en" ? "ta" : "en")}>{language === "en" ? "தமிழ்" : "English"}</button>
           {authClient && <Account labels={labels} client={authClient} signedIn={Boolean(session)} checkoutLocked={checkoutLocked}
             stagingEmail={allowCustomerEmail ? labels.stagingCustomerEmail : undefined}
-            settings={stagingAccountDeletionConfig ? {
-              title: labels.accountSettings.title, deleteLabel: labels.accountSettings.deleteLabel,
-              deleteHref: language === "ta" ? "/account/delete#ta" : "/account/delete"
+            settings={stagingAccountDeletionConfig || paidDeletionAvailable ? {
+              title: labels.accountSettings.title,
+              deleteLabel: paidDeletionAvailable ? labels.accountSettings.requestDeletion : labels.accountSettings.deleteLabel,
+              deleteHref: language === "ta" ? "/account/delete#ta" : "/account/delete", openDeleteInNewTab: paidDeletionAvailable
             } : undefined} />}
           {storefront && session && <OrderHistory key={session.user.id} language={language} getOrders={getOrders}
             getDeliveryPin={getDeliveryPin} orderRevision={orderRevision}

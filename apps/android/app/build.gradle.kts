@@ -19,6 +19,8 @@ val stagingRazorpayCheckout = providers.environmentVariable("ZOOGET_ENABLE_STAGI
 val pilotRazorpayCheckout = providers.environmentVariable("ZOOGET_ENABLE_RAZORPAY_PILOT_CHECKOUT").orNull == "1"
 val pilotOrderAftercare = providers.environmentVariable("ZOOGET_ENABLE_PILOT_ORDER_AFTERCARE").orNull == "1"
 val pilotOrderCancellation = providers.environmentVariable("ZOOGET_ENABLE_PILOT_ORDER_CANCELLATIONS").orNull == "1"
+val pilotAccountDeletion = providers.environmentVariable("ZOOGET_ENABLE_PILOT_ACCOUNT_DELETION_REQUESTS").orNull == "1"
+val pilotAccountDeletionWebOrigin = providers.environmentVariable("ZOOGET_PILOT_ACCOUNT_DELETION_WEB_ORIGIN").orElse("").get()
 val razorpaySdkEnabled = stagingRazorpayCheckout || (pilotRazorpayCheckout && supabaseKey.isNotEmpty() &&
     supabaseUrl == pilotQuoteSupabaseUrl && supabaseUrl != "https://ylmsejecbgavymaqscjt.supabase.co" &&
     Regex("https://[a-z0-9]{20}\\.supabase\\.co").matches(supabaseUrl))
@@ -59,6 +61,8 @@ android {
         buildConfigField("boolean", "ENABLE_RAZORPAY_PILOT_CHECKOUT", pilotRazorpayCheckout.toString())
         buildConfigField("boolean", "ENABLE_PILOT_ORDER_AFTERCARE", pilotOrderAftercare.toString())
         buildConfigField("boolean", "ENABLE_PILOT_ORDER_CANCELLATIONS", pilotOrderCancellation.toString())
+        buildConfigField("boolean", "ENABLE_PILOT_ACCOUNT_DELETION_REQUESTS", pilotAccountDeletion.toString())
+        buildConfigField("String", "PILOT_ACCOUNT_DELETION_WEB_ORIGIN", JsonOutput.toJson(pilotAccountDeletionWebOrigin))
         manifestPlaceholders["razorpayCheckoutEnabled"] = razorpaySdkEnabled
         manifestPlaceholders["razorpayStartupMarker"] = if (razorpaySdkEnabled) "androidx.startup" else "disabled"
     }

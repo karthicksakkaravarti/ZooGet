@@ -213,6 +213,52 @@ final class PhoneAccountTests: XCTestCase {
     }
 
     @MainActor
+    func testPilotDeletionLinksRequireExactOptInAndKeepTheActiveSession() async throws {
+        let pilot = URL(string: "https://abcdefghijklmnopqrst.supabase.co")!
+        let staging = URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")!
+        let website = "https://pilot.zooget.in"
+        let testCases: [(URL, String, Bool, String, String, Bool)] = [
+            (pilot, pilot.absoluteString, true, website, "+919876543210", true),
+            (pilot, pilot.absoluteString, false, website, "+919876543210", false),
+            (pilot, pilot.absoluteString + "/", true, website, "+919876543210", false),
+            (staging, staging.absoluteString, true, website, "+919876543210", false),
+            (pilot, pilot.absoluteString, true, "https://zoo-get.vercel.app", "+919876543210", false),
+            (pilot, pilot.absoluteString, true, website + ":443", "+919876543210", false),
+            (pilot, pilot.absoluteString, true, website + "/account/delete", "+919876543210", false),
+            (pilot, pilot.absoluteString, true, website + "?phone=contact", "+919876543210", false),
+            (pilot, pilot.absoluteString, true, "https://admin@pilot.zooget.in", "+919876543210", false),
+            (pilot, pilot.absoluteString, true, "https://localhost", "+919876543210", false),
+            (pilot, pilot.absoluteString, true, website, "", false)
+        ]
+        let fixture = AuthFixture([])
+        for (origin, approvedProject, optIn, site, phone, shouldOffer) in testCases {
+            let scope = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: scope))
+            let store = PhoneSessionStore(baseURL: origin, service: "app.zooget.tests.\(scope)")
+            defer {
+                try? store.clear()
+                defaults.removePersistentDomain(forName: scope)
+            }
+            try store.save(.init(
+                phone: phone, accessToken: "existing-access", refreshToken: "existing-refresh",
+                expiresAt: .distantFuture, userID: UUID()
+            ))
+            let account = PhoneAccountModel(
+                client: .init(baseURL: origin, key: "sb_publishable_fixture", transport: fixture.send),
+                store: store, defaults: defaults, pilotDeletionOptIn: optIn,
+                pilotDeletionProjectOrigin: approvedProject, pilotDeletionWebOrigin: site
+            )
+            await account.restoreSession()
+            XCTAssertEqual(account.pilotDeletionPage(inTamil: false)?.absoluteString, shouldOffer ? website + "/account/delete" : nil)
+            XCTAssertEqual(account.pilotDeletionPage(inTamil: true)?.absoluteString, shouldOffer ? website + "/account/delete#ta" : nil)
+            await account.restoreSession(checkDeletionReturn: true)
+            XCTAssertEqual(account.activeSession?.accessToken, "existing-access")
+            XCTAssertEqual(try store.load()?.refreshToken, "existing-refresh")
+        }
+        XCTAssertEqual(fixture.requestCount, 0)
+    }
+
+    @MainActor
     func testDeletionReturnChecksUnexpiredSessionAndRecoversAfterNetworkFailure() async throws {
         let origin = URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")!
         let scope = UUID().uuidString

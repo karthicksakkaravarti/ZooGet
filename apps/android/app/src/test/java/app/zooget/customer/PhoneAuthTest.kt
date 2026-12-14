@@ -412,6 +412,85 @@ class PhoneAuthTest {
     }
 
     @Test
+    fun paidDeletionRequiresAnExactPilotProjectAndCanonicalApprovedWebOrigin() {
+        val pilot = "https://0123456789abcdefghij.supabase.co"
+        val staging = "https://ylmsejecbgavymaqscjt.supabase.co"
+        val web = "https://pilot.zooget.in"
+        assertEquals(URI("$web/account/delete"), pilotAccountDeletionPage(URI(pilot), pilot, web, true))
+        val maxTld = "https://pilot.${"a".repeat(63)}"
+        assertEquals(URI("$maxTld/account/delete"), pilotAccountDeletionPage(URI(pilot), pilot, maxTld, true))
+        assertNull(pilotAccountDeletionPage(URI(pilot), pilot, web, false))
+        assertNull(pilotAccountDeletionPage(URI(pilot), "", web, true))
+        assertNull(pilotAccountDeletionPage(URI(pilot), staging, web, true))
+        assertNull(pilotAccountDeletionPage(URI(staging), staging, web, true))
+        assertNull(pilotAccountDeletionPage(URI("$pilot/"), pilot, web, true))
+        for (origin in listOf(
+            "", "$web/", "$web/account/delete", "$web:443", "$web?q=owner", "$web#ta", "$web\n",
+            "http://pilot.zooget.in", "https://test@pilot.zooget.in", "https://zoo-get.vercel.app",
+            "https://0x7f.0x01", "https://pilot.i", "https://pilot.in9", "https://pilot.xn--in",
+            "https://pilot.${"a".repeat(64)}",
+        ) + listOf("localhost", "internal", "local", "test", "invalid", "example").map { "https://pilot.$it" }) {
+            assertNull(origin, pilotAccountDeletionPage(URI(pilot), pilot, origin, true))
+        }
+    }
+
+    @Test
+    fun paidDeletionKeepsTheVerifiedSessionAndDoesNotStartTheStagingReturnCheck() = runBlocking {
+        val saved = PhoneSession(phone, "original-access", "original-refresh", System.currentTimeMillis() + 3_600_000,
+            ownerId, confirmedPhone = true)
+        val storage = MemorySessionStore().apply { session = saved }
+        val auth = PhoneAuthClient { _, _, _ -> error("Opening the paid deletion page must not change Auth state") }
+        val page = URI("https://pilot.zooget.in/account/delete")
+        val account = PhoneAccount(auth, storage, this, pilotDeletionPage = page)
+        account.restore()
+        yield()
+        assertTrue(account.pilotDeletionAvailable)
+        assertFalse(account.stagingDeletionAvailable)
+        account.openPilotDeletionPage(Language.Tamil) {
+            assertEquals(URI("$page#ta"), it)
+            assertEquals(saved, storage.session)
+            assertFalse(storage.session!!.deletionReturnCheckPending)
+            true
+        }
+        yield()
+        assertEquals("original-access", account.currentCredential()?.accessToken)
+        account.openPilotDeletionPage(Language.English) {
+            assertEquals(page, it)
+            false
+        }
+        yield()
+        assertEquals(R.string.account_deletion_open_failed, account.state.message)
+        assertEquals(saved, storage.session)
+        assertEquals("original-access", account.currentCredential()?.accessToken)
+
+        storage.session = PhoneSession(phone, "unverified-access", "old-refresh", saved.expiresAtMillis, ownerId)
+        val unverified = PhoneAccount(auth, storage, this, pilotDeletionPage = page)
+        unverified.restore()
+        yield()
+        assertFalse(unverified.pilotDeletionAvailable)
+        unverified.openPilotDeletionPage(Language.English) { error("Unverified account opened the deletion page") }
+    }
+
+    @Test
+    fun paidDeletionUsesConfirmedPhoneEvenWhenTheAuthProfileAlsoHasEmail() = runBlocking {
+        val verifiedUser = JSONObject().put("id", ownerId).put("phone", phone).put("email", deletionEmail)
+            .put("phone_confirmed_at", "2026-12-14T00:00:00+00:00")
+        val auth = PhoneAuthClient { _, _, _ ->
+            AuthReply(200, JSONObject(tokenReply("original").body).put("user", verifiedUser).toString())
+        }
+        val linked = auth.verifyCode(phone, "123456")
+        assertEquals(phone, linked.identifier)
+        assertTrue(linked.confirmedPhone)
+        val storage = MemorySessionStore().apply { session = linked }
+        val account = PhoneAccount(auth, storage, this, pilotDeletionPage = URI("https://pilot.zooget.in/account/delete"))
+        account.restore()
+        yield()
+        assertTrue(account.pilotDeletionAvailable)
+        verifiedUser.put("phone_confirmed_at", JSONObject.NULL)
+        assertFalse(auth.refresh(linked).confirmedPhone)
+    }
+
+    @Test
     fun legacyPhoneSessionReadsOwnerFromAuthenticatedToken() {
         val claims = JSONObject().put("sub", ownerId).toString().toByteArray(Charsets.UTF_8)
         val token = "header.${Base64.getUrlEncoder().withoutPadding().encodeToString(claims)}.signature"
@@ -421,6 +500,7 @@ class PhoneAuthTest {
         assertEquals(phone, session.identifier)
         assertEquals(ownerId, session.ownerId)
         assertFalse(session.deletionReturnCheckPending)
+        assertFalse(session.confirmedPhone)
         assertTrue(decodeStoredPhoneSession(legacy.put("deletion_return_check_pending", true)).deletionReturnCheckPending)
     }
 

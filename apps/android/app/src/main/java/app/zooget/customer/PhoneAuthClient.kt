@@ -1,6 +1,7 @@
 package app.zooget.customer
 
 import java.net.URI
+import java.time.OffsetDateTime
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
@@ -24,11 +25,12 @@ internal class PhoneSession(
     val expiresAtMillis: Long,
     val ownerId: String?,
     val deletionReturnCheckPending: Boolean = false,
+    val confirmedPhone: Boolean = false,
 ) {
     fun needsRefresh(nowMillis: Long): Boolean = expiresAtMillis <= nowMillis + 30_000
 
     fun awaitingDeletionReturn(): PhoneSession = PhoneSession(
-        identifier, accessToken, refreshToken, expiresAtMillis, ownerId, deletionReturnCheckPending = true,
+        identifier, accessToken, refreshToken, expiresAtMillis, ownerId, deletionReturnCheckPending = true, confirmedPhone = confirmedPhone,
     )
 }
 
@@ -69,7 +71,7 @@ internal class PhoneAuthClient(
 
     suspend fun verifyCode(phone: String, code: String): PhoneSession {
         val body = JSONObject().put("phone", phone).put("token", code).put("type", "sms")
-        return request("verify", body).toSession(phone)
+        return request("verify", body).toSession(phone, knownConfirmedPhone = true)
     }
 
     suspend fun signInWithEmail(email: String, password: String): PhoneSession {
@@ -80,7 +82,7 @@ internal class PhoneAuthClient(
 
     suspend fun refresh(session: PhoneSession): PhoneSession {
         val body = JSONObject().put("refresh_token", session.refreshToken)
-        return request("token?grant_type=refresh_token", body).toSession(session.identifier, session.ownerId)
+        return request("token?grant_type=refresh_token", body).toSession(session.identifier, session.ownerId, session.confirmedPhone)
     }
 
     suspend fun signOut(session: PhoneSession) {
@@ -108,11 +110,16 @@ internal class PhoneAuthClient(
         throw PhoneAuthException(failure)
     }
 
-    private fun String.toSession(identifier: String, expectedOwnerId: String? = null): PhoneSession {
+    private fun String.toSession(
+        identifier: String,
+        expectedOwnerId: String? = null,
+        knownConfirmedPhone: Boolean = false,
+    ): PhoneSession {
         val json = JSONObject(this)
         val accessToken = json.opt("access_token") as? String ?: error("Missing access token")
         val refreshToken = json.opt("refresh_token") as? String ?: error("Missing refresh token")
-        val userOwner = canonicalAccountId(json.optJSONObject("user")?.opt("id") as? String)
+        val user = json.optJSONObject("user")
+        val userOwner = canonicalAccountId(user?.opt("id") as? String)
         val tokenOwner = accountIdFromAccessToken(accessToken)
         require(userOwner == null || tokenOwner == null || userOwner == tokenOwner)
         val ownerId = userOwner ?: tokenOwner ?: error("Missing account identifier")
@@ -120,7 +127,17 @@ internal class PhoneAuthClient(
         val lifetime = (json.opt("expires_in") as? Number)?.toLong() ?: error("Missing token expiry")
         val now = System.currentTimeMillis()
         require(accessToken.isNotBlank() && refreshToken.isNotBlank() && lifetime in 1..(Long.MAX_VALUE - now) / 1_000)
-        return PhoneSession(identifier, accessToken, refreshToken, now + lifetime * 1_000, ownerId)
+        val confirmedPhone = when {
+            user?.opt("is_anonymous") == true -> false
+            user?.has("phone") == true || user?.has("phone_confirmed_at") == true -> {
+                val phone = (user.opt("phone") as? String)?.let(::normalizeIndianPhone)
+                val confirmedAt = user.opt("phone_confirmed_at") as? String
+                phone != null && confirmedAt != null &&
+                    runCatching { OffsetDateTime.parse(confirmedAt) }.isSuccess
+            }
+            else -> knownConfirmedPhone
+        }
+        return PhoneSession(identifier, accessToken, refreshToken, now + lifetime * 1_000, ownerId, confirmedPhone = confirmedPhone)
     }
 
     companion object {

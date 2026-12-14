@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { AccountDeletion } from "../../../components/account-deletion";
+import { PilotAccountDeletion } from "../../../components/pilot-account-deletion";
+import { pilotDeletionConfig } from "../../../components/pilot-account-deletion-model";
 
 export const metadata: Metadata = {
   title: "Delete account | ZooGet",
@@ -7,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function AccountDeletionPage() {
-  return <AccountDeletion />;
+  return pilotDeletionConfig ? <PilotAccountDeletion config={pilotDeletionConfig} /> : <AccountDeletion />;
 }

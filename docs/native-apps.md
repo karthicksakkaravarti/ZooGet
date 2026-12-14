@@ -114,6 +114,12 @@ Build the iOS or Android customer app with `ZOOGET_ENABLE_STAGING_ACCOUNT_DELETI
 
 Use the same flow in **ZooGet Expo** with `EXPO_PUBLIC_ENABLE_STAGING_ACCOUNT_DELETION=1`, `EXPO_PUBLIC_ENABLE_STAGING_EMAIL_SIGN_IN=1`, and the exact staging Supabase configuration. Distribute the iPhone build through the separate ZooGet Expo internal TestFlight group. If the connection fails during the return check, select **Check session** after reconnecting. A confirmed deletion closes the storefront and clears the deleted account's active Expo shopping state.
 
+### Open the paid account deletion request
+
+Set `ZOOGET_ENABLE_PILOT_ACCOUNT_DELETION_REQUESTS=1` on an approved native iOS or Android customer build. Use `ZOOGET_PILOT_ACCOUNT_DELETION_WEB_ORIGIN` for the approved HTTPS ZooGet site and the existing `ZOOGET_PILOT_QUOTE_SUPABASE_URL` for the exact designated Supabase origin. Expo reads `EXPO_PUBLIC_ENABLE_PILOT_ACCOUNT_DELETION_REQUESTS=1`, `EXPO_PUBLIC_ZOOGET_PILOT_ACCOUNT_DELETION_WEB_ORIGIN`, and `EXPO_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL`.
+
+From a signed-in phone account, select **Account → Request account deletion**. The app opens `/account/delete` on the approved site in the selected language. Confirm a fresh SMS challenge on the website, then check the request receipt. Return to the app to check order and refund access during review. Staging iPhone builds use their existing TestFlight test-account flow. Use synthetic identities for the paid-flow rehearsal until the approval gates pass. [Paid account deletion requests](../README.md#paid-account-deletion-requests)
+
 ## Verify native stock reservations
 
 Checkout uses `reserve_checkout_v1` and `release_checkout_v1` from the checkout reservations migration. A new hold requires a signed-in customer, a nonempty basket, and verified city-center delivery coverage. The app displays the prices and expiry returned by Supabase. On an ambiguous failure, retry with the same request identifier and basket. Release or expiry makes the stock available again.

@@ -3,6 +3,7 @@ package app.zooget.customer
 import android.content.Intent
 import android.content.res.Resources
 import android.net.Uri
+import java.net.URI
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,21 +62,26 @@ internal fun AccountSheet(account: PhoneAccount, language: Language, strings: Re
             ) {
                 Text(strings.getString(if (state.busy) R.string.auth_busy else R.string.auth_signout))
             }
-            if (account.stagingDeletionAvailable) {
-                Text(strings.getString(R.string.account_deletion_web_help), color = Muted)
+            if (account.stagingDeletionAvailable || account.pilotDeletionAvailable) {
+                val pilot = account.pilotDeletionAvailable
+                val help = if (pilot) R.string.pilot_account_deletion_web_help else R.string.account_deletion_web_help
+                val title = if (pilot) R.string.pilot_account_deletion_title else R.string.account_deletion_title
+                Text(strings.getString(help), color = Muted)
                 TextButton(
                     onClick = {
-                        account.openStagingDeletionPage(language) { url ->
+                        val open: (URI) -> Boolean = { url ->
                             runCatching {
                                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url.toString()))
                                     .addCategory(Intent.CATEGORY_BROWSABLE)
                                 context.startActivity(intent)
                             }.isSuccess
                         }
+                        if (pilot) account.openPilotDeletionPage(language, open)
+                        else account.openStagingDeletionPage(language, open)
                     },
                     enabled = !state.busy,
                 ) {
-                    Text(strings.getString(R.string.account_deletion_title))
+                    Text(strings.getString(title))
                 }
             }
             state.message?.let { AuthMessage(strings, it) }

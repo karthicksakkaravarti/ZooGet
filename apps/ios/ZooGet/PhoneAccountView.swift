@@ -33,6 +33,16 @@ struct PhoneAccountView: View {
                                 .accessibilityIdentifier("open-account-deletion")
                             Text(copy.deletionInstructions)
                                 .font(.footnote)
+                        } else if let deletionPage = model.pilotDeletionPage(inTamil: language == .tamil) {
+                            Button(copy.requestAccountDeletion) {
+                                openURL(deletionPage) { accepted in
+                                    if !accepted { model.pilotDeletionPageFailed(for: session.ownerID) }
+                                }
+                            }
+                            .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                            .accessibilityIdentifier("open-pilot-account-deletion")
+                            Text(copy.requestDeletionInstructions)
+                                .font(.footnote)
                         }
                         if model.isBusy { ProgressView() }
                     }
@@ -80,6 +90,8 @@ struct PhoneAccountCopy {
     let signOut: String
     let deleteAccount: String
     let deletionInstructions: String
+    let requestAccountDeletion: String
+    let requestDeletionInstructions: String
     let stagingInstructions: String
     let password: String
     let sent: (String) -> String
@@ -96,6 +108,8 @@ extension Language {
                 verify: "Verify code", resend: "Send a new code", signOut: "Sign out",
                 deleteAccount: "Delete test account",
                 deletionInstructions: "Sign in again on the ZooGet website to confirm deletion of this test account.",
+                requestAccountDeletion: "Request account deletion",
+                requestDeletionInstructions: "Verify your mobile number on the ZooGet website. You can still check existing orders and refunds while the request is reviewed.",
                 stagingInstructions: "Use your ZooGet staging account.", password: "Password",
                 sent: { "Enter the six-digit code sent to \($0)." },
                 signedIn: { "Mobile number: \($0)" }
@@ -108,6 +122,8 @@ extension Language {
                 signOut: "வெளியேறு",
                 deleteAccount: "சோதனைக் கணக்கை நீக்கு",
                 deletionInstructions: "இந்தச் சோதனைக் கணக்கை நீக்குவதை உறுதிப்படுத்த ZooGet இணையதளத்தில் மீண்டும் உள்நுழையுங்கள்.",
+                requestAccountDeletion: "கணக்கை நீக்கக் கோருங்கள்",
+                requestDeletionInstructions: "ZooGet இணையதளத்தில் உங்கள் கைபேசி எண்ணைச் சரிபார்க்கவும். கோரிக்கை பரிசீலிக்கப்படும்போது ஏற்கெனவே உள்ள ஆர்டர்களையும் திருப்புத் தொகைகளையும் பார்க்கலாம்.",
                 stagingInstructions: "உங்கள் ZooGet சோதனைக் கணக்கைப் பயன்படுத்துங்கள்.",
                 password: "கடவுச்சொல்",
                 sent: { "\($0) எண்ணுக்கு அனுப்பிய ஆறு இலக்கக் குறியீட்டை உள்ளிடுங்கள்." },

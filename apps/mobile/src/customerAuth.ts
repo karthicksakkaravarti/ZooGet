@@ -1,6 +1,11 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import { isPilotCheckoutQuoteEnabled } from '@zooget/core';
 
 const stagingSupabaseUrl = 'https://ylmsejecbgavymaqscjt.supabase.co';
+const stagingWebOrigin = 'https://zoo-get.vercel.app';
+const deletionPath = '/account/delete';
+const canonicalWebOrigin = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const nonPublicWebSuffix = /\.(?:localhost|internal|local|test|invalid|example)$/;
 const accountId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const deletionFixture = /^zooget-deletion-[a-f0-9]{16,32}@example\.com$/;
 const deletionReturnKey = 'zooget.staging-account-deletion.return-owner';
@@ -31,6 +36,37 @@ export function isStagingEmailSignInEnabled(url: string, optedIn: boolean) {
 
 export function isStagingAccountDeletionEnabled(url: string, native: boolean, stagingEmail: boolean, optedIn: boolean) {
   return native && stagingEmail && optedIn && isStagingSupabaseProject(url);
+}
+
+export function pilotAccountDeletionPage(
+  databaseUrl: string | undefined,
+  approvedProject: string | undefined,
+  approvedWebOrigin: string | undefined,
+  native: boolean,
+  optedIn: boolean,
+) {
+  if (!native || !optedIn || databaseUrl !== databaseUrl?.trim() || approvedProject !== approvedProject?.trim() ||
+      !isPilotCheckoutQuoteEnabled(databaseUrl, approvedProject) || !approvedWebOrigin ||
+      approvedWebOrigin === stagingWebOrigin || canonicalWebOrigin.exec(approvedWebOrigin)?.[0] !== approvedWebOrigin ||
+      nonPublicWebSuffix.test(approvedWebOrigin)) return null;
+  return `${approvedWebOrigin}${deletionPath}`;
+}
+
+export async function openPilotAccountDeletionPage(
+  session: Session | null,
+  page: string,
+  language: 'en' | 'ta',
+  openUrl: (url: string) => Promise<unknown>,
+) {
+  if (!hasConfirmedCustomerPhone(session)) return false;
+  await openUrl(language === 'ta' ? `${page}#ta` : page);
+  return true;
+}
+
+export function hasConfirmedCustomerPhone(session: Session | null) {
+  const user = activeCustomerSession(session, false)?.user;
+  return Boolean(user && !user.is_anonymous && typeof user.phone_confirmed_at === 'string' &&
+    Number.isFinite(Date.parse(user.phone_confirmed_at)));
 }
 
 export function isCustomerOwnerId(value: unknown): value is string {
@@ -66,7 +102,7 @@ export async function openStagingDeletionPage(
 ) {
   try {
     await storage.setItem(deletionReturnKey, owner);
-    const page = 'https://zoo-get.vercel.app/account/delete';
+    const page = `${stagingWebOrigin}${deletionPath}`;
     await openUrl(language === 'ta' ? `${page}#ta` : page);
     return 'opened';
   } catch {

@@ -46,6 +46,10 @@
 	</array>
 	<key>ZooGetDeliveryAddress</key>
 	<string>$(ZOOGET_ENABLE_DELIVERY_ADDRESS)</string>
+	<key>ZooGetPilotAccountDeletionRequests</key>
+	<string>$(ZOOGET_ENABLE_PILOT_ACCOUNT_DELETION_REQUESTS)</string>
+	<key>ZooGetPilotAccountDeletionWebOrigin</key>
+	<string>$(ZOOGET_PILOT_ACCOUNT_DELETION_WEB_ORIGIN)</string>
 	<key>ZooGetPilotOrderAftercare</key>
 	<string>$(ZOOGET_ENABLE_PILOT_ORDER_AFTERCARE)</string>
 	<key>ZooGetPilotOrderCancellation</key>

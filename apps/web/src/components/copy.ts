@@ -123,7 +123,7 @@ export const copy = {
     },
     signIn: "Sign in",
     signOut: "Sign out",
-    accountSettings: { title: "Account", deleteLabel: "Delete account" },
+    accountSettings: { title: "Account", deleteLabel: "Delete account", requestDeletion: "Request account deletion" },
     stagingCustomerEmail: {
       email: "Staging customer email", password: "Password", retry: "Check your staging email and password, then try again."
     },
@@ -263,7 +263,7 @@ export const copy = {
     },
     signIn: "உள்நுழையவும்",
     signOut: "வெளியேறவும்",
-    accountSettings: { title: "கணக்கு", deleteLabel: "கணக்கை நீக்கவும்" },
+    accountSettings: { title: "கணக்கு", deleteLabel: "கணக்கை நீக்கவும்", requestDeletion: "கணக்கை நீக்கக் கோரவும்" },
     stagingCustomerEmail: {
       email: "சோதனை வாடிக்கையாளர் மின்னஞ்சல்", password: "கடவுச்சொல்",
       retry: "சோதனை மின்னஞ்சலையும் கடவுச்சொல்லையும் சரிபார்த்து மீண்டும் முயலுங்கள்."

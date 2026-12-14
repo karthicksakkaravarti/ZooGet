@@ -54,6 +54,10 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
             viewModelScope,
             stagingAccountDeletionEnabled = BuildConfig.ENABLE_STAGING_ACCOUNT_DELETION && isZooGetStagingOrigin(backend.base),
             onStagingDeletionSessionRevoked = ::forgetRevokedStagingBasket,
+            pilotDeletionPage = pilotAccountDeletionPage(
+                backend.base, BuildConfig.PILOT_QUOTE_SUPABASE_URL, BuildConfig.PILOT_ACCOUNT_DELETION_WEB_ORIGIN,
+                BuildConfig.ENABLE_PILOT_ACCOUNT_DELETION_REQUESTS,
+            ),
         )
     }
     private val checkoutClient = (storefront as? Storefront.Connected)?.checkout()

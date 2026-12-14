@@ -92,6 +92,10 @@ export const copy = {
       retry: 'We couldn’t check your session. Try again to continue.',
       check: 'Check session',
     },
+    pilotAccountDeletion: {
+      action: 'Request account deletion',
+      instructions: 'Verify your phone again on the ZooGet website to request deletion and check its status. You can still view orders and refunds here while we review your request.',
+    },
     phone: 'Indian mobile number',
     invalidPhone: 'Enter a valid 10-digit Indian mobile number.',
     send: 'Send code',
@@ -199,6 +203,10 @@ export const copy = {
       waiting: 'ZooGet இணையதளத்தைப் பார்வையிட்ட பிறகு, தொடர உங்கள் அமர்வைச் சரிபாருங்கள்.',
       retry: 'உங்கள் அமர்வைச் சரிபார்க்க முடியவில்லை. தொடர மீண்டும் முயலுங்கள்.',
       check: 'அமர்வைச் சரிபார்',
+    },
+    pilotAccountDeletion: {
+      action: 'கணக்கை நீக்கக் கோருங்கள்',
+      instructions: 'கணக்கை நீக்கக் கோரவும் அதன் நிலையைப் பார்க்கவும் ZooGet இணையதளத்தில் உங்கள் மொபைல் எண்ணை மீண்டும் சரிபாருங்கள். கோரிக்கையைப் பரிசீலிக்கும்போது இங்கே ஆர்டர்களையும் பணத்திருப்பங்களையும் தொடர்ந்து பார்க்கலாம்.',
     },
     phone: 'இந்திய மொபைல் எண்',
     invalidPhone: 'செல்லுபடியாகும் 10 இலக்க இந்திய மொபைல் எண்ணை உள்ளிடுங்கள்.',

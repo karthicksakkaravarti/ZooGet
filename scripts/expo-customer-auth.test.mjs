@@ -3,7 +3,8 @@ import test from 'node:test';
 
 import {
   activeCustomerSession, checkStagingDeletionReturn, isStagingAccountDeletionEnabled, isStagingEmailSignInEnabled,
-  openStagingDeletionPage, stagingAuthStorageKey, stagingDeletionOwner,
+  hasConfirmedCustomerPhone, openPilotAccountDeletionPage, openStagingDeletionPage, pilotAccountDeletionPage,
+  stagingAuthStorageKey, stagingDeletionOwner,
 } from '../apps/mobile/src/customerAuth.ts';
 
 const staging = 'https://ylmsejecbgavymaqscjt.supabase.co';
@@ -81,6 +82,58 @@ test('Expo deletion requires native opt-in, the exact staging project, and an en
   ]) {
     assert.equal(stagingDeletionOwner({ ...deletionSession, user: { ...deletionSession.user, ...change } }), null);
   }
+});
+
+test('Expo paid deletion opens only the approved web origin and only for the exact opted-in pilot backend', () => {
+  const pilot = 'https://0123456789abcdefghij.supabase.co';
+  const web = 'https://pilot.zooget.in';
+  assert.equal(pilotAccountDeletionPage(pilot, pilot, web, true, true), `${web}/account/delete`);
+  const maxTld = `https://pilot.${'a'.repeat(63)}`;
+  assert.equal(pilotAccountDeletionPage(pilot, pilot, maxTld, true, true), `${maxTld}/account/delete`);
+  for (const [database, approved, origin, native, optedIn] of [
+    [pilot, pilot, web, true, false],
+    [pilot, pilot, web, false, true],
+    [pilot, undefined, web, true, true],
+    [pilot + '/', pilot, web, true, true],
+    [pilot, pilot + ' ', web, true, true],
+    [pilot, staging, web, true, true],
+    [staging, staging, web, true, true],
+    [pilot, pilot, 'https://zoo-get.vercel.app', true, true],
+    ...[
+      undefined, web + '/', web + '/account/delete', web + ':443', web + '?owner=4', web + '#ta', web + '\n',
+      'http://pilot.zooget.in', 'https://abc@pilot.zooget.in', 'https://0x7f.0x01',
+      'https://pilot.i', 'https://pilot.in9', 'https://pilot.xn--in', `https://pilot.${'a'.repeat(64)}`,
+      ...['localhost', 'internal', 'local', 'test', 'invalid', 'example'].map(suffix => `https://pilot.${suffix}`),
+    ].map(origin => [pilot, pilot, origin, true, true]),
+  ]) {
+    assert.equal(pilotAccountDeletionPage(database, approved, origin, native, optedIn), null, String(origin));
+  }
+});
+
+test('Expo paid deletion opens a tokenless browser page and leaves checkout available while under review', async () => {
+  const session = { ...emailSession, user: { ...emailSession.user, phone: '916789012345',
+    phone_confirmed_at: '2026-12-14T00:00:00Z' } };
+  const before = structuredClone(session);
+  const { values } = storageFixture();
+  const initialStorage = [...values];
+  const page = 'https://pilot.zooget.in/account/delete';
+  assert.equal(hasConfirmedCustomerPhone(session), true);
+  for (const unverified of [emailSession, {
+    ...session, user: { ...session.user, phone_confirmed_at: undefined },
+  }, { ...session, user: { ...session.user, is_anonymous: true } }]) {
+    assert.equal(await openPilotAccountDeletionPage(unverified, page, 'en', async () => {
+      assert.fail('Unverified sessions must not open the paid deletion page');
+    }), false);
+  }
+  assert.equal(await openPilotAccountDeletionPage(session, page, 'ta', async url => {
+    assert.equal(url, page + '#ta');
+  }), true);
+  await assert.rejects(openPilotAccountDeletionPage(session, page, 'en', async url => {
+    assert.equal(url, page);
+    throw new Error('Browser unavailable');
+  }), /Browser unavailable/);
+  assert.deepEqual(session, before);
+  assert.deepEqual([...values], initialStorage);
 });
 
 test('Expo writes the owner before opening the fixed website and rolls it back on an open failure', async () => {

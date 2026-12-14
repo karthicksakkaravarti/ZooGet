@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   AppState,
   Image,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -19,12 +20,12 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
-import { AccountSheet, CustomerSignIn } from './AccountSheet';
+import { AccountSheet, CustomerSignIn, type AccountDeletionAction } from './AccountSheet';
 import { BasketSheet } from './BasketSheet';
 import { OrdersSheet } from './OrdersSheet';
 import { copy } from './copy';
 import { checkoutCopy } from './checkoutCopy';
-import { stagingDeletionOwner } from './customerAuth';
+import { hasConfirmedCustomerPhone, openPilotAccountDeletionPage, stagingDeletionOwner } from './customerAuth';
 import { useCustomerSession } from './customerSession';
 import { removePurchasedItems, type PendingTestPayment } from './paymentJournal';
 import { services } from './services';
@@ -80,11 +81,11 @@ type StorefrontProps = {
   language: Language;
   session: Session | null;
   onChangeLanguage: () => void;
-  onDeleteAccount?: () => Promise<boolean>;
+  accountDeletion?: AccountDeletionAction;
   accountRecovery: ReactNode;
 };
 
-function Storefront({ language, session, onChangeLanguage, onDeleteAccount, accountRecovery }: StorefrontProps) {
+function Storefront({ language, session, onChangeLanguage, accountDeletion, accountRecovery }: StorefrontProps) {
   const [category, setCategory] = useState<Category>('all');
   const [search, setSearch] = useState('');
   const [expandedPackProduct, setExpandedPackProduct] = useState<string | null>(null);
@@ -460,7 +461,7 @@ function Storefront({ language, session, onChangeLanguage, onDeleteAccount, acco
           language={language}
           signedInAs={session.user.email || session.user.phone || t.account}
           onClose={() => setAccountOpen(false)}
-          onDeleteAccount={onDeleteAccount}
+          accountDeletion={accountDeletion}
         />
       )}
     </SafeAreaView>
@@ -504,9 +505,17 @@ function CustomerApp() {
     return <CustomerSignIn auth={connected.auth} language={language} stagingEmail={connected.stagingEmailSignIn}
       onChangeLanguage={changeLanguage} />;
   }
+  const pilotDeletionPage = connected?.pilotDeletionPage;
+  let accountDeletion: AccountDeletionAction | undefined;
+  if (deletionOwner) {
+    accountDeletion = { kind: 'staging', open: () => openDeletion(deletionOwner, language) };
+  } else if (pilotDeletionPage && hasConfirmedCustomerPhone(session)) {
+    accountDeletion = {
+      kind: 'pilot', open: () => openPilotAccountDeletionPage(session, pilotDeletionPage, language, (url) => Linking.openURL(url)),
+    };
+  }
   return <Storefront key={storefrontSession?.user.id ?? services.kind} language={language} session={storefrontSession}
-    onChangeLanguage={changeLanguage} accountRecovery={accountRecovery}
-    onDeleteAccount={deletionOwner ? () => openDeletion(deletionOwner, language) : undefined} />;
+    onChangeLanguage={changeLanguage} accountRecovery={accountRecovery} accountDeletion={accountDeletion} />;
 }
 
 export default function App() {

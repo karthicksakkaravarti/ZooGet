@@ -8,7 +8,7 @@ type Labels = (typeof copy)[Language];
 export function Account({ labels, client, signedIn, checkoutLocked = false, allowSignup = true, stagingEmail, settings }: {
   labels: Labels; client: SupabaseClient; signedIn: boolean; checkoutLocked?: boolean; allowSignup?: boolean;
   stagingEmail?: { email: string; password: string; retry: string };
-  settings?: { title: string; deleteLabel: string; deleteHref: string };
+  settings?: { title: string; deleteLabel: string; deleteHref: string; openDeleteInNewTab?: boolean };
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [phone, setPhone] = useState("");
@@ -93,7 +93,8 @@ export function Account({ labels, client, signedIn, checkoutLocked = false, allo
         <button className="quiet" onClick={() => dialog.current?.close()}>{labels.close}</button>
       </div>
       {showSettings ? <div className="account-actions">
-        <a className="quiet" href={showSettings.deleteHref}>{showSettings.deleteLabel}</a>
+        <a className="quiet" href={showSettings.deleteHref} target={showSettings.openDeleteInNewTab ? "_blank" : undefined}
+          rel={showSettings.openDeleteInNewTab ? "noopener noreferrer" : undefined}>{showSettings.deleteLabel}</a>
         <button className="quiet" onClick={signOut} disabled={checkoutLocked}>{labels.signOut}</button>
         {error && <p role="alert" className="error">{labels[error]}</p>}
       </div> : <form onSubmit={submit} className="account-form">

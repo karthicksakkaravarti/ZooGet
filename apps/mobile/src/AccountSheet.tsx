@@ -188,17 +188,23 @@ export function CustomerSignIn({ auth, language, stagingEmail, onChangeLanguage 
   );
 }
 
-export function AccountSheet({ auth, language, signedInAs, onClose, onDeleteAccount }: {
+export type AccountDeletionAction = {
+  kind: 'staging' | 'pilot';
+  open: () => Promise<boolean>;
+};
+
+export function AccountSheet({ auth, language, signedInAs, onClose, accountDeletion }: {
   auth: Auth;
   language: Language;
   signedInAs: string;
   onClose: () => void;
-  onDeleteAccount?: () => Promise<boolean>;
+  accountDeletion?: AccountDeletionAction;
 }) {
   const t = copy[language];
   const [busy, setBusy] = useState<'signOut' | 'delete' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const submitting = useRef(false);
+  const deletion = accountDeletion?.kind === 'pilot' ? t.pilotAccountDeletion : t.accountDeletion;
 
   async function signOut() {
     if (submitting.current) return;
@@ -218,12 +224,12 @@ export function AccountSheet({ auth, language, signedInAs, onClose, onDeleteAcco
   }
 
   async function deleteAccount() {
-    if (!onDeleteAccount || submitting.current) return;
+    if (!accountDeletion || submitting.current) return;
     submitting.current = true;
     setBusy('delete');
     setError(null);
     try {
-      if (!await onDeleteAccount()) setError(t.accountDeletion.pageError);
+      if (!await accountDeletion.open()) setError(t.accountDeletion.pageError);
     } catch {
       setError(t.accountDeletion.pageError);
     } finally {
@@ -248,14 +254,14 @@ export function AccountSheet({ auth, language, signedInAs, onClose, onDeleteAcco
             style={[common.button, Boolean(busy) && common.disabled]}>
             <Text style={common.buttonText}>{busy === 'signOut' ? t.pending : t.signOut}</Text>
           </Pressable>
-          {onDeleteAccount && (
+          {accountDeletion && (
             <>
-              <Pressable testID="open-account-deletion" accessibilityRole="button" accessibilityLabel={t.accountDeletion.action}
+              <Pressable testID="open-account-deletion" accessibilityRole="button" accessibilityLabel={deletion.action}
                 accessibilityState={{ busy: busy === 'delete' }} disabled={Boolean(busy)} onPress={deleteAccount}
                 style={[common.button, { backgroundColor: colors.pale }, Boolean(busy) && common.disabled]}>
-                <Text style={common.buttonText}>{busy === 'delete' ? t.pending : t.accountDeletion.action}</Text>
+                <Text style={common.buttonText}>{busy === 'delete' ? t.pending : deletion.action}</Text>
               </Pressable>
-              <Text style={common.muted}>{t.accountDeletion.instructions}</Text>
+              <Text style={common.muted}>{deletion.instructions}</Text>
             </>
           )}
         </ScrollView>

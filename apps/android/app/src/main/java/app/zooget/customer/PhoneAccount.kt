@@ -26,6 +26,18 @@ internal data class PhoneAccountState(
             expiresAtMillis?.let { it > System.currentTimeMillis() } == true
 }
 
+private const val stagingWebOrigin = "https://zoo-get.vercel.app"
+private const val accountDeletionPath = "/account/delete"
+private val canonicalWebOrigin = Regex("https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}")
+private val nonPublicWebSuffixes = setOf("localhost", "internal", "local", "test", "invalid", "example")
+
+internal fun pilotAccountDeletionPage(base: URI, approvedProject: String, approvedWebOrigin: String, optedIn: Boolean): URI? {
+    if (!optedIn || !pilotQuoteAllowed(base, approvedProject) || approvedWebOrigin == stagingWebOrigin ||
+        !canonicalWebOrigin.matches(approvedWebOrigin) ||
+        approvedWebOrigin.substringAfterLast('.') in nonPublicWebSuffixes) return null
+    return URI(approvedWebOrigin + accountDeletionPath)
+}
+
 @MainThread
 internal class PhoneAccount(
     private val auth: PhoneAuthClient,
@@ -33,12 +45,15 @@ internal class PhoneAccount(
     private val scope: CoroutineScope,
     private val stagingAccountDeletionEnabled: Boolean = false,
     private val onStagingDeletionSessionRevoked: suspend (String) -> Unit = {},
+    private val pilotDeletionPage: URI? = null,
 ) {
     var state by mutableStateOf(PhoneAccountState())
         private set
     val stagingEmailSignInEnabled: Boolean get() = auth.stagingEmailSignInEnabled
     val stagingDeletionAvailable: Boolean
         get() = state.signedIn && state.identifier?.let(::isStagingDeletionFixture) == true
+    val pilotDeletionAvailable: Boolean
+        get() = state.signedIn && pilotDeletionPage != null && session?.confirmedPhone == true
     private var session: PhoneSession? = null
     private var loaded = false
     private var lastChallenge: PhoneCodeChallenge? = null
@@ -112,12 +127,21 @@ internal class PhoneAccount(
             val pending = saved.awaitingDeletionReturn()
             sessions.save(pending)
             session = pending
+            val deletionUrl = stagingWebOrigin + accountDeletionPath
             val page = if (language == Language.Tamil) "$deletionUrl#ta" else deletionUrl
             if (!open(URI(page))) {
                 sessions.save(saved)
                 session = saved
                 state = state.copy(message = R.string.account_deletion_open_failed)
             }
+        }
+    }
+
+    fun openPilotDeletionPage(language: Language, open: (URI) -> Boolean) {
+        val page = pilotDeletionPage?.takeIf { pilotDeletionAvailable && !state.busy } ?: return
+        perform(R.string.account_deletion_open_failed) {
+            val localizedPage = if (language == Language.Tamil) URI("$page#ta") else page
+            if (!open(localizedPage)) state = state.copy(message = R.string.account_deletion_open_failed)
         }
     }
 
@@ -268,6 +292,5 @@ internal class PhoneAccount(
     private companion object {
         val emailPattern = Regex("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")
         val deletionFixtureEmail = Regex("zooget-deletion-[a-f0-9]{16,32}@example\\.com")
-        const val deletionUrl = "https://zoo-get.vercel.app/account/delete"
     }
 }

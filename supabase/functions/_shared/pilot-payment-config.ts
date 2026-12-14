@@ -1,5 +1,6 @@
-import { fetchJson, record, zooGetStagingOrigin } from './payment-http.ts';
+import { fetchJson, zooGetStagingOrigin } from './payment-http.ts';
 import { liveKeyId, type RazorpayConfig } from './razorpay.ts';
+import { supabasePublishableKey, supabaseServiceRoleKey } from './supabase-api-keys.ts';
 
 type Environment = (key: string) => string | undefined;
 
@@ -10,16 +11,6 @@ export type PilotPaymentConfig = {
   razorpay: Pick<RazorpayConfig, 'keyId' | 'keySecret'>;
 };
 
-function defaultApiKey(keys: string | undefined, format: RegExp) {
-  if (!keys) return undefined;
-  try {
-    const key = record(JSON.parse(keys)).default;
-    return typeof key === 'string' && format.test(key) ? key : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export function pilotPaymentProject(env: Environment): Pick<PilotPaymentConfig, 'databaseUrl' | 'serviceRoleKey'> | null {
   const databaseUrl = env('SUPABASE_URL');
   if (!databaseUrl || databaseUrl === zooGetStagingOrigin ||
@@ -27,14 +18,14 @@ export function pilotPaymentProject(env: Environment): Pick<PilotPaymentConfig, 
     return null;
   }
 
-  const serviceRoleKey = defaultApiKey(env('SUPABASE_SECRET_KEYS'), /^sb_secret_[A-Za-z0-9_-]+$/) ?? env('SUPABASE_SERVICE_ROLE_KEY');
+  const serviceRoleKey = supabaseServiceRoleKey(env);
   if (!serviceRoleKey || !/^[\x21-\x7e]+$/.test(serviceRoleKey)) return null;
   return { databaseUrl, serviceRoleKey };
 }
 
 export function pilotRazorpayConfig(env: Environment): PilotPaymentConfig | null {
   const project = pilotPaymentProject(env);
-  const anonKey = defaultApiKey(env('SUPABASE_PUBLISHABLE_KEYS'), /^sb_publishable_[A-Za-z0-9_-]+$/) ?? env('SUPABASE_ANON_KEY');
+  const anonKey = supabasePublishableKey(env);
   const keyId = env('RAZORPAY_LIVE_KEY_ID');
   const keySecret = env('RAZORPAY_LIVE_KEY_SECRET');
   const headerValue = /^[\x21-\x7e]+$/;

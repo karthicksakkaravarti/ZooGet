@@ -14,6 +14,7 @@ final class PhoneAccountModel {
     private let store: PhoneSessionStore
     private let defaults: UserDefaults
     private let stagingDeletionOptIn: Bool
+    private let pilotDeletionWebOrigin: URL?
     private static let deletionReturnKey = "zooget.staging-account-deletion.return-owner"
     private var loadedSession = false
     private var requiresDeletionReturnCheck = false
@@ -42,12 +43,19 @@ final class PhoneAccountModel {
         client: PhoneAuthClient,
         store: PhoneSessionStore? = nil,
         defaults: UserDefaults = .standard,
-        stagingDeletionOptIn: Bool = Bundle.main.object(forInfoDictionaryKey: "ZooGetStagingAccountDeletion") as? String == "1"
+        stagingDeletionOptIn: Bool = Bundle.main.object(forInfoDictionaryKey: "ZooGetStagingAccountDeletion") as? String == "1",
+        pilotDeletionOptIn: Bool = Bundle.main.object(forInfoDictionaryKey: "ZooGetPilotAccountDeletionRequests") as? String == "1",
+        pilotDeletionProjectOrigin: String? = Bundle.main.object(forInfoDictionaryKey: "ZooGetPilotQuoteProjectURL") as? String,
+        pilotDeletionWebOrigin: String? = Bundle.main.object(forInfoDictionaryKey: "ZooGetPilotAccountDeletionWebOrigin") as? String
     ) {
         self.client = client
         self.store = store ?? PhoneSessionStore(baseURL: client.baseURL)
         self.defaults = defaults
         self.stagingDeletionOptIn = stagingDeletionOptIn
+        self.pilotDeletionWebOrigin = pilotDeletionOptIn && pilotDeletionProjectOrigin == client.baseURL.absoluteString &&
+            client.baseURL.absoluteString != "https://ylmsejecbgavymaqscjt.supabase.co" &&
+            client.baseURL.absoluteString.range(of: #"\Ahttps://[a-z0-9]{20}\.supabase\.co\z"#, options: .regularExpression) != nil
+            ? Self.approvedDeletionOrigin(pilotDeletionWebOrigin) : nil
     }
 
     func restoreSession(checkDeletionReturn: Bool = false) async {
@@ -102,6 +110,20 @@ final class PhoneAccountModel {
     func stagingDeletionPageFailed(for ownerID: String) {
         guard let session = activeSession, session.ownerID == ownerID, pendingDeletionReturn(for: session) else { return }
         clearDeletionReturn(for: ownerID)
+        issue = .deletionPageUnavailable
+    }
+
+    func pilotDeletionPage(inTamil: Bool) -> URL? {
+        guard !isBusy, let user = activeSession, PhoneAuthClient.indianPhoneNumber(user.phone) != nil,
+              let pilotDeletionWebOrigin,
+              var url = URLComponents(url: pilotDeletionWebOrigin, resolvingAgainstBaseURL: false) else { return nil }
+        url.path = "/account/delete"
+        url.fragment = inTamil ? "ta" : nil
+        return url.url
+    }
+
+    func pilotDeletionPageFailed(for ownerID: String) {
+        guard activeSession?.ownerID == ownerID, pilotDeletionWebOrigin != nil else { return }
         issue = .deletionPageUnavailable
     }
 
@@ -210,6 +232,15 @@ final class PhoneAccountModel {
     private func isStagingDeletionFixture(_ session: PhoneSession) -> Bool {
         guard stagingDeletionOptIn, allowsStagingEmailSignIn, let email = session.email else { return false }
         return email.range(of: #"\Azooget-deletion-[a-f0-9]{16,32}@example\.com\z"#, options: .regularExpression) != nil
+    }
+
+    private static func approvedDeletionOrigin(_ value: String?) -> URL? {
+        guard let value, let url = URLComponents(string: value), let host = url.host,
+              value == "https://\(host)", host != "zoo-get.vercel.app",
+              host.range(of: #"\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z"#, options: .regularExpression) != nil,
+              host.range(of: #"\.(localhost|internal|local|test|invalid|example)\z"#, options: .regularExpression) == nil
+        else { return nil }
+        return url.url
     }
 
     private func pendingDeletionReturn(for session: PhoneSession) -> Bool {

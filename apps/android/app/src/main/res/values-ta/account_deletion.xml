@@ -3,4 +3,6 @@
     <string name="account_deletion_title">சோதனைக் கணக்கை நீக்கு</string>
     <string name="account_deletion_web_help">கணக்கை நீக்குவதை உறுதிப்படுத்த ZooGet இணையதளத்தில் மீண்டும் உள்நுழையுங்கள்.</string>
     <string name="account_deletion_open_failed">கணக்கை நீக்கும் பக்கத்தைத் திறக்க முடியவில்லை. மீண்டும் முயலுங்கள்.</string>
+    <string name="pilot_account_deletion_title">கணக்கை நீக்கக் கோருங்கள்</string>
+    <string name="pilot_account_deletion_web_help">கணக்கை நீக்கக் கோரவும் அதன் நிலையைப் பார்க்கவும் ZooGet இணையதளத்தில் உங்கள் மொபைல் எண்ணை மீண்டும் சரிபாருங்கள். கோரிக்கையைப் பரிசீலிக்கும்போது இங்கே ஆர்டர்களையும் பணத்திருப்பங்களையும் தொடர்ந்து பார்க்கலாம்.</string>
 </resources>
