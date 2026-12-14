@@ -8,7 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-class SandboxOrderAttemptTest {
+class CheckoutOrderAttemptTest {
     private val firstProduct = "4a935cd1-746b-44bc-97cd-d92fdfd4ac9f"
     private val secondProduct = "0c8528b4-e1af-424d-9531-00a0276ca8fe"
 
@@ -19,10 +19,10 @@ class SandboxOrderAttemptTest {
             listOf(ReservationLine(firstProduct, "Rice", "அரிசி", 2, 2500)),
             DeliveryAddressDetails.validated("Synthetic street 5", "Test landmark"),
         )
-        val attempt = SandboxOrderAttempt(reservation)
+        val attempt = CheckoutOrderAttempt(reservation)
         val encoded = attempt.encode()
 
-        assertEquals(attempt, SandboxOrderAttempt.decode(encoded))
+        assertEquals(attempt, CheckoutOrderAttempt.decode(encoded))
         assertFalse(encoded.contains("Synthetic street"))
         assertFalse(encoded.contains("Test landmark"))
         assertEquals(
@@ -33,11 +33,11 @@ class SandboxOrderAttemptTest {
 
     @Test
     fun rejectsMalformedRecoveryRecordsInsteadOfStartingAnotherOrderForThem() {
-        val encoded = SandboxOrderAttempt(UUID.randomUUID(), 2500, mapOf(firstProduct to 1)).encode()
+        val encoded = CheckoutOrderAttempt(UUID.randomUUID(), 2500, mapOf(firstProduct to 1)).encode()
 
-        assertNull(SandboxOrderAttempt.decode("broken"))
-        assertNull(SandboxOrderAttempt.decode(JSONObject(encoded).put("reservationId", "1-2-3-4-5").toString()))
-        assertNull(SandboxOrderAttempt.decode(JSONObject(encoded).put("subtotalPaise", 25.5).toString()))
-        assertNull(SandboxOrderAttempt.decode(JSONObject(encoded).put("quantities", JSONObject().put(firstProduct, 0)).toString()))
+        assertNull(CheckoutOrderAttempt.decode("broken"))
+        assertNull(CheckoutOrderAttempt.decode(JSONObject(encoded).put("reservationId", "1-2-3-4-5").toString()))
+        assertNull(CheckoutOrderAttempt.decode(JSONObject(encoded).put("subtotalPaise", 25.5).toString()))
+        assertNull(CheckoutOrderAttempt.decode(JSONObject(encoded).put("quantities", JSONObject().put(firstProduct, 0)).toString()))
     }
 }

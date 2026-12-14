@@ -105,6 +105,15 @@ Build against the exact ZooGet staging URL and publishable key with `ZOOGET_ENAB
 
 Android uses the device's current location as the drop-off point for this flow. Field verification on physical devices and managed Play distribution are rollout checks. [Google Play internal testing](https://support.google.com/googleplay/android-developer/answer/9845334)
 
+## Pay for a staging order on Android
+
+Build with the ZooGet staging URL and publishable key, `ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN=1`, `ZOOGET_ENABLE_DELIVERY_ADDRESS=1`, and `ZOOGET_ENABLE_STAGING_RAZORPAY_CHECKOUT=1`. Use an approved checkout tester and the existing staged `checkout-payment` and `razorpay-webhook` setup. For a new hold, the Razorpay flag takes precedence if the no-charge sandbox flag is also enabled. A saved sandbox order can still finish on its original checkout flow. [Sandbox checkout setup](../README.md#sandbox-checkout-and-orders)
+
+1. Add an in-stock fixture to the basket, verify the drop-off, enter the address, and select **Hold these items**.
+2. Select **Pay in Test Mode** and verify the Razorpay checkout shows the held total. Use a payment method in the Razorpay test instructions and choose **Success** on the mock bank screen. Razorpay simulates the payment with a ₹0 real charge. [Razorpay test payment details](https://razorpay.com/docs/payments/payments/test-card-details)
+3. Open **Orders** after ZooGet confirms the payment. Match the order reference, total, and address in Hub Operations. Verify that the hold produced one order and one stock deduction.
+4. For recovery, interrupt the SDK before paying, relaunch ZooGet, and open **Basket**. Select **Check payment status**, then **Resume test payment** while the hold is active. The app reuses the same reservation and Razorpay order. An expired hold can be cleared after a status check reports no capture. If an interrupted payment was captured, the server may already have placed the order when the app checks it.
+
 ## Pay for a staging order on iPhone
 
 ZooGet customer iOS `0.1.0 (8)` includes Razorpay Test Mode and is available to **ZooGet Internal**. Install or update ZooGet from TestFlight on your iPhone. [ZooGet Internal builds](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6845697701/testflight/groups/b68207ee-9090-4933-9f4d-60ff77764e45/builds)

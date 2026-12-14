@@ -56,6 +56,17 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         get() = if (isPreview) "basket.preview" else connectedOwner?.let { "$connectedBasketKey.$it" }
     private val hasCurrentShop: Boolean
         get() = isPreview || connectedOwner?.let { it == signedInOwner } == true
+    private val razorpayCheckout = (storefront as? Storefront.Connected)?.razorpayTestPayment()?.let { client ->
+        RazorpayCheckout(
+            client = client,
+            coroutineScope = viewModelScope,
+            ownerId = { signedInOwner },
+            activeCredential = { account?.activeCredential() },
+            saveAttempt = ::saveRazorpayAttempt,
+            settleBasket = { owner, attempt -> settleOrderBasket(owner, attempt, ::razorpayAttemptKey) },
+            closeHold = { checkout?.complete(it) },
+        )
+    }
 
     private var catalogJob: Job? = null
     private var locationJob: Job? = null
@@ -75,7 +86,7 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
     private var verifiedLocation by mutableStateOf<VerifiedLocation?>(null)
     internal var deliveryAddress by mutableStateOf<DeliveryAddressDetails?>(null)
         private set
-    private var sandboxAttempt by mutableStateOf<SandboxOrderAttempt?>(null)
+    private var sandboxAttempt by mutableStateOf<CheckoutOrderAttempt?>(null)
     internal var sandboxSubmitting by mutableStateOf(false)
         private set
     internal var sandboxOrderId by mutableStateOf<UUID?>(null)
@@ -93,18 +104,33 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
     internal val deliveryAddressEnabled: Boolean get() = checkoutClient?.deliveryAddressEnabled == true
     internal val sandboxCheckoutEnabled: Boolean get() = checkoutClient?.stagingTestCheckoutEnabled == true
     internal val sandboxRecoveryPending: Boolean get() = hasCurrentShop && sandboxAttempt != null
+    internal val razorpayTestCheckoutEnabled: Boolean get() = razorpayCheckout != null
+    internal val razorpayRecoveryPending: Boolean get() = hasCurrentShop && razorpayCheckout?.pending == true
+    internal val razorpayPendingOrder: CheckoutOrderAttempt?
+        get() = razorpayCheckout?.pendingOrder?.takeIf { hasCurrentShop }
+    internal val razorpayState: RazorpayCheckoutState get() = razorpayCheckout?.state ?: RazorpayCheckoutState.Idle
+    internal val razorpayPresentation: RazorpayPaymentPresentation?
+        get() = razorpayCheckout?.presentation?.takeIf { hasCurrentShop }
     internal val locationVerified: Boolean get() = currentVerifiedLocation != null
     val needsLocationPermission: Boolean get() =
         storefront is Storefront.Connected && !hasCheckoutLocationPermission()
     val catalogReady: Boolean get() = catalogMessage == null
     internal val checkoutState: CheckoutState get() = checkout?.state ?: CheckoutState.Idle()
-    val basketLocked: Boolean get() = checkout?.locked == true || sandboxSubmitting || sandboxRecoveryPending
-    val canReserve: Boolean get() = hasCurrentShop && !sandboxSubmitting && !sandboxRecoveryPending &&
+    private val paymentLocked: Boolean get() = sandboxSubmitting || sandboxRecoveryPending || razorpayCheckout?.locked == true
+    val basketLocked: Boolean get() = checkout?.locked == true || paymentLocked
+    val canReserve: Boolean get() = hasCurrentShop && !paymentLocked &&
         checkout?.canReserve(currentVerifiedLocation, checkoutBasket, deliveryAddress) == true
+    internal val canReleaseCheckout: Boolean get() = hasCurrentShop && !paymentLocked &&
+        (checkoutState as? CheckoutState.Held)?.releasing == false
+    private val payableHold: CheckoutReservation?
+        get() = (checkoutState as? CheckoutState.Held)?.takeUnless { it.releasing }?.reservation
+    private val paymentAccountReady: Boolean get() = hasCurrentShop && signedInOwner != null && account?.state?.busy == false
     internal val canPlaceSandboxOrder: Boolean get() =
-        sandboxCheckoutEnabled && hasCurrentShop && signedInOwner != null && !sandboxSubmitting &&
-            account?.state?.busy == false && (sandboxRecoveryPending ||
-            (checkoutState as? CheckoutState.Held)?.let { !it.releasing && it.reservation.expiresAt > Instant.now() } == true)
+        sandboxCheckoutEnabled && paymentAccountReady && !sandboxSubmitting && razorpayCheckout?.locked != true &&
+            (sandboxRecoveryPending || (!razorpayTestCheckoutEnabled && payableHold?.expiresAt?.isAfter(Instant.now()) == true))
+    internal val canStartRazorpayCheckout: Boolean get() = paymentAccountReady && !sandboxSubmitting &&
+        !sandboxRecoveryPending && razorpayCheckout?.canStart(payableHold) == true
+    internal val canCheckRazorpayStatus: Boolean get() = paymentAccountReady && razorpayCheckout?.canCheck() == true
 
     private val currentVerifiedLocation: VerifiedLocation?
         get() = verifiedLocation?.takeIf { hasCurrentShop && hasCheckoutLocationPermission() }
@@ -127,8 +153,11 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
                     connectedOwner = owner
                     storedBasket = readBasket()
                     sandboxAttempt = basketKey?.takeIf { sandboxCheckoutEnabled }?.let { key ->
-                        prefs.getString(sandboxKey(key), null)?.let(SandboxOrderAttempt::decode)
+                        prefs.getString(sandboxKey(key), null)?.let(CheckoutOrderAttempt::decode)
                     }
+                    razorpayCheckout?.restore(owner, basketKey?.let { key ->
+                        prefs.getString(razorpayAttemptKey(key), null)?.let(RazorpayOrderAttempt::decode)
+                    })
                     sandboxOrderId = null
                     sandboxOrderMessage = null
                     if (owner != null) loadCatalog()
@@ -146,6 +175,7 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         if (basketLocked || !catalogReady || catalog.none { it.id == productId }) return
         sandboxOrderId = null
         sandboxOrderMessage = null
+        razorpayCheckout?.resetResult()
         persistBasket(basket.change(productId, delta))
     }
 
@@ -167,12 +197,42 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         if (!canReserve) return
         sandboxOrderId = null
         sandboxOrderMessage = null
+        razorpayCheckout?.resetResult()
         checkout?.reserve(currentVerifiedLocation, checkoutBasket, deliveryAddress)
     }
 
     fun releaseCheckout() {
-        if (sandboxSubmitting || sandboxRecoveryPending) return
+        if (!canReleaseCheckout) return
         checkout?.release()
+    }
+
+    internal fun startRazorpayCheckout() {
+        if (canStartRazorpayCheckout) razorpayCheckout?.start(payableHold)
+    }
+
+    internal fun checkRazorpayStatus() {
+        if (canCheckRazorpayStatus) razorpayCheckout?.checkStatus()
+    }
+
+    internal fun claimRazorpayPresentation(id: UUID): Boolean =
+        hasCurrentShop && razorpayCheckout?.claimPresentation(id) == true
+
+    internal fun completeRazorpayPresentation(receipt: RazorpayPaymentReceipt?) {
+        razorpayCheckout?.completePresentation(receipt)
+    }
+
+    internal fun abandonExpiredRazorpay() {
+        if (paymentAccountReady) razorpayCheckout?.abandonExpired()
+    }
+
+    private suspend fun saveRazorpayAttempt(owner: String, attempt: RazorpayOrderAttempt?): Boolean {
+        val key = basketKey?.takeIf { owner == signedInOwner && hasCurrentShop } ?: return false
+        return withContext(Dispatchers.IO) {
+            val editor = prefs.edit()
+            if (attempt == null) editor.remove(razorpayAttemptKey(key))
+            else editor.putString(razorpayAttemptKey(key), attempt.encode())
+            editor.commit()
+        }
     }
 
     internal fun placeSandboxOrder() {
@@ -181,7 +241,7 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         val owner = signedInOwner ?: return
         val key = basketKey ?: return
         val recovered = sandboxAttempt
-        val attempt = recovered ?: (checkoutState as? CheckoutState.Held)?.reservation?.let(::SandboxOrderAttempt) ?: return
+        val attempt = recovered ?: (checkoutState as? CheckoutState.Held)?.reservation?.let(::CheckoutOrderAttempt) ?: return
 
         sandboxSubmitting = true
         sandboxOrderMessage = null
@@ -206,7 +266,7 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 val order = client.placeStagingTestOrder(attempt.reservationId, attempt.subtotalPaise, credential.accessToken)
                 if (owner != signedInOwner) return@launch
-                finishSandboxOrder(key, owner, attempt, order.orderId)
+                finishSandboxOrder(owner, attempt, order.orderId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (rejected: SandboxOrderRejected) {
@@ -220,21 +280,28 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private suspend fun finishSandboxOrder(key: String, owner: String, attempt: SandboxOrderAttempt, orderId: UUID) {
-        val remaining = attempt.remainingBasket(basket)
-        val saved = withContext(Dispatchers.IO) {
-            prefs.edit().putString(key, JSONObject(remaining.quantities).toString()).remove(sandboxKey(key)).commit()
-        }
+    private suspend fun finishSandboxOrder(owner: String, attempt: CheckoutOrderAttempt, orderId: UUID) {
+        val saved = settleOrderBasket(owner, attempt, ::sandboxKey)
         if (owner != signedInOwner) return
         if (saved) {
-            storedBasket = remaining
             sandboxAttempt = null
             sandboxOrderId = orderId
-            checkout?.complete(attempt.reservationId)
-            loadCatalog()
         } else {
             sandboxOrderMessage = R.string.sandbox_order_save_failure
         }
+    }
+
+    private suspend fun settleOrderBasket(owner: String, attempt: CheckoutOrderAttempt, journalKey: (String) -> String): Boolean {
+        val key = basketKey?.takeIf { owner == signedInOwner && hasCurrentShop } ?: return false
+        val remaining = attempt.remainingBasket(basket)
+        val saved = withContext(Dispatchers.IO) {
+            prefs.edit().putString(key, JSONObject(remaining.quantities).toString()).remove(journalKey(key)).commit()
+        }
+        if (!saved || owner != signedInOwner) return false
+        storedBasket = remaining
+        checkout?.complete(attempt.reservationId)
+        loadCatalog()
+        return true
     }
 
     private suspend fun rejectSandboxOrder(key: String, owner: String, recovered: Boolean, failure: SandboxOrderFailure) {

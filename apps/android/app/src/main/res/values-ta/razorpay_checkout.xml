@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="razorpay_test_no_charge">Razorpay சோதனை முறை · உண்மையான கட்டணம் ₹0</string>
+    <string name="razorpay_test_minimum">Razorpay கட்டணத்திற்கு குறைந்தது ₹1 தேவை. பொருட்களைச் சேர்க்க முன்பதிவை விடுவிக்கவும்.</string>
+    <string name="razorpay_test_pay">சோதனை முறையில் செலுத்தவும்</string>
+    <string name="razorpay_test_resume">சோதனைக் கட்டணத்தைத் தொடரவும்</string>
+    <string name="razorpay_test_status">கட்டண நிலையைச் சரிபார்க்கவும்</string>
+    <string name="razorpay_test_return">கூடைக்குத் திரும்பவும்</string>
+    <string name="razorpay_test_orders">ஆர்டர்களைப் பார்க்கவும்</string>
+    <string name="razorpay_test_working">Razorpay மூலம் சரிபார்க்கப்படுகிறது…</string>
+    <plurals name="razorpay_test_held_items">
+        <item quantity="one">இந்தக் கட்டணத்தில் %d பொருள்</item>
+        <item quantity="other">இந்தக் கட்டணத்தில் %d பொருட்கள்</item>
+    </plurals>
+    <string name="razorpay_test_recover">முந்தைய கட்டணத்தைச் சரிபார்க்கவும். முன்பதிவு செயலில் இருந்தால் கட்டணத்தைத் தொடரலாம்.</string>
+    <string name="razorpay_test_save_failed">ZooGet ஆல் கட்டண நிலையைச் சேமிக்க முடியவில்லை. மீண்டும் முயலவும்.</string>
+    <string name="razorpay_test_unavailable">இந்தக் கணக்கு அல்லது மையத்திற்கு Razorpay சோதனை முறை கிடைக்கவில்லை.</string>
+    <string name="razorpay_test_confirmed">ஆர்டர் #%1$s இன் சோதனைக் கட்டணம் உறுதிசெய்யப்பட்டது.</string>
+    <string name="razorpay_test_expired">முன்பதிவு காலாவதியானது. பெறப்பட்ட சோதனைக் கட்டணம் எதுவும் இல்லை.</string>
+    <string name="razorpay_test_refund_required">சோதனைக் கட்டணத்தைத் திருப்பி வழங்க வேண்டும். ZooGet உதவியைத் தொடர்புகொள்ளவும்.</string>
+</resources>

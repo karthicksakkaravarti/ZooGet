@@ -68,14 +68,19 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.razorpay.PaymentData
+import com.razorpay.PaymentResultWithDataListener
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 internal val Navy = Color(0xFF0B2245)
@@ -103,7 +108,7 @@ private val ZooGetColors = lightColorScheme(
     outlineVariant = Border,
 )
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
     private lateinit var storefront: StorefrontViewModel
     private var pendingRefresh: Job? = null
 
@@ -114,11 +119,31 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(Cream.toArgb(), Navy.toArgb()),
         )
         storefront = ViewModelProvider(this)[StorefrontViewModel::class.java]
+        if (storefront.razorpayTestCheckoutEnabled) lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                snapshotFlow { storefront.razorpayPresentation }.filterNotNull().collect { payment ->
+                    if (storefront.claimRazorpayPresentation(payment.id)) {
+                        NativeRazorpayCheckout.clearUserData(this@MainActivity)
+                        if (!NativeRazorpayCheckout.open(this@MainActivity, payment, storefront.language)) {
+                            storefront.completeRazorpayPresentation(null)
+                        }
+                    }
+                }
+            }
+        }
         setContent {
             MaterialTheme(colorScheme = ZooGetColors) {
                 ZooGetStorefront(storefront)
             }
         }
+    }
+
+    override fun onPaymentSuccess(paymentId: String?, data: PaymentData?) {
+        storefront.completeRazorpayPresentation(NativeRazorpayCheckout.receiptFrom(paymentId, data))
+    }
+
+    override fun onPaymentError(code: Int, message: String?, data: PaymentData?) {
+        storefront.completeRazorpayPresentation(null)
     }
 
     override fun onStart() {
@@ -392,6 +417,7 @@ private fun BasketContents(
 ) {
     val language = store.language
     val held = (store.checkoutState as? CheckoutState.Held)?.reservation
+    val pendingOrder = store.razorpayPendingOrder
     val lines = products.filter { basket.quantity(it.id) > 0 }
     LazyColumn(
         Modifier.fillMaxWidth(),
@@ -419,6 +445,9 @@ private fun BasketContents(
                     }
                 }
             }
+        } else if (pendingOrder != null) {
+            val quantity = pendingOrder.quantities.values.sum()
+            item { Text(strings.getQuantityString(R.plurals.razorpay_test_held_items, quantity, quantity), color = Muted) }
         } else if (lines.isEmpty()) {
             item { Text(strings.getString(R.string.basket_empty), color = Muted) }
         } else {
@@ -448,16 +477,16 @@ private fun BasketContents(
                 }
             }
         }
-        if (held != null || lines.isNotEmpty()) {
+        if (held != null || pendingOrder != null || lines.isNotEmpty()) {
             item {
                 HorizontalDivider(color = Border)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(strings.getString(R.string.subtotal), fontWeight = FontWeight.Bold)
-                    Text(formatPrice(held?.subtotalPaise ?: basket.subtotal(products), language))
+                    Text(formatPrice(held?.subtotalPaise ?: pendingOrder?.subtotalPaise ?: basket.subtotal(products), language))
                 }
             }
         }
-        if (store.deliveryAddressEnabled && (held != null || lines.isNotEmpty())) {
+        if (store.deliveryAddressEnabled && (held != null || pendingOrder == null && lines.isNotEmpty())) {
             item {
                 DeliveryAddressSection(
                     strings = strings,
@@ -496,7 +525,7 @@ private fun CheckoutActions(
                 }
                 CheckoutNotice(strings, R.string.hold_until, time)
                 if (state.releaseFailed) CheckoutNotice(strings, R.string.hold_release_error)
-                Button(onClick = store::releaseCheckout, enabled = !state.releasing && !store.sandboxSubmitting && !store.sandboxRecoveryPending) {
+                Button(onClick = store::releaseCheckout, enabled = store.canReleaseCheckout) {
                     Text(strings.getString(if (state.releasing) R.string.hold_pending else R.string.hold_release))
                 }
             }
@@ -522,8 +551,10 @@ private fun CheckoutActions(
                 }
             }
         }
-        if (store.sandboxCheckoutEnabled && (state is CheckoutState.Held || store.sandboxRecoveryPending ||
-                store.sandboxSubmitting || store.sandboxOrderId != null || store.sandboxOrderMessage != null)) {
+        val showSandbox = store.sandboxCheckoutEnabled && (store.sandboxRecoveryPending || store.sandboxSubmitting ||
+            store.sandboxOrderId != null || store.sandboxOrderMessage != null ||
+            (!store.razorpayTestCheckoutEnabled && state is CheckoutState.Held))
+        if (showSandbox) {
             SandboxOrderActions(
                 strings = strings,
                 submitting = store.sandboxSubmitting,
@@ -534,6 +565,8 @@ private fun CheckoutActions(
                 onPlace = store::placeSandboxOrder,
                 onViewOrders = openOrders,
             )
+        } else if (store.razorpayTestCheckoutEnabled && (state is CheckoutState.Held || store.razorpayState != RazorpayCheckoutState.Idle)) {
+            RazorpayCheckoutActions(store, strings, openOrders)
         } else {
             Text(strings.getString(checkoutLabel(store)), color = Muted)
         }
@@ -542,11 +575,12 @@ private fun CheckoutActions(
 
 private fun checkoutLabel(store: StorefrontViewModel): Int = when {
     store.account == null -> R.string.ordering_closed
+    store.razorpayTestCheckoutEnabled -> R.string.razorpay_test_no_charge
     store.sandboxCheckoutEnabled -> R.string.sandbox_order_no_charge
     else -> R.string.hold_only
 }
 
 @Composable
-private fun CheckoutNotice(strings: Resources, message: Int, vararg formatArgs: Any) {
+internal fun CheckoutNotice(strings: Resources, message: Int, vararg formatArgs: Any) {
     Text(strings.getString(message, *formatArgs), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = Muted)
 }

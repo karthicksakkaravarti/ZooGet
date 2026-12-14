@@ -106,6 +106,14 @@ sealed interface Storefront {
             )
         }
 
+        internal fun razorpayTestPayment(): RazorpayTestPaymentClient? {
+            if (!razorpayTestPaymentAllowed(
+                    base, publishableKey, BuildConfig.ENABLE_DELIVERY_ADDRESS, BuildConfig.ENABLE_STAGING_RAZORPAY_CHECKOUT,
+                )
+            ) return null
+            return RazorpayTestPaymentClient(::postRazorpayTestPayment)
+        }
+
         internal suspend fun catalog(accessToken: String?): List<Product> {
             val rows = rpc("storefront_catalog_v1", JSONObject().put("p_hub_slug", PilotHub), accessToken)
             val products = List(rows.length()) { index ->
@@ -147,6 +155,9 @@ sealed interface Storefront {
 
         private suspend fun postSandboxOrder(params: JSONObject, accessToken: String): StorefrontReply =
             postJson("/functions/v1/staging-test-checkout", params, accessToken, 20_000)
+
+        private suspend fun postRazorpayTestPayment(params: JSONObject, accessToken: String): StorefrontReply =
+            postJson("/functions/v1/checkout-payment", params, accessToken, 20_000)
 
         private suspend fun postJson(
             path: String,

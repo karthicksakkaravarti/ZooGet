@@ -3,7 +3,7 @@ package app.zooget.customer
 import java.util.UUID
 import org.json.JSONObject
 
-internal data class SandboxOrderAttempt(
+internal data class CheckoutOrderAttempt(
     val reservationId: UUID,
     val subtotalPaise: Long,
     val quantities: Map<String, Int>,
@@ -25,7 +25,7 @@ internal data class SandboxOrderAttempt(
         .toString()
 
     companion object {
-        fun decode(raw: String): SandboxOrderAttempt? = runCatching {
+        fun decode(raw: String): CheckoutOrderAttempt? = runCatching {
             val record = JSONObject(raw)
             val id = UUID.fromString(record.getString("reservationId"))
             require(id.toString() == record.getString("reservationId"))
@@ -41,7 +41,7 @@ internal data class SandboxOrderAttempt(
                 require(UUID.fromString(productId).toString() == productId)
                 (lines.get(productId) as Int).also { require(it in 1..99) }
             }
-            SandboxOrderAttempt(id, amount, quantities)
+            CheckoutOrderAttempt(id, amount, quantities)
         }.getOrNull()
     }
 }

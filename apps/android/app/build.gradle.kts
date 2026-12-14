@@ -13,6 +13,7 @@ val supabaseKey = providers.environmentVariable("ZOOGET_SUPABASE_PUBLISHABLE_KEY
 val stagingEmailSignIn = providers.environmentVariable("ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN").orNull == "1"
 val deliveryAddress = providers.environmentVariable("ZOOGET_ENABLE_DELIVERY_ADDRESS").orNull == "1"
 val stagingTestCheckout = providers.environmentVariable("ZOOGET_ENABLE_STAGING_TEST_CHECKOUT").orNull == "1"
+val stagingRazorpayCheckout = providers.environmentVariable("ZOOGET_ENABLE_STAGING_RAZORPAY_CHECKOUT").orNull == "1"
 
 fun isPublicSupabaseKey(key: String): Boolean {
     if (key.startsWith("sb_publishable_")) return true
@@ -44,6 +45,9 @@ android {
         buildConfigField("boolean", "ENABLE_STAGING_EMAIL_SIGN_IN", stagingEmailSignIn.toString())
         buildConfigField("boolean", "ENABLE_DELIVERY_ADDRESS", deliveryAddress.toString())
         buildConfigField("boolean", "ENABLE_STAGING_TEST_CHECKOUT", stagingTestCheckout.toString())
+        buildConfigField("boolean", "ENABLE_STAGING_RAZORPAY_CHECKOUT", stagingRazorpayCheckout.toString())
+        manifestPlaceholders["razorpayCheckoutEnabled"] = stagingRazorpayCheckout
+        manifestPlaceholders["razorpayStartupMarker"] = if (stagingRazorpayCheckout) "androidx.startup" else "disabled"
     }
 
     buildFeatures {
@@ -70,6 +74,11 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
+    implementation("com.razorpay:checkout:1.6.41") {
+        // The wrapper defaults to LATEST. Pin the SDK implementation for repeatable builds.
+        exclude(group = "com.razorpay", module = "standard-core")
+    }
+    implementation("com.razorpay:standard-core:1.7.23")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")
 }

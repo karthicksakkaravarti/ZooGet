@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="razorpay_test_no_charge">Razorpay Test Mode · ₹0 real charge</string>
+    <string name="razorpay_test_minimum">Razorpay requires a total of at least ₹1. Release the hold to add items.</string>
+    <string name="razorpay_test_pay">Pay in Test Mode</string>
+    <string name="razorpay_test_resume">Resume test payment</string>
+    <string name="razorpay_test_status">Check payment status</string>
+    <string name="razorpay_test_return">Return to basket</string>
+    <string name="razorpay_test_orders">View orders</string>
+    <string name="razorpay_test_working">Checking with Razorpay…</string>
+    <plurals name="razorpay_test_held_items">
+        <item quantity="one">%d item in this checkout</item>
+        <item quantity="other">%d items in this checkout</item>
+    </plurals>
+    <string name="razorpay_test_recover">Check the previous payment or resume it while the hold is active.</string>
+    <string name="razorpay_test_save_failed">ZooGet couldn’t save the checkout state. Try again.</string>
+    <string name="razorpay_test_unavailable">Razorpay Test Mode is unavailable for this account or hub.</string>
+    <string name="razorpay_test_confirmed">Test payment confirmed for order #%1$s.</string>
+    <string name="razorpay_test_expired">The hold expired and ZooGet found no captured test payment.</string>
+    <string name="razorpay_test_refund_required">The test payment needs a refund. Contact ZooGet support about this test checkout.</string>
+</resources>
