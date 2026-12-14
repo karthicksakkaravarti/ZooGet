@@ -11,6 +11,14 @@ enum Language: String {
         self == .english ? product.nameEn : product.nameTa
     }
 
+    func packLabel(_ product: Product) -> String? {
+        self == .english ? product.labelEn : product.labelTa
+    }
+
+    func printedMRP(_ paise: Int) -> String {
+        self == .english ? "Printed MRP \(price(paise))" : "பொதியில் அச்சிட்ட அதிகபட்ச விலை \(price(paise))"
+    }
+
     func price(_ paise: Int) -> String {
         (Decimal(paise) / 100).formatted(
             .currency(code: "INR")
@@ -123,6 +131,7 @@ struct StorefrontCopy {
     let search: String
     let shortSearch: String
     let clearSearch: String
+    let packDetails: String
     let add: String
     let remove: String
     let basket: String
@@ -149,6 +158,7 @@ struct StorefrontCopy {
         search: "Search groceries",
         shortSearch: "Search",
         clearSearch: "Clear search",
+        packDetails: "Pack details",
         add: "Add",
         remove: "Remove",
         basket: "Basket",
@@ -176,6 +186,7 @@ struct StorefrontCopy {
         search: "மளிகைப் பொருட்களைத் தேடுங்கள்",
         shortSearch: "தேடுங்கள்",
         clearSearch: "தேடலை அழி",
+        packDetails: "பொதி விவரங்கள்",
         add: "சேர்",
         remove: "நீக்கு",
         basket: "கூடை",

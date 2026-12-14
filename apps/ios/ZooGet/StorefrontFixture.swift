@@ -5,6 +5,7 @@ import Foundation
 enum StorefrontFixture {
     private static let process = ProcessInfo.processInfo
     private static let restockingCatalog = process.arguments.contains("--uitest-catalog-refresh")
+    private static let packDetails = process.arguments.contains("--uitest-pack-details")
     private static let testCheckout = process.arguments.contains("--uitest-staging-checkout")
     private static let deliveryAddress = process.arguments.contains("--uitest-delivery-address")
     private static let orderCancellation = process.arguments.contains("--uitest-order-cancellation")
@@ -14,7 +15,7 @@ enum StorefrontFixture {
     private static let itemRefunds = orderAftercare || process.arguments.contains("--uitest-item-refunds")
     private static let razorpay = deliveryAddress || process.arguments.contains("--uitest-razorpay-checkout")
     private static let checkoutFixture = testCheckout || razorpay
-    private static let staging = itemRefunds || orderCancellation || checkoutFixture || restockingCatalog ||
+    private static let staging = itemRefunds || orderCancellation || checkoutFixture || restockingCatalog || packDetails ||
         process.arguments.contains("--uitest-staging-auth")
     private static let enabled = staging || pilotOrderAftercare || process.arguments.contains("--uitest-auth")
     private static let isolatedOrigin = URL(string: "https://\(process.environment["ZOOGET_TEST_DEFAULTS"] ?? UUID().uuidString).fixture.invalid")!
@@ -92,8 +93,9 @@ enum StorefrontFixture {
             result = (204, "")
         case ("/rest/v1/rpc/storefront_catalog_v1", nil) where authenticated,
              ("/rest/v1/rpc/storefront_catalog_v2", nil) where authenticated,
-             ("/rest/v1/rpc/storefront_catalog_v3", nil) where authenticated:
-            result = (200, await catalogResponse(includesAliases: url.lastPathComponent == "storefront_catalog_v3"))
+             ("/rest/v1/rpc/storefront_catalog_v3", nil) where authenticated,
+             ("/rest/v1/rpc/storefront_catalog_v4", nil) where authenticated:
+            result = (200, await catalogResponse(version: url.lastPathComponent))
         case ("/rest/v1/rpc/check_serviceability_v1", nil) where authenticated && checkoutFixture:
             result = (200, #"[{"serviceable":true}]"#)
         case ("/rest/v1/rpc/reserve_checkout_v1", nil) where authenticated && checkoutFixture && !deliveryAddress,
@@ -162,21 +164,25 @@ enum StorefrontFixture {
         return (Data(result.1.utf8), response)
     }
 
-    @MainActor private static func catalogResponse(includesAliases: Bool) -> String {
+    @MainActor private static func catalogResponse(version: String) -> String {
         if checkoutFixture {
-            return tomatoCatalogRow(id: checkoutProductID, includesAliases: includesAliases)
+            return tomatoCatalogRow(id: checkoutProductID, version: version)
         }
         if restockingCatalog, !didReadCatalog {
             didReadCatalog = true
             return "[]"
         }
-        return tomatoCatalogRow(id: "tomatoes", includesAliases: includesAliases)
+        return tomatoCatalogRow(id: "tomatoes", version: version)
     }
 
-    private static func tomatoCatalogRow(id: String, includesAliases: Bool) -> String {
+    private static func tomatoCatalogRow(id: String, version: String) -> String {
+        let includesAliases = ["storefront_catalog_v3", "storefront_catalog_v4"].contains(version)
         let aliases = includesAliases ? #", "aliases_en":["garden tomato"], "aliases_ta":["நாட்டுத் தக்காளி"]"# : ""
+        let details = packDetails
+            ? #", "printed_mrp_paise":3000, "label_en":"Wash before use.", "label_ta":"பயன்படுத்தும் முன் கழுவவும்.""#
+            : #", "printed_mrp_paise":null, "label_en":null, "label_ta":null"#
         return """
-        [{"id":"\(id)","slug":"tomatoes","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"\(aliases)}]
+        [{"id":"\(id)","slug":"tomatoes","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"\(aliases)\(version == "storefront_catalog_v4" ? details : "")}]
         """
     }
 

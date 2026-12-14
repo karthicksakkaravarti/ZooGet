@@ -23,12 +23,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -39,7 +42,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -261,6 +269,13 @@ internal fun CatalogProductCard(
                 Text(product.packSize, color = Muted, style = MaterialTheme.typography.bodySmall)
                 Text(formatPrice(product.pricePaise.toLong(), language),
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                product.printedMrpPaise?.let { mrp ->
+                    Text(strings.getString(R.string.printed_mrp, formatPrice(mrp.toLong(), language)),
+                        color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            product.packLabel(language)?.let { label ->
+                CatalogPackDetails(product.id, name, label, strings)
             }
             if (quantity == 0) {
                 Button(
@@ -278,6 +293,32 @@ internal fun CatalogProductCard(
                 CatalogQuantity(product.id, name, quantity, strings, locked, adjust = adjust)
             }
         }
+    }
+}
+
+@Composable
+private fun CatalogPackDetails(id: String, name: String, label: String, strings: Resources) {
+    var open by rememberSaveable(id) { mutableStateOf(false) }
+    TextButton(
+        onClick = { open = true },
+        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("pack-details-$id")
+            .semantics { contentDescription = strings.getString(R.string.product_pack_details, name) },
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+    ) {
+        Text(strings.getString(R.string.pack_details), color = Navy)
+    }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(strings.getString(R.string.pack_details)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(name, fontWeight = FontWeight.Bold)
+                    Text(label)
+                }
+            },
+            confirmButton = { TextButton(onClick = { open = false }) { Text(strings.getString(R.string.close)) } },
+        )
     }
 }
 

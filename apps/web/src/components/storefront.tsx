@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { createClient, type Session } from "@supabase/supabase-js";
 import {
-  CheckoutError, createStorefrontClient, filterCatalogProducts, formatPrice, isPilotCheckoutQuoteEnabled, normalizeDeliveryAddress,
+  catalogPackCopy, CheckoutError, createStorefrontClient, filterCatalogProducts, formatPrice, isPilotCheckoutQuoteEnabled, normalizeDeliveryAddress,
   quoteMatchesActiveReservation, sampleCatalog,
   type CatalogProduct, type CheckoutErrorCode, type CheckoutQuote, type CheckoutRequest, type CheckoutRequestWithAddress,
   type CheckoutReservation, type CheckoutReservationWithAddress, type CheckoutWindowAvailability,
@@ -92,6 +92,7 @@ export default function Storefront() {
   const deliveryAddress = pilotQuotesEnabled ? normalizeDeliveryAddress(addressLine, landmark) : null;
   const checkoutError = checkout.status === "retry" ? "unknown" : checkout.status === "idle" ? checkout.error : undefined;
   const labels = copy[language];
+  const packCopy = catalogPackCopy[language];
   const checkoutOpen = checkoutAvailability && checkoutAvailability.status === "open";
   const closedMessages = {
     paused: labels.checkoutPaused, at_capacity: labels.checkoutAtCapacity,
@@ -392,15 +393,28 @@ export default function Storefront() {
             {products.length === 0 ? labels.noCatalog : labels.noMatches}
           </p>}
           <div className="products">
-            {visible.map((product) => <article className="product" key={product.id}>
-              <p className={`category ${product.category}`}>{labels[product.category]}</p>
-              <h3>{nameOf(product)}</h3>
-              <p className="weight">{product.packSize}</p>
-              <div className="product-bottom">
-                <strong>{formatPrice(product.pricePaise, language)}</strong>
-                <button className="add" aria-label={`${labels.add} ${nameOf(product)}`} disabled={checkoutLocked || (basket[product.id] ?? 0) >= 99} onClick={() => changeQuantity(product.id, 1)}>{labels.add} <span aria-hidden="true">+</span></button>
-              </div>
-            </article>)}
+            {visible.map((product) => {
+              const name = nameOf(product);
+              const label = language === "ta" ? product.labelTa : product.labelEn;
+              return <article className="product" key={product.id}>
+                <p className={`category ${product.category}`}>{labels[product.category]}</p>
+                <h3>{name}</h3>
+                <p className="weight">{product.packSize}</p>
+                {label && <details className="product-pack-details">
+                  <summary aria-label={packCopy.detailsFor(name)}>{packCopy.details}</summary>
+                  <p lang={language}>{label}</p>
+                </details>}
+                <div className="product-bottom">
+                  <div className="product-prices">
+                    <strong>{formatPrice(product.pricePaise, language)}</strong>
+                    {product.printedMrpPaise !== undefined && <p className="product-mrp">
+                      {packCopy.printedMrp} {formatPrice(product.printedMrpPaise, language)}
+                    </p>}
+                  </div>
+                  <button className="add" aria-label={`${labels.add} ${name}`} disabled={checkoutLocked || (basket[product.id] ?? 0) >= 99} onClick={() => changeQuantity(product.id, 1)}>{labels.add} <span aria-hidden="true">+</span></button>
+                </div>
+              </article>;
+            })}
           </div>
         </section>
         <aside className="basket" id="basket" aria-labelledby="basket-title">

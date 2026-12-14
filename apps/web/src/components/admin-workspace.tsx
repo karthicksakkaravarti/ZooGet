@@ -12,6 +12,7 @@ import {
 } from "./admin-model";
 import { CatalogAliasEditor, catalogAliasCopy } from "./catalog-alias-editor";
 import { CatalogDraftImport, catalogDraftImportCopy } from "./catalog-draft-import";
+import { CatalogPackEditor, catalogPackCopy } from "./catalog-pack-editor";
 import "./admin.css";
 
 type HubAdminProps = {
@@ -23,8 +24,8 @@ type HubAdminProps = {
 type SharedProps = Pick<HubAdminProps, "client" | "hubSlug"> & { labels: AdminLabels };
 type LoadResult<T> = { state: "loading" | "error" | "forbidden" } | { state: "ready"; data: T };
 type CatalogEditor = { kind: "product"; product: AdminProduct | null }
-  | { kind: "aliases"; product: AdminProduct } | { kind: "import" };
-type CatalogSaved = "product" | "aliases" | { created: number; preserved: number };
+  | { kind: "aliases" | "pack"; product: AdminProduct } | { kind: "import" };
+type CatalogSaved = "product" | "aliases" | "pack" | { created: number; preserved: number };
 
 export function HubAdmin({ client, language, section, hubSlug }: HubAdminProps) {
   const props = { client, hubSlug, labels: adminCopy[language] };
@@ -33,6 +34,7 @@ export function HubAdmin({ client, language, section, hubSlug }: HubAdminProps) 
 
 function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & { language: Language }) {
   const aliasCopy = catalogAliasCopy[language];
+  const packCopy = catalogPackCopy[language];
   const [result, setResult] = useState<LoadResult<AdminProduct[]>>({ state: "loading" });
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
@@ -85,10 +87,15 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
     setSaved(counts);
   }
 
-  function onAliasesSaved() {
+  function onDetailsSaved(kind: "aliases" | "pack") {
     setEditor(undefined);
     reload();
-    setSaved("aliases");
+    setSaved(kind);
+  }
+
+  function openDetails(kind: "aliases" | "pack", product: AdminProduct) {
+    setSaved(undefined);
+    setEditor({ kind, product });
   }
 
   const needle = search.trim().toLowerCase();
@@ -108,7 +115,9 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
       </div>}
     </header>
     {saved && <p role="status" className="admin-notice">
-      {saved === "product" ? labels.savedProduct : saved === "aliases" ? aliasCopy.saved : labels.importedDrafts(saved.created, saved.preserved)}
+      {typeof saved === "string"
+        ? { product: labels.savedProduct, aliases: aliasCopy.saved, pack: packCopy.saved }[saved]
+        : labels.importedDrafts(saved.created, saved.preserved)}
     </p>}
     {result.state === "loading" && <p role="status">{labels.loading}</p>}
     {result.state === "forbidden" && <p className="error" role="alert">{labels.errors.forbidden}</p>}
@@ -137,10 +146,12 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
                   <button type="button" className="quiet" aria-label={`${labels.editProduct}: ${name}`} onClick={() => openEditor(item)}>
                     {labels.editProduct}
                   </button>
-                  <button type="button" className="quiet" aria-label={`${aliasCopy.button}: ${name}`} onClick={() => {
-                    setSaved(undefined);
-                    setEditor({ kind: "aliases", product: item });
-                  }}>{aliasCopy.button}</button>
+                  <button type="button" className="quiet" aria-label={`${aliasCopy.button}: ${name}`} onClick={() => openDetails("aliases", item)}>
+                    {aliasCopy.button}
+                  </button>
+                  <button type="button" className="quiet" aria-label={`${packCopy.button}: ${name}`} onClick={() => openDetails("pack", item)}>
+                    {packCopy.button}
+                  </button>
                 </div></td>
               </tr>;
             })}</tbody>
@@ -150,7 +161,10 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
       close={() => setEditor(undefined)} onSaved={onSaved} />}
     {editor?.kind === "aliases" && <CatalogAliasEditor client={client} hubSlug={hubSlug} language={language}
       productId={editor.product.id} productName={language === "ta" ? editor.product.name_ta : editor.product.name_en}
-      close={() => setEditor(undefined)} onSaved={onAliasesSaved} />}
+      close={() => setEditor(undefined)} onSaved={() => onDetailsSaved("aliases")} />}
+    {editor?.kind === "pack" && <CatalogPackEditor client={client} hubSlug={hubSlug} language={language}
+      productId={editor.product.id} productName={language === "ta" ? editor.product.name_ta : editor.product.name_en}
+      packSize={editor.product.pack_size} close={() => setEditor(undefined)} onSaved={() => onDetailsSaved("pack")} />}
     {editor?.kind === "import" && <CatalogDraftImport client={client} hubSlug={hubSlug} language={language}
       close={() => setEditor(undefined)} onImported={onImported} />}
   </section>;
@@ -201,7 +215,8 @@ function ProductEditor({ client, hubSlug, labels, product, close, onSaved }: Sha
           price_paise: price, available_units: stock, enabled: fields.has("enabled"), image_url: imageUrl || null
         }
       });
-      if (failure || !data) setError(adminError(failure?.message));
+      if (failure?.code === "23514" && failure.message.includes("catalog_listed_price_within_mrp")) setError("printed_price_conflict");
+      else if (failure || !data) setError(adminError(failure?.message));
       else onSaved(data as AdminProduct);
     } catch {
       setError("unknown");

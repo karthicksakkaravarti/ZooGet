@@ -18,6 +18,9 @@ struct Product: Decodable, Identifiable {
     let imageURL: URL?
     let aliasesEn: [String]
     let aliasesTa: [String]
+    let printedMRPPaise: Int?
+    let labelEn: String?
+    let labelTa: String?
 
     enum CodingKeys: String, CodingKey {
         case id, slug
@@ -29,13 +32,16 @@ struct Product: Decodable, Identifiable {
         case imageURL = "image_url"
         case aliasesEn = "aliases_en"
         case aliasesTa = "aliases_ta"
+        case printedMRPPaise = "printed_mrp_paise"
+        case labelEn = "label_en"
+        case labelTa = "label_ta"
     }
 
     init(from decoder: Decoder) throws {
-        try self.init(from: decoder, requiresAliases: false)
+        try self.init(from: decoder, requiresAliases: false, requiresPackDetails: false)
     }
 
-    fileprivate init(from decoder: Decoder, requiresAliases: Bool) throws {
+    fileprivate init(from decoder: Decoder, requiresAliases: Bool, requiresPackDetails: Bool) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         id = try fields.decode(String.self, forKey: .id)
         slug = try? fields.decode(String.self, forKey: .slug)
@@ -47,6 +53,22 @@ struct Product: Decodable, Identifiable {
         imageURL = (try? fields.decode(String.self, forKey: .imageURL)).flatMap(Self.validImageURL)
         aliasesEn = try Self.decodeAliases(fields, forKey: .aliasesEn, required: requiresAliases)
         aliasesTa = try Self.decodeAliases(fields, forKey: .aliasesTa, required: requiresAliases)
+        if requiresPackDetails {
+            // Decoding Optional directly distinguishes a required nullable key from an absent key.
+            printedMRPPaise = try fields.decode(Int?.self, forKey: .printedMRPPaise)
+            if let printedMRPPaise, printedMRPPaise < pricePaise || printedMRPPaise > Int(Int32.max) {
+                throw DecodingError.dataCorruptedError(forKey: .printedMRPPaise, in: fields, debugDescription: "Invalid printed MRP")
+            }
+            labelEn = try Self.decodePackLabel(fields, forKey: .labelEn)
+            labelTa = try Self.decodePackLabel(fields, forKey: .labelTa)
+            guard (labelEn == nil) == (labelTa == nil) else {
+                throw DecodingError.dataCorruptedError(forKey: .labelTa, in: fields, debugDescription: "Incomplete product pack labels")
+            }
+        } else {
+            printedMRPPaise = nil
+            labelEn = nil
+            labelTa = nil
+        }
     }
 
     private static func decodeAliases(
@@ -65,6 +87,20 @@ struct Product: Decodable, Identifiable {
         return normalized
     }
 
+    private static func decodePackLabel(_ fields: KeyedDecodingContainer<CodingKeys>, forKey key: CodingKeys) throws -> String? {
+        guard let label = try fields.decode(String?.self, forKey: key) else { return nil }
+        let whitespace = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))
+        guard !label.trimmingCharacters(in: whitespace).isEmpty,
+              label.unicodeScalars.count <= 1_000,
+              label.utf8.elementsEqual(label.precomposedStringWithCanonicalMapping.utf8),
+              !label.unicodeScalars.contains(where: {
+                  $0.properties.generalCategory == .control && $0 != "\n" && $0 != "\t"
+              }) else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: fields, debugDescription: "Invalid product pack label")
+        }
+        return label
+    }
+
     private init(id: String, nameEn: String, nameTa: String, packSize: String, pricePaise: Int, category: Category) {
         self.id = id
         slug = id
@@ -76,6 +112,9 @@ struct Product: Decodable, Identifiable {
         imageURL = nil
         aliasesEn = []
         aliasesTa = []
+        printedMRPPaise = nil
+        labelEn = nil
+        labelTa = nil
     }
 
     static func filtered(_ products: [Product], category: Category, search: String) -> [Product] {
@@ -214,14 +253,10 @@ struct StorefrontClient {
         let parameters = ["p_hub_slug": "ramanathapuram-city-center"]
         let products: [Product]
         do {
-            let rows: [AliasCatalogProduct] = try await rpc("storefront_catalog_v3", parameters, accessToken: accessToken)
+            let rows: [PackDetailsCatalogProduct] = try await rpc("storefront_catalog_v4", parameters, accessToken: accessToken)
             products = rows.map(\.product)
         } catch StorefrontError.catalogVersionUnavailable {
-            do {
-                products = try await rpc("storefront_catalog_v2", parameters, accessToken: accessToken)
-            } catch StorefrontError.catalogVersionUnavailable {
-                products = try await rpc("storefront_catalog_v1", parameters, accessToken: accessToken)
-            }
+            products = try await legacyCatalog(parameters, accessToken: accessToken)
         }
         guard products.allSatisfy({ product in
             !product.id.isEmpty && !product.nameEn.isEmpty && !product.nameTa.isEmpty &&
@@ -231,6 +266,19 @@ struct StorefrontClient {
             throw StorefrontError.invalidResponse
         }
         return products
+    }
+
+    private func legacyCatalog(_ parameters: [String: String], accessToken: String?) async throws -> [Product] {
+        do {
+            let rows: [AliasCatalogProduct] = try await rpc("storefront_catalog_v3", parameters, accessToken: accessToken)
+            return rows.map(\.product)
+        } catch StorefrontError.catalogVersionUnavailable {
+            do {
+                return try await rpc("storefront_catalog_v2", parameters, accessToken: accessToken)
+            } catch StorefrontError.catalogVersionUnavailable {
+                return try await rpc("storefront_catalog_v1", parameters, accessToken: accessToken)
+            }
+        }
     }
 
     func isServiceable(at coordinate: CLLocationCoordinate2D, accessToken: String? = nil) async throws -> Bool {
@@ -298,7 +346,7 @@ struct StorefrontClient {
         guard let http = response as? HTTPURLResponse else { throw StorefrontError.requestFailed }
         guard http.statusCode == 200 else {
             if [400, 403, 409].contains(http.statusCode),
-               let failure = try? JSONDecoder().decode(TestOrderFailure.self, from: data),
+               let failure = try? JSONDecoder().decode(RPCErrorCode.self, from: data),
                let notice = StagingTestOrderNotice(rawValue: failure.code) {
                 throw notice
             }
@@ -377,7 +425,7 @@ struct StorefrontClient {
         let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse else { throw StorefrontError.requestFailed }
         guard http.statusCode == 200 else {
-            if let issue = try? JSONDecoder().decode(TestOrderFailure.self, from: data),
+            if let issue = try? JSONDecoder().decode(RPCErrorCode.self, from: data),
                let failure = CustomerCancellationError(rawValue: issue.code) {
                 throw failure
             }
@@ -430,8 +478,8 @@ struct StorefrontClient {
         let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse else { throw StorefrontError.requestFailed }
         if !(200..<300).contains(http.statusCode) {
-            if ["storefront_catalog_v3", "storefront_catalog_v2"].contains(function), http.statusCode == 404,
-               let issue = try? JSONDecoder().decode(RPCError.self, from: data), issue.code == "PGRST202" {
+            if ["storefront_catalog_v4", "storefront_catalog_v3", "storefront_catalog_v2"].contains(function), http.statusCode == 404,
+               let issue = try? JSONDecoder().decode(RPCErrorCode.self, from: data), issue.code == "PGRST202" {
                 throw StorefrontError.catalogVersionUnavailable
             }
             if ["customer_checkout_quote_v1", "accept_checkout_quote_v1"].contains(function),
@@ -477,12 +525,20 @@ struct StorefrontClient {
         let product: Product
 
         init(from decoder: Decoder) throws {
-            product = try Product(from: decoder, requiresAliases: true)
+            product = try Product(from: decoder, requiresAliases: true, requiresPackDetails: false)
+        }
+    }
+
+    private struct PackDetailsCatalogProduct: Decodable {
+        let product: Product
+
+        init(from decoder: Decoder) throws {
+            product = try Product(from: decoder, requiresAliases: true, requiresPackDetails: true)
         }
     }
 
     private struct Serviceability: Decodable { let serviceable: Bool }
-    private struct TestOrderFailure: Decodable {
+    private struct RPCErrorCode: Decodable {
         let code: String
     }
     private struct CancellationRequest: Encodable {

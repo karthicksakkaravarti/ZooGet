@@ -13,6 +13,9 @@ const rice = {
 };
 const photo = "https://media.example.com/catalog/ponni%20rice.webp";
 const endpoint = (version: number) => `https://example.invalid/rest/v1/rpc/storefront_catalog_v${version}`;
+const catalogV3 = { ...riceRow, image_url: null, aliases_en: [], aliases_ta: [] };
+const noPack = { printed_mrp_paise: null, label_en: null, label_ta: null };
+const missing = () => Response.json({ code: "PGRST202" }, { status: 404 });
 
 test("admin product photo links require an HTTPS hostname and a direct public path", () => {
   assert.ok(isProductImageUrl("https://media.example.com/catalog/ponni%20rice.webp"));
@@ -32,56 +35,96 @@ test("admin product photo links require an HTTPS hostname and a direct public pa
   ]) assert.equal(isProductImageUrl(value), false, value);
 });
 
-test("versioned catalog reads only the city-center hub and translates photo and aliases", async (context) => {
+test("versioned catalog reads city-center photos, aliases and the verified pack disclosures", async (context) => {
+  const labelEn = "Ingredients: rice\nPacked in India\t500 g";
+  const labelTa = "உள்ளடக்கம்: அரிசி\nபொதி: 500 கிராம்";
   const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json([{
     ...riceRow, image_url: photo, aliases_en: [" Café rice ".normalize("NFD")],
-    aliases_ta: ["கொட்டை அரிசி".normalize("NFD")]
+    aliases_ta: ["கொட்டை அரிசி".normalize("NFD")],
+    printed_mrp_paise: 9_990, label_en: labelEn, label_ta: labelTa
   }]));
 
-  assert.deepEqual(await storefront.getCatalog(), [{ ...rice, imageUrl: photo, aliasesEn: ["Café rice"], aliasesTa: ["கொட்டை அரிசி"] }]);
+  assert.deepEqual(await storefront.getCatalog(), [{ ...rice, imageUrl: photo, aliasesEn: ["Café rice"], aliasesTa: ["கொட்டை அரிசி"],
+    printedMrpPaise: 9_990, labelEn, labelTa }]);
   const [url, options] = fetchMock.mock.calls[0].arguments as unknown as [string, RequestInit];
-  assert.equal(url, endpoint(3));
+  assert.equal(url, endpoint(4));
   assert.equal(options.method, "POST");
   assert.deepEqual(JSON.parse(String(options.body)), { p_hub_slug: cityCenterHubSlug });
   assert.equal(formatPrice(8950), "₹89.5");
 });
 
 test("empty versioned metadata retains the unextended product shape", async (context) => {
-  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json([{
-    ...riceRow, image_url: null, aliases_en: [], aliases_ta: []
-  }]));
+  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json([{ ...catalogV3, ...noPack }]));
   assert.deepEqual(await storefront.getCatalog(), [rice]);
-  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), [endpoint(3)]);
+  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), [endpoint(4)]);
 });
 
-test("a missing v3 RPC falls back to v2 and keeps a valid photo", async (context) => {
-  const fetchMock = context.mock.method(globalThis, "fetch", async (url: string) => url === endpoint(3)
-    ? Response.json({ code: "PGRST202" }, { status: 404 })
-    : Response.json([{ ...riceRow, image_url: photo }]));
+test("printed MRP and the verified bilingual label can be present independently", async (context) => {
+  const labelEn = "🥬".repeat(1_000);
+  const labelTa = "அரிசி";
+  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json([
+    { ...catalogV3, ...noPack, printed_mrp_paise: rice.pricePaise },
+    { ...catalogV3, ...noPack, id: "sku-2", label_en: labelEn, label_ta: labelTa }
+  ]));
+  assert.deepEqual(await storefront.getCatalog(), [
+    { ...rice, printedMrpPaise: rice.pricePaise }, { ...rice, id: "sku-2", labelEn, labelTa }
+  ]);
+  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), [endpoint(4)]);
+});
+
+test("v4 rejects malformed pack disclosures without a legacy retry", async (context) => {
+  const labelPair = { label_en: "Ingredients: rice", label_ta: "அரிசி" };
+  const invalid = [
+    { printed_mrp_paise: undefined }, { printed_mrp_paise: -1 }, { printed_mrp_paise: rice.pricePaise - 1 },
+    { printed_mrp_paise: rice.pricePaise + 0.5 }, { printed_mrp_paise: "8999" }, { printed_mrp_paise: 2_147_483_648 },
+    { label_en: undefined }, { label_ta: undefined }, { label_en: labelPair.label_en }, { label_ta: labelPair.label_ta },
+    { ...labelPair, label_en: " \t\n " }, { ...labelPair, label_ta: 100 },
+    { ...labelPair, label_en: "Cafe\u0301" }, { ...labelPair, label_ta: "🥬".repeat(1_001) },
+    { ...labelPair, label_en: "Rice\rPack" }, { ...labelPair, label_ta: "அரிசி\u0085" }
+  ];
+  let pack: Record<string, unknown> = {};
+  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json([{ ...catalogV3, ...noPack, ...pack }]));
+  for (const input of invalid) {
+    pack = input;
+    await assert.rejects(storefront.getCatalog(), /Invalid catalog response/);
+  }
+  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), invalid.map(() => endpoint(4)));
+});
+
+test("a missing v4 RPC retains v3 aliases", async (context) => {
+  const fetchMock = context.mock.method(globalThis, "fetch", async (url: string) => url === endpoint(4)
+    ? missing() : Response.json([{ ...catalogV3, aliases_en: ["Ponni grain"] }]));
+  assert.deepEqual(await storefront.getCatalog(), [{ ...rice, aliasesEn: ["Ponni grain"] }]);
+  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), [endpoint(4), endpoint(3)]);
+});
+
+test("missing v4 and v3 RPCs fall back to v2 and keep a valid photo", async (context) => {
+  const fetchMock = context.mock.method(globalThis, "fetch", async (url: string) => url === endpoint(2)
+    ? Response.json([{ ...riceRow, image_url: photo }]) : missing());
   assert.deepEqual(await storefront.getCatalog(), [{ ...rice, imageUrl: photo }]);
-  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), [endpoint(3), endpoint(2)]);
+  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), [endpoint(4), endpoint(3), endpoint(2)]);
 });
 
-test("two missing versioned RPCs fall back to the original product contract", async (context) => {
+test("three missing versioned RPCs fall back to the original product contract", async (context) => {
   const fetchMock = context.mock.method(globalThis, "fetch", async (url: string) => url === endpoint(1)
     ? Response.json([riceRow])
-    : Response.json({ code: "PGRST202" }, { status: 404 }));
+    : missing());
   assert.deepEqual(await storefront.getCatalog(), [rice]);
-  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), [endpoint(3), endpoint(2), endpoint(1)]);
+  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), [endpoint(4), endpoint(3), endpoint(2), endpoint(1)]);
 });
 
 test("catalog validates both v3 alias arrays without downgrading on malformed data", async (context) => {
   const invalid = [undefined, null, { alias: "rice" }, [10], [" "], ["a\n"], ["🥭".repeat(81)],
     Array.from({ length: 9 }, (_, index) => `Alias ${index}`)];
   let aliases: unknown;
-  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json([{
-    ...riceRow, image_url: null, aliases_en: [], aliases_ta: aliases
+  const fetchMock = context.mock.method(globalThis, "fetch", async (url: string) => url === endpoint(4) ? missing() : Response.json([{
+    ...catalogV3, aliases_ta: aliases
   }]));
   for (const value of invalid) {
     aliases = value;
     await assert.rejects(storefront.getCatalog(), /Invalid catalog response/);
   }
-  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), invalid.map(() => endpoint(3)));
+  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), invalid.flatMap(() => [endpoint(4), endpoint(3)]));
 });
 
 test("catalog search matches canonical English and Tamil names and aliases with category filtering", () => {
@@ -117,5 +160,5 @@ test("a failed hosted catalog never falls back to sample stock", async (context)
     failure = response;
     await assert.rejects(storefront.getCatalog(), /storefront request failed/);
   }
-  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), failures.map(() => endpoint(3)));
+  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), failures.map(() => endpoint(4)));
 });

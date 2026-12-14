@@ -128,6 +128,30 @@ final class StorefrontTests: XCTestCase {
     }
 
     @MainActor
+    func testPrintedMRPAndPackDetailsAreAvailableBeforeAddingTheItem() {
+        let app = launch("--uitest-pack-details")
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+
+        let details = app.buttons["pack-details-tomatoes"]
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        reveal(details, in: app)
+        XCTAssertTrue(app.staticTexts["printed-mrp-tomatoes"].label.contains("30"))
+        details.tap()
+        let label = app.staticTexts["pack-label"]
+        XCTAssertTrue(label.waitForExistence(timeout: 5))
+        XCTAssertEqual(label.label, "Wash before use.")
+        app.buttons["Done"].tap()
+
+        let add = app.buttons["add-tomatoes"]
+        reveal(add, in: app)
+        add.tap()
+        let basket = app.buttons["open-basket"]
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "28"), evaluatedWith: basket)
+        waitForExpectations(timeout: 5)
+    }
+
+    @MainActor
     func testReturningToTheAppRefreshesAnEmptyCatalog() {
         let app = launch("--uitest-catalog-refresh")
         defer { app.terminate() }

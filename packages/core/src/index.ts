@@ -23,6 +23,22 @@ export type CatalogProduct = {
   imageUrl?: string;
   aliasesEn?: readonly string[];
   aliasesTa?: readonly string[];
+  printedMrpPaise?: number;
+  labelEn?: string;
+  labelTa?: string;
+};
+
+export const catalogPackCopy = {
+  en: {
+    printedMrp: "Printed MRP",
+    details: "Pack details",
+    detailsFor: (name: string) => `Pack details for ${name}`
+  },
+  ta: {
+    printedMrp: "பொதியில் அச்சிடப்பட்ட MRP",
+    details: "பொதி விவரங்கள்",
+    detailsFor: (name: string) => `${name} பொருளின் பொதி விவரங்கள்`
+  }
 };
 
 function normalizeCatalogSearch(value: string) {
@@ -805,7 +821,25 @@ function parseCatalogAliases(value: unknown): string[] {
   });
 }
 
-function parseProduct(row: unknown, version: 1 | 2 | 3): CatalogProduct {
+function isCatalogPackLabel(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0 && value === value.normalize("NFC") &&
+    [...value].length <= 1_000 && !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\p{Cs}]/u.test(value);
+}
+
+function parseCatalogPack(row: Record<string, unknown>, pricePaise: number) {
+  const { printed_mrp_paise, label_en, label_ta } = row;
+  if (printed_mrp_paise !== null && (typeof printed_mrp_paise !== "number" || !Number.isInteger(printed_mrp_paise) ||
+      printed_mrp_paise < pricePaise || printed_mrp_paise > 2_147_483_647)) {
+    throw new Error("Invalid catalog response");
+  }
+
+  const printedMrp = printed_mrp_paise === null ? {} : { printedMrpPaise: printed_mrp_paise };
+  if (label_en === null && label_ta === null) return printedMrp;
+  if (!isCatalogPackLabel(label_en) || !isCatalogPackLabel(label_ta)) throw new Error("Invalid catalog response");
+  return { ...printedMrp, labelEn: label_en, labelTa: label_ta };
+}
+
+function parseProduct(row: unknown, version: 1 | 2 | 3 | 4): CatalogProduct {
   if (!isRecord(row)) throw new Error("Invalid catalog response");
 
   const { id, slug, name_en, name_ta, pack_size, price_paise, category, image_url, aliases_en, aliases_ta } = row;
@@ -819,13 +853,14 @@ function parseProduct(row: unknown, version: 1 | 2 | 3): CatalogProduct {
     throw new Error("Invalid catalog response");
   }
 
-  const aliasesEn = version === 3 ? parseCatalogAliases(aliases_en) : [];
-  const aliasesTa = version === 3 ? parseCatalogAliases(aliases_ta) : [];
+  const aliasesEn = version >= 3 ? parseCatalogAliases(aliases_en) : [];
+  const aliasesTa = version >= 3 ? parseCatalogAliases(aliases_ta) : [];
   return {
     id, slug, nameEn: name_en, nameTa: name_ta, packSize: pack_size, pricePaise: price_paise, category,
     ...(version >= 2 && typeof image_url === "string" && isProductImageUrl(image_url) && { imageUrl: image_url }),
     ...(aliasesEn.length > 0 && { aliasesEn }),
-    ...(aliasesTa.length > 0 && { aliasesTa })
+    ...(aliasesTa.length > 0 && { aliasesTa }),
+    ...(version === 4 && parseCatalogPack(row, price_paise))
   };
 }
 
@@ -2082,7 +2117,7 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
 
     async getCatalog() {
       const args = { p_hub_slug: cityCenterHubSlug };
-      for (const version of [3, 2, 1] as const) {
+      for (const version of [4, 3, 2, 1] as const) {
         const { ok, status, data } = await postJson(`/rest/v1/rpc/storefront_catalog_v${version}`, args);
         if (ok) {
           if (!Array.isArray(data)) throw new Error("Invalid catalog response");

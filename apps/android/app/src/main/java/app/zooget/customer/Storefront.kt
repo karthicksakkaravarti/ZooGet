@@ -36,12 +36,17 @@ data class Product(
     val sampleImage: Int? = null,
     val aliasesEn: List<String> = emptyList(),
     val aliasesTa: List<String> = emptyList(),
+    val printedMrpPaise: Int? = null,
+    val labelEn: String? = null,
+    val labelTa: String? = null,
 ) {
     fun name(language: Language): String = if (language == Language.Tamil) {
         nameTa.ifBlank { nameEn }
     } else {
         nameEn.ifBlank { nameTa }
     }
+
+    fun packLabel(language: Language): String? = if (language == Language.Tamil) labelTa else labelEn
 }
 
 val sampleCatalog = listOf(
@@ -89,20 +94,33 @@ private fun JSONObject.catalogAliases(field: String): List<String> {
     }
 }
 
+private fun JSONObject.catalogPackLabel(field: String): String? = when (val value = get(field)) {
+    JSONObject.NULL -> null
+    is String -> {
+        require(value.any { !it.isWhitespace() && it != '\uFEFF' } && value.codePointCount(0, value.length) <= 1_000 &&
+            Normalizer.isNormalized(value, Normalizer.Form.NFC) &&
+            value.codePoints().noneMatch {
+                it in 0xD800..0xDFFF || (Character.isISOControl(it) && it != '\t'.code && it != '\n'.code)
+            }) {
+            "Invalid product $field"
+        }
+        value
+    }
+    else -> error("Invalid product $field")
+}
+
 internal suspend fun readStorefrontCatalog(
     accessToken: String?,
     useBundledArt: Boolean,
     post: suspend (String, JSONObject, String?) -> StorefrontReply,
 ): List<Product> {
     val parameters = JSONObject().put("p_hub_slug", PilotHub)
-    val version3 = post("storefront_catalog_v3", parameters, accessToken)
-    val hasAliases = !version3.isMissingCatalogRpc()
     // Only an absent RPC authorizes an older request. Permission and service failures stay failures.
-    val reply = if (hasAliases) {
-        version3
-    } else {
-        val version2 = post("storefront_catalog_v2", parameters, accessToken)
-        if (version2.isMissingCatalogRpc()) post("storefront_catalog_v1", parameters, accessToken) else version2
+    var version = 4
+    var reply = post("storefront_catalog_v$version", parameters, accessToken)
+    while (version > 1 && reply.isMissingCatalogRpc()) {
+        version--
+        reply = post("storefront_catalog_v$version", parameters, accessToken)
     }
     check(reply.status in 200..299) { "Storefront request failed" }
     val rows = JSONArray(reply.body)
@@ -114,6 +132,16 @@ internal suspend fun readStorefrontCatalog(
         require(price > 0)
         val id = row.requiredText("id")
         val slug = row.opt("slug") as? String ?: id
+        val printedMrp = if (version == 4) {
+            when (val value = row.get("printed_mrp_paise")) {
+                JSONObject.NULL -> null
+                is Int -> value.also { require(it >= price) { "Invalid printed MRP" } }
+                else -> error("Invalid printed MRP")
+            }
+        } else null
+        val labelEn = if (version == 4) row.catalogPackLabel("label_en") else null
+        val labelTa = if (version == 4) row.catalogPackLabel("label_ta") else null
+        require((labelEn == null) == (labelTa == null)) { "Incomplete product pack labels" }
         Product(
             id = id,
             nameEn = row.requiredText("name_en"),
@@ -123,8 +151,11 @@ internal suspend fun readStorefrontCatalog(
             category = category,
             imageUrl = (row.opt("image_url") as? String)?.let(::catalogImageUrl),
             sampleImage = if (useBundledArt) bundledProductArtwork(slug) else null,
-            aliasesEn = if (hasAliases) row.catalogAliases("aliases_en") else emptyList(),
-            aliasesTa = if (hasAliases) row.catalogAliases("aliases_ta") else emptyList(),
+            aliasesEn = if (version >= 3) row.catalogAliases("aliases_en") else emptyList(),
+            aliasesTa = if (version >= 3) row.catalogAliases("aliases_ta") else emptyList(),
+            printedMrpPaise = printedMrp,
+            labelEn = labelEn,
+            labelTa = labelTa,
         )
     }
     require(products.map { it.id }.toSet().size == products.size)

@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
-import { type CatalogProduct, type DeliveryAddress, type Language, filterCatalogProducts, formatPrice, pilotCheckoutQuoteCopy, sampleCatalog } from '@zooget/core';
+import { type CatalogProduct, type DeliveryAddress, type Language, catalogPackCopy, filterCatalogProducts, formatPrice, pilotCheckoutQuoteCopy, sampleCatalog } from '@zooget/core';
 import * as Location from 'expo-location';
 import { Location as AndroidLocation, LocationProfile } from 'expo-location/next';
 import { StatusBar } from 'expo-status-bar';
@@ -87,6 +87,7 @@ type StorefrontProps = {
 function Storefront({ language, session, onChangeLanguage, onDeleteAccount, accountRecovery }: StorefrontProps) {
   const [category, setCategory] = useState<Category>('all');
   const [search, setSearch] = useState('');
+  const [expandedPackProduct, setExpandedPackProduct] = useState<string | null>(null);
   const [location, setLocation] = useState<LocationStatus>('idle');
   const [verifiedLocation, setVerifiedLocation] = useState<VerifiedLocation | null>(null);
   const [deliveryAddress, setDeliveryAddress] = useState<DeliveryAddress | null>(null);
@@ -102,6 +103,7 @@ function Storefront({ language, session, onChangeLanguage, onDeleteAccount, acco
   const { width, fontScale } = useWindowDimensions();
   const singleColumn = width < 350 || fontScale > 1.35;
   const t = copy[language];
+  const packCopy = catalogPackCopy[language];
 
   useEffect(() => {
     if (services.kind !== 'connected') return;
@@ -241,6 +243,8 @@ function Storefront({ language, session, onChangeLanguage, onDeleteAccount, acco
         {visibleProducts.map((product) => {
           const name = productName(product, language);
           const quantity = basket[product.id] ?? 0;
+          const label = language === 'ta' ? product.labelTa : product.labelEn;
+          const expanded = expandedPackProduct === product.id;
           return (
             <View key={product.id} style={[styles.card, singleColumn && styles.fullWidthCard]}>
               <Text style={styles.categoryText}>{t.category[product.category]}</Text>
@@ -248,7 +252,26 @@ function Storefront({ language, session, onChangeLanguage, onDeleteAccount, acco
                 <Text style={styles.productName}>{name}</Text>
                 <Text style={common.muted}>{product.packSize}</Text>
               </View>
-              <Text style={styles.price}>{formatPrice(product.pricePaise, language)}</Text>
+              <View>
+                <Text style={styles.price}>{formatPrice(product.pricePaise, language)}</Text>
+                {product.printedMrpPaise !== undefined && (
+                  <Text style={styles.printedMrp}>{packCopy.printedMrp} {formatPrice(product.printedMrpPaise, language)}</Text>
+                )}
+              </View>
+              {label && (
+                <View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={packCopy.detailsFor(name)}
+                    accessibilityState={{ expanded }}
+                    onPress={() => setExpandedPackProduct(current => current === product.id ? null : product.id)}
+                    style={common.quietButton}
+                  >
+                    <Text style={styles.packDetailsButton}>{packCopy.details}</Text>
+                  </Pressable>
+                  {expanded && <Text accessibilityLanguage={language} style={common.muted}>{label}</Text>}
+                </View>
+              )}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`${t.add} ${name}`}
@@ -532,6 +555,8 @@ const styles = StyleSheet.create({
   productDetails: { flex: 1, gap: 2 },
   productName: { color: colors.ink, fontSize: 16, fontWeight: '700' },
   price: { color: colors.ink, fontSize: 16, fontWeight: '800' },
+  printedMrp: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  packDetailsButton: { color: colors.ink, fontSize: 14, fontWeight: '700', textDecorationLine: 'underline' },
   addButton: { backgroundColor: colors.pale },
   catalogError: { alignItems: 'flex-start' },
   basketBar: {

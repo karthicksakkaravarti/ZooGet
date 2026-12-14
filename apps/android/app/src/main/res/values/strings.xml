@@ -13,6 +13,9 @@
     <string name="sample_catalog">Sample catalog</string>
     <string name="search_groceries">Search groceries</string>
     <string name="clear_catalog_search">Clear search</string>
+    <string name="printed_mrp">Printed MRP %1$s</string>
+    <string name="pack_details">Pack details</string>
+    <string name="product_pack_details">Pack details for %1$s</string>
     <string name="shop_categories">Shop by category</string>
     <string name="all_categories">All</string>
     <string name="pantry">Pantry</string>

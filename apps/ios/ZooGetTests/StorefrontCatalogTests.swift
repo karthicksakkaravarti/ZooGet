@@ -5,13 +5,16 @@ import XCTest
 final class StorefrontCatalogTests: XCTestCase {
     private let origin = URL(string: "https://catalog.example.com")!
 
-    func testCatalogPrefersAliasRevisionAndKeepsProductPricingAndPhoto() async throws {
+    func testCatalogPrefersPackDetailsRevisionAndKeepsProductPricingPhotoAndAliases() async throws {
         let client = StorefrontClient(baseURL: origin, key: "sb_publishable_fixture") { request in
-            XCTAssertEqual(request.url?.path, "/rest/v1/rpc/storefront_catalog_v3")
+            XCTAssertEqual(request.url?.path, "/rest/v1/rpc/storefront_catalog_v4")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture")
             let body = try JSONDecoder().decode([String: String].self, from: XCTUnwrap(request.httpBody))
             XCTAssertEqual(body, ["p_hub_slug": "ramanathapuram-city-center"])
-            let item = self.item(artwork: "\"https://static.example.com/products/rice%20bag.jpg\"", includesAliases: true)
+            let item = self.item(
+                artwork: "\"https://static.example.com/products/rice%20bag.jpg\"", includesAliases: true,
+                packDetails: #", "printed_mrp_paise":9900, "label_en":"Store in a dry place.\nLot\tA123", "label_ta":"உலர்ந்த இடத்தில் வைக்கவும்.""#
+            )
             return try self.response(request, status: 200, body: "[\(item)]")
         }
 
@@ -23,6 +26,30 @@ final class StorefrontCatalogTests: XCTestCase {
         XCTAssertEqual(product.imageURL?.absoluteString, "https://static.example.com/products/rice%20bag.jpg")
         XCTAssertEqual(product.aliasesEn, ["South Indian rice"])
         XCTAssertEqual(product.aliasesTa, ["சோறு அரிசி"])
+        XCTAssertEqual(product.printedMRPPaise, 9900)
+        XCTAssertEqual(Language.english.packLabel(product), "Store in a dry place.\nLot\tA123")
+        XCTAssertEqual(Language.tamil.packLabel(product), "உலர்ந்த இடத்தில் வைக்கவும்.")
+    }
+
+    func testPackDetailsMayBeNullOrIndependent() async throws {
+        let maxLabel = String(repeating: "🌾", count: 1_000)
+        let cases = [
+            #", "printed_mrp_paise":null, "label_en":null, "label_ta":null"#,
+            #", "printed_mrp_paise":7900, "label_en":null, "label_ta":null"#,
+            #", "printed_mrp_paise":null, "label_en":"\#(maxLabel)", "label_ta":"அரிசி""#,
+        ]
+        for (index, fields) in cases.enumerated() {
+            let item = item(includesAliases: true, packDetails: fields)
+            let client = StorefrontClient(baseURL: origin, key: "sb_publishable_fixture") { request in
+                XCTAssertEqual(request.url?.lastPathComponent, "storefront_catalog_v4")
+                return try self.response(request, status: 200, body: "[\(item)]")
+            }
+            let products = try await client.catalog()
+            let product = try XCTUnwrap(products.first)
+            XCTAssertEqual(product.printedMRPPaise, index == 1 ? 7900 : nil)
+            XCTAssertEqual(product.labelEn, index == 2 ? maxLabel : nil)
+            XCTAssertEqual(product.labelTa, index == 2 ? "அரிசி" : nil)
+        }
     }
 
     func testSearchMatchesNamesPackAndAliasesAndStillHonorsCategory() throws {
@@ -60,32 +87,35 @@ final class StorefrontCatalogTests: XCTestCase {
     }
 
     func testOnlyAMissingVersionFallsBackToTheLegacyCatalog() async throws {
-        let versions = ["storefront_catalog_v3", "storefront_catalog_v2", "storefront_catalog_v1"]
-        for supportedIndex in 1...2 {
+        let versions = ["storefront_catalog_v4", "storefront_catalog_v3", "storefront_catalog_v2", "storefront_catalog_v1"]
+        for supportedIndex in 1...3 {
             var requests: [String] = []
             let compatible = StorefrontClient(baseURL: origin, key: "sb_publishable_fixture") { request in
                 XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture")
                 let function = try XCTUnwrap(request.url?.lastPathComponent)
                 requests.append(function)
                 if function == versions[supportedIndex] {
-                    return try self.response(request, status: 200, body: "[\(self.item())]")
+                    return try self.response(request, status: 200, body: "[\(self.item(includesAliases: supportedIndex == 1))]")
                 }
-                return try self.response(request, status: 404, body: #"{"code":"PGRST202","message":"Missing function"}"#)
+                return try self.response(request, status: 404, body: #"{"code":"PGRST202"}"#)
             }
             let products = try await compatible.catalog(accessToken: "fixture")
             let product = try XCTUnwrap(products.first)
             XCTAssertEqual(requests, Array(versions[...supportedIndex]))
             XCTAssertEqual(product.slug, "ponni-rice")
             XCTAssertNil(product.imageURL)
-            XCTAssertTrue(product.aliasesEn.isEmpty)
-            XCTAssertTrue(product.aliasesTa.isEmpty)
+            XCTAssertEqual(product.aliasesEn, supportedIndex == 1 ? ["South Indian rice"] : [])
+            XCTAssertEqual(product.aliasesTa, supportedIndex == 1 ? ["சோறு அரிசி"] : [])
+            XCTAssertNil(product.printedMRPPaise)
+            XCTAssertNil(product.labelEn)
+            XCTAssertNil(product.labelTa)
         }
     }
 
     func testPermissionAndUnrelatedNotFoundErrorsDoNotFallBack() async throws {
         for (status, code) in [(403, "42501"), (404, "PGRST205"), (503, "PGRST202")] {
             let unavailable = StorefrontClient(baseURL: origin, key: "sb_publishable_fixture") { request in
-                XCTAssertEqual(request.url?.lastPathComponent, "storefront_catalog_v3")
+                XCTAssertEqual(request.url?.lastPathComponent, "storefront_catalog_v4")
                 return try self.response(request, status: status, body: #"{"code":"\#(code)","message":"Unavailable"}"#)
             }
             do {
@@ -105,23 +135,60 @@ final class StorefrontCatalogTests: XCTestCase {
         ]
         for aliases in invalidAliases {
             let row = item().dropLast() + aliases + "}"
+            var versions: [String] = []
             let invalid = StorefrontClient(baseURL: origin, key: "sb_publishable_fixture") { request in
-                XCTAssertEqual(request.url?.lastPathComponent, "storefront_catalog_v3")
+                let function = try XCTUnwrap(request.url?.lastPathComponent)
+                versions.append(function)
+                if function == "storefront_catalog_v4" {
+                    return try self.response(request, status: 404, body: #"{"code":"PGRST202","message":"Missing function"}"#)
+                }
                 return try self.response(request, status: 200, body: "[\(row)]")
             }
             do {
                 _ = try await invalid.catalog(accessToken: "fixture")
                 XCTFail("An invalid alias response should surface its error")
             } catch is DecodingError {}
+            XCTAssertEqual(versions, ["storefront_catalog_v4", "storefront_catalog_v3"])
         }
     }
 
-    private func item(artwork: String? = nil, includesAliases: Bool = false) -> String {
+    func testInvalidPackDetailsDoNotFallBack() async throws {
+        let invalidFields = [
+            #", "label_en":null, "label_ta":null"#,
+            #", "printed_mrp_paise":7900, "label_ta":null"#,
+            #", "printed_mrp_paise":7900, "label_en":null"#,
+            #", "printed_mrp_paise":7899, "label_en":null, "label_ta":null"#,
+            #", "printed_mrp_paise":2147483648, "label_en":null, "label_ta":null"#,
+            #", "printed_mrp_paise":7900.5, "label_en":null, "label_ta":null"#,
+            #", "printed_mrp_paise":"7900", "label_en":null, "label_ta":null"#,
+            #", "printed_mrp_paise":null, "label_en":"Unpaired", "label_ta":null"#,
+            #", "printed_mrp_paise":null, "label_en":42, "label_ta":"அரிசி""#,
+            #", "printed_mrp_paise":null, "label_en":" \t\n", "label_ta":"அரிசி""#,
+            #", "printed_mrp_paise":null, "label_en":" \uFEFF ", "label_ta":"அரிசி""#,
+            #", "printed_mrp_paise":null, "label_en":"Cafe\u0301", "label_ta":"அரிசி""#,
+            #", "printed_mrp_paise":null, "label_en":"Line\rbreak", "label_ta":"அரிசி""#,
+            #", "printed_mrp_paise":null, "label_en":"Line\u0085break", "label_ta":"அரிசி""#,
+            #", "printed_mrp_paise":null, "label_en":"\#(String(repeating: "🌾", count: 1_001))", "label_ta":"அரிசி""#,
+        ]
+        for fields in invalidFields {
+            let row = item(includesAliases: true, packDetails: fields)
+            let invalid = StorefrontClient(baseURL: origin, key: "sb_publishable_fixture") { request in
+                XCTAssertEqual(request.url?.lastPathComponent, "storefront_catalog_v4")
+                return try self.response(request, status: 200, body: "[\(row)]")
+            }
+            do {
+                _ = try await invalid.catalog(accessToken: "fixture")
+                XCTFail("An invalid pack details response should surface its error")
+            } catch is DecodingError {}
+        }
+    }
+
+    private func item(artwork: String? = nil, includesAliases: Bool = false, packDetails: String = "") -> String {
         let image = artwork.map { ",\"image_url\":\($0)" } ?? ""
         let aliases = includesAliases ? #", "aliases_en":["South Indian rice"], "aliases_ta":["சோறு அரிசி"]"# : ""
         return """
         {"id":"a4a44d19-005f-4ebd-a550-b2eb49f1d401","slug":"ponni-rice","name_en":"Ponni rice",
-        "name_ta":"பொன்னி அரிசி","pack_size":"1 kg","price_paise":7900,"category":"pantry"\(image)\(aliases)}
+        "name_ta":"பொன்னி அரிசி","pack_size":"1 kg","price_paise":7900,"category":"pantry"\(image)\(aliases)\(packDetails)}
         """
     }
 

@@ -13,6 +13,7 @@ struct StorefrontView: View {
     @State private var accountPresented = false
     @State private var ordersPresented = false
     @State private var deliveryAddressPresented = false
+    @State private var packDetailsProduct: Product?
 
     private var labels: StorefrontCopy { language.copy }
 
@@ -83,6 +84,9 @@ struct StorefrontView: View {
         }
         .sheet(isPresented: $deliveryAddressPresented) {
             DeliveryAddressView(model: model, language: language)
+        }
+        .sheet(item: $packDetailsProduct) { product in
+            packDetails(for: product)
         }
     }
 
@@ -425,6 +429,25 @@ struct StorefrontView: View {
                 Text(language.price(product.pricePaise))
                     .font(.headline.weight(.heavy))
                     .monospacedDigit()
+                if let printedMRP = product.printedMRPPaise {
+                    Text(language.printedMRP(printedMRP))
+                        .font(.footnote)
+                        .foregroundStyle(Brand.muted)
+                        .accessibilityIdentifier("printed-mrp-\(product.id)")
+                }
+            }
+            if language.packLabel(product) != nil {
+                Button {
+                    packDetailsProduct = product
+                } label: {
+                    Text(labels.packDetails)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .font(.footnote.weight(.semibold))
+                .accessibilityLabel("\(labels.packDetails), \(name)")
+                .accessibilityIdentifier("pack-details-\(product.id)")
             }
             quantityControl(for: product, name: name, quantity: quantity)
         }
@@ -432,6 +455,33 @@ struct StorefrontView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.white, in: RoundedRectangle(cornerRadius: 17))
         .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(Brand.line).allowsHitTesting(false) }
+    }
+
+    private func packDetails(for product: Product) -> some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(language.productName(product))
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    if let label = language.packLabel(product) {
+                        Text(verbatim: label)
+                            .accessibilityIdentifier("pack-label")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+            }
+            .background(Brand.cream)
+            .foregroundStyle(Brand.navy)
+            .navigationTitle(labels.packDetails)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(labels.close) { packDetailsProduct = nil }
+                }
+            }
+        }
     }
 
     @ViewBuilder

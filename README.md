@@ -390,6 +390,14 @@ In **Catalog**, open **Search aliases** on a product. Enter one alternate name p
 
 Apply `20261210004200_catalog_search_aliases.sql` before deploying the new Hub Operations editor. The updated customer clients prefer `storefront_catalog_v3` and continue to accept the two previous catalog versions when a newer endpoint is unavailable.
 
+#### Verify printed prices and pack details
+
+Open **Catalog → Pack details** for a listing. Check the exact physical pack and save its printed MRP, approved English and Tamil label details, and an internal evidence reference. The same label and printed price must cover all sellable stock for the listing. Record separate listings when the pack or printed price differs across sellable stock. The shopper catalog exposes the verified customer-facing fields. Staff can access the evidence reference in Hub Operations.
+
+The listed unit price and the paid quote's merchandise price including additional item tax must fit within a recorded printed MRP. Included item tax is already part of the listed price. Delivery fees and their taxes are separate. A price approval or disclosure that conflicts with a live basket or an approved offer needs reconciliation before it can be saved. Existing accepted quotes and payment bindings keep their recorded amounts. [Department of Consumer Affairs packaged commodity guidance](https://consumeraffairs.nic.in/sites/default/files/file-uploads/latestnews/LM_FAQs.pdf#page=7)
+
+Apply migrations `20261210004300` and `20261210004310` together before publishing the editor. Customer builds prefer `storefront_catalog_v4` and can still read previous catalog versions. Lot expiry remains part of inventory receiving.
+
 ## Deploy the web app on Vercel
 
 Import the GitHub repository, select **Next.js**, and set the **Root Directory** to `apps/web`. Keep **Include files outside the root directory in the Build Step** enabled for the shared workspace package. Use Node.js 24.x and the detected pnpm lockfile. Set both `NEXT_PUBLIC_SUPABASE_*` values for the preview environment when staging is ready, then redeploy to bake them into the browser build. Vercel hosts the web storefront. Expo builds the Android and iOS clients.
