@@ -399,6 +399,7 @@ function HubWorkspace({ storefront, authClient, session, language }: {
     "orderSupport" | "checkoutControls" | "pilotScorecard"
   >("catalog");
   const [pilotCaseId, setPilotCaseId] = useState<string>();
+  const [safetyOrderId, setSafetyOrderId] = useState<string>();
   const [cancellationRevision, setCancellationRevision] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const labels = workspaceCopy[language];
@@ -453,7 +454,7 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   } else if (access === "admin" && (isStaging || pilotCancellationEnabled || pilotSafetyCancellationEnabled) && section === "cancellations") {
     content = <>
       {pilotSafetyCancellationEnabled && <PilotSafetyCancellations storefront={storefront} accessToken={session.access_token}
-        language={language} onUpdated={() => setCancellationRevision(value => value + 1)} />}
+        language={language} initialOrderId={safetyOrderId} onUpdated={() => setCancellationRevision(value => value + 1)} />}
       {(isStaging || pilotCancellationEnabled) && <CancellationLedger key={cancellationRevision} storefront={storefront}
         accessToken={session.access_token} language={language} pilot={pilotCancellationEnabled} />}
     </>;
@@ -477,7 +478,10 @@ function HubWorkspace({ storefront, authClient, session, language }: {
     content = <OrderSupportQueue storefront={storefront} accessToken={session.access_token} language={language} />;
   } else if (access === "admin" && stockOperationsEnabled && section === "stockDiscrepancies") {
     content = <StockDiscrepancies storefront={storefront} accessToken={session.access_token} language={language}
-      paidPilot={pilotFulfillmentEnabled} />;
+      paidPilot={pilotFulfillmentEnabled} onCheckCancellation={pilotSafetyCancellationEnabled ? orderId => {
+        setSafetyOrderId(orderId);
+        openStaffSection("cancellations");
+      } : undefined} />;
   } else if (access === "admin" && stockOperationsEnabled && section === "productRecalls") {
     content = <ProductRecalls storefront={storefront} accessToken={session.access_token}
       client={authClient} hubSlug={hubSlug} language={language} />;
@@ -503,8 +507,11 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         aria-pressed={section === "checkoutControls"} onClick={() => setSection("checkoutControls")}>
         {(pilotCheckoutControlEnabled ? pilotCheckoutControlCopy : checkoutControlCopy)[language].title}
       </button>}
-      {(isStaging || pilotCancellationEnabled || pilotSafetyCancellationEnabled) && <button type="button" className="quiet"
-        aria-pressed={section === "cancellations"} onClick={() => setSection("cancellations")}>
+      {(isStaging || pilotCancellationEnabled || pilotSafetyCancellationEnabled) && <button id="staff-section-cancellations" type="button"
+        className="quiet" aria-pressed={section === "cancellations"} onClick={() => {
+          setSafetyOrderId(undefined);
+          setSection("cancellations");
+        }}>
         {(pilotCancellationEnabled || pilotSafetyCancellationEnabled ? pilotCancellationReportCopy : cancellationCopy)[language].title}
       </button>}
       {(isStaging || pilotItemRefundEnabled) && <button type="button" className="quiet" aria-pressed={section === "itemRefunds"}

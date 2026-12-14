@@ -7,6 +7,7 @@ import { zooGetStagingOrigin } from '../_shared/payment-http.ts';
 const origin = 'https://abcdefghijklmnopqrst.supabase.co';
 const orderId = '4a000000-0000-4000-8000-000000000001';
 const requestId = '5b000000-0000-4000-8000-000000000001';
+const stockCaseId = '5b000000-0000-4000-8000-000000000002';
 const attemptId = '6c000000-0000-4000-8000-000000000001';
 const admin = '7d000000-0000-4000-8000-000000000001';
 const nextShiftAdmin = '8e000000-0000-4000-8000-000000000001';
@@ -17,6 +18,9 @@ const refundId = 'rfnd_SafetyFixture';
 const receipt = `ZG-C-${attemptId.replaceAll('-', '')}`;
 const incidentReference = 'LOT-17 / South_hub.2';
 const cancelledAt = '2026-12-14T10:00:00.123456+00:00';
+const shortageReview = {
+  holdKind: 'stock_shortage', stockCaseId, expectedUpdatedAt: '2026-12-14T10:00:00.013246+00:00'
+} as const;
 const amount = 9095;
 
 const environment: Record<string, string> = {
@@ -63,7 +67,8 @@ function fixture() {
   const ledger = { prepared: false, status: 'pending', providerRefund: null as string | null, reference: null as string | null };
   const controls = { staffDenied: false, revokedAtAuthorize: false, invalidAttemptAtAuthorize: false,
     providerOutage: false, providerOrderMismatch: false, lostProviderResponse: false, lostRecord: false, processed: false,
-    currentHoldKind: null as 'lot_date' | 'lot_recall' | null };
+    currentHoldKind: null as 'lot_date' | 'lot_recall' | 'stock_shortage' | null,
+    currentStockCase: stockCaseId, currentShortageUpdatedAt: String(shortageReview.expectedUpdatedAt) };
   let providerHasRefund = false;
 
   function row(shouldSubmit: boolean, attempt = attemptId) {
@@ -101,15 +106,21 @@ function fixture() {
       assert.equal(body.p_order_id, orderId);
       const legacy = url.pathname.endsWith('/pilot_safety_order_cancellation_v1');
       const reviewed = url.pathname.endsWith('/pilot_safety_order_cancellation_v2');
-      if (legacy || reviewed) {
+      const shortage = url.pathname.endsWith('/pilot_safety_order_cancellation_v3');
+      if (legacy || reviewed || shortage) {
         const { p_action: action } = body;
         events.push(action);
         if (controls.staffDenied) return domainFault('forbidden', '42501');
         if (action === 'prepare' || action === 'authorize') {
           const fields = ['p_action', 'p_actor_id', 'p_incident_reference', 'p_order_id', 'p_request_id'];
-          if (reviewed) {
+          if (reviewed || shortage) {
             fields.push('p_hold_kind');
             if (body.p_hold_kind !== controls.currentHoldKind) return domainFault('not_cancellable');
+          }
+          if (shortage) {
+            fields.push('p_stock_case_id', 'p_expected_updated_at');
+            if (body.p_stock_case_id !== controls.currentStockCase ||
+                body.p_expected_updated_at !== controls.currentShortageUpdatedAt) return domainFault('not_cancellable');
           }
           assert.deepEqual(Object.keys(body).sort(), fields.sort());
           assert.equal(body.p_request_id, requestId);
@@ -193,6 +204,11 @@ test('rejects extra fields and invalid evidence before Auth, then enforces AAL2 
     request('retry', { incidentReference }), request('cancel', { requestId: requestId.toUpperCase() }),
     request('retry', { holdKind: 'lot_recall' }), request('cancel', { holdKind: 'recall_hold' }),
     request('cancel', { holdKind: null }), request('cancel', { holdKind: 'lot_recall', actorId: admin }),
+    request('cancel', { holdKind: 'stock_shortage' }), request('cancel', { ...shortageReview, stockCaseId: 'different' }),
+    request('cancel', { ...shortageReview, expectedUpdatedAt: 'now' }),
+    request('cancel', { ...shortageReview, expectedUpdatedAt: '2026-12-14T10:00:00.0132468+00:00' }),
+    request('cancel', { ...shortageReview, holdKind: 'lot_date' }),
+    request('retry', shortageReview),
     request('cancel', { orderId: `${orderId}\n` }), request('cancel', { incidentReference: 'bad\nref' }),
     request('cancel', { incidentReference: 'X'.repeat(121) }), request('cancel', { incidentReference: '#unsafe' }),
     request('authorize'), request('cancel', { requestId: undefined })
@@ -240,6 +256,34 @@ test('binds recalled-order confirmation to the same category in preparation and 
   assert.deepEqual(await confirmed.json(), summary());
   assert.deepEqual(events, ['auth', 'prepare', 'provider_payment', 'provider_list', 'authorize', 'provider_post', 'record']);
   assert.deepEqual(rpcRequests.slice(0, 2).map(body => body.p_hold_kind), ['lot_recall', 'lot_recall']);
+  assert.deepEqual(providerPosts, [{ key: receipt, body: { amount, speed: 'normal', receipt } }]);
+});
+
+test('binds a picking shortage to its case and microsecond review version before provider submission', async () => {
+  const { handler, controls, events, rpcRequests, providerPosts } = fixture();
+  controls.currentHoldKind = 'stock_shortage';
+  const staleCase = await handler(request('cancel', { ...shortageReview, stockCaseId: requestId }));
+  const staleVersion = await handler(request('cancel', {
+    ...shortageReview, expectedUpdatedAt: '2026-12-14T10:00:00.013245+00:00'
+  }));
+  for (const response of [staleCase, staleVersion]) {
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { code: 'not_cancellable' });
+  }
+  assert.deepEqual(events, ['auth', 'prepare', 'auth', 'prepare']);
+  assert.equal(providerPosts.length, 0);
+
+  events.length = 0;
+  rpcRequests.length = 0;
+  const confirmed = await handler(request('cancel', shortageReview));
+  assert.equal(confirmed.status, 200);
+  assert.deepEqual(await confirmed.json(), summary());
+  assert.deepEqual(events, ['auth', 'prepare', 'provider_payment', 'provider_list', 'authorize', 'provider_post', 'record']);
+  for (const evidence of rpcRequests.slice(0, 2)) {
+    assert.equal(evidence.p_stock_case_id, stockCaseId);
+    assert.equal(evidence.p_expected_updated_at, shortageReview.expectedUpdatedAt);
+    assert.equal(evidence.p_hold_kind, shortageReview.holdKind);
+  }
   assert.deepEqual(providerPosts, [{ key: receipt, body: { amount, speed: 'normal', receipt } }]);
 });
 

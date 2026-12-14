@@ -212,6 +212,14 @@ Under **Pilot cancellations**, a city-center admin with verified MFA can review 
 
 Enable `NEXT_PUBLIC_ENABLE_PILOT_SAFETY_ORDER_CANCELLATIONS=true` on the approved web build. Deploy `pilot-safety-order-cancellation` and set `ZOOGET_ENABLE_RAZORPAY_PILOT_SAFETY_ORDER_CANCELLATIONS=1` only on the exact approved paid project after the cancellation, stock disposition, and settlement rehearsal passes.
 
+### Close a paid order with an unresolved picking shortage
+
+Migration `20261210004520_paid_picking_shortage_cancellation.sql` adds a separate `stock_shortage` approval scope for orders in picking. Finance and Operations approve that scope and the physical stock procedure before activation. The migration activates no policy.
+
+In **Stock discrepancies**, first check that the required replacement units of the same product, pack size, and eligible lot cannot be set aside. Select **Check order cancellation eligibility**. ZooGet verifies the named shortage case is still open and no eligible replacement can be allocated with current stock and checkout holds. If the order is eligible, review the original paid amount and the shortage case under **Pilot cancellations**, enter the incident reference, and confirm the physical check. An updated case or newly available replacement requires a fresh review. A lot recall or cutoff takes priority and follows its own approval.
+
+Cancellation keeps the original shortage and lot evidence and withholds all units on the order. It closes the replacement action, clears the customer’s active stock review, and invalidates any delivery PIN. Use the existing **Check refund status** and **Retry pending refund** controls to reconcile the same provider refund. If the ledger still shows replacement stock after a physical check, escalate the stock variance and resolve it through the approved inventory process before retrying cancellation.
+
 ### Paid pilot customer notices and item refunds
 
 The customer’s **Receipt & support** screen shows a stock review while a shortage is open, a recall hold on an active affected order, or a recall notice after delivery. Resolving a stock shortage clears its notice. A recall hold on an order out for delivery closes access to its delivery PIN. Refund amounts and support cases appear separately.

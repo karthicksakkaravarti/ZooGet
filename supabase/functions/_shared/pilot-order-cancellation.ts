@@ -43,11 +43,16 @@ function cancellationRow(data: unknown): Record<string, unknown> {
   return data[0];
 }
 
+export function isCancellationTimestamp(value: unknown): value is string {
+  return typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
+    Number.isFinite(Date.parse(value));
+}
+
 function parseCancellationSummary(row: Record<string, unknown>, orderId: string): CancellationSummary {
   const { order_id, cancelled_at, refund_status, amount_paise } = row;
-  if (order_id !== orderId || typeof cancelled_at !== 'string' ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(cancelled_at) ||
-      !Number.isFinite(Date.parse(cancelled_at)) || (refund_status !== 'needs_review' && !isProviderRefundStatus(refund_status)) ||
+  if (order_id !== orderId || !isCancellationTimestamp(cancelled_at) ||
+      (refund_status !== 'needs_review' && !isProviderRefundStatus(refund_status)) ||
       typeof amount_paise !== 'number' || !Number.isSafeInteger(amount_paise) || amount_paise < 100) throw refundPending();
   return { orderId, cancelledAt: cancelled_at, amountPaise: amount_paise, status: refund_status };
 }

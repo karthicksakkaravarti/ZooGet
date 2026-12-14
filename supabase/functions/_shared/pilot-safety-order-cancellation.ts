@@ -1,10 +1,13 @@
 import { failure, json, parseJson, PaymentFault, readBody, signedInPilotStaffUser, uuid, zooGetStagingOrigin } from './payment-http.ts';
 import { pilotPaymentRpc, pilotRazorpayConfig, type PilotPaymentConfig } from './pilot-payment-config.ts';
-import { cancellationDatabaseFault, parseCancellation, pilotCancellationCors, reconcileOrderCancellation, refundPending } from './pilot-order-cancellation.ts';
+import {
+  cancellationDatabaseFault, isCancellationTimestamp, parseCancellation, pilotCancellationCors, reconcileOrderCancellation, refundPending
+} from './pilot-order-cancellation.ts';
 import { liveKeyId } from './razorpay.ts';
 
 type SafetyCancellationRequest = { orderId: string } & (
   { action: 'cancel'; requestId: string; incidentReference: string; holdKind?: 'lot_date' | 'lot_recall' } |
+  { action: 'cancel'; requestId: string; incidentReference: string; holdKind: 'stock_shortage'; stockCaseId: string; expectedUpdatedAt: string } |
   { action: 'retry' | 'status' }
 );
 
@@ -13,7 +16,7 @@ function canonicalUuid(value: unknown): value is string {
 }
 
 function parseRequest(body: Record<string, unknown>): SafetyCancellationRequest {
-  const { action, orderId, requestId, incidentReference: rawReference, holdKind } = body;
+  const { action, orderId, requestId, incidentReference: rawReference, holdKind, stockCaseId, expectedUpdatedAt } = body;
   if (canonicalUuid(orderId)) {
     const fields = Object.keys(body).length;
     if ((action === 'retry' || action === 'status') && fields === 2) return { action, orderId };
@@ -23,6 +26,9 @@ function parseRequest(body: Record<string, unknown>): SafetyCancellationRequest 
         const intent = { action, orderId, requestId, incidentReference } as const;
         if (fields === 4 && holdKind === undefined) return intent;
         if (fields === 5 && (holdKind === 'lot_date' || holdKind === 'lot_recall')) return { ...intent, holdKind };
+        if (fields === 7 && holdKind === 'stock_shortage' && canonicalUuid(stockCaseId) && isCancellationTimestamp(expectedUpdatedAt)) {
+          return { ...intent, holdKind, stockCaseId, expectedUpdatedAt };
+        }
       }
     }
   }
@@ -54,11 +60,15 @@ export function pilotSafetyOrderCancellationHandler(config: PilotPaymentConfig |
       const actorId = await signedInPilotStaffUser(fetcher, config.databaseUrl, config.anonKey, request);
       const scope = { p_actor_id: actorId, p_order_id: input.orderId };
       const holdKind = input.action === 'cancel' ? input.holdKind : undefined;
-      const cancellationRpc = holdKind === undefined ? 'pilot_safety_order_cancellation_v1' : 'pilot_safety_order_cancellation_v2';
+      const cancellationRpc = holdKind === 'stock_shortage' ? 'pilot_safety_order_cancellation_v3' :
+        holdKind === undefined ? 'pilot_safety_order_cancellation_v1' : 'pilot_safety_order_cancellation_v2';
       const evidence = input.action === 'cancel'
         ? {
           p_request_id: input.requestId, p_incident_reference: input.incidentReference,
-          ...(holdKind === undefined ? {} : { p_hold_kind: holdKind })
+          ...(input.holdKind === undefined ? {} : { p_hold_kind: input.holdKind }),
+          ...(input.holdKind === 'stock_shortage' ? {
+            p_stock_case_id: input.stockCaseId, p_expected_updated_at: input.expectedUpdatedAt
+          } : {})
         }
         : {};
 

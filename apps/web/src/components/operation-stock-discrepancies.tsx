@@ -12,6 +12,7 @@ export const stockDiscrepancyCopy = {
     refresh: "Refresh", loading: "Loading stock discrepancies…", empty: "No stock discrepancies have been reported.",
     loadError: "Stock discrepancies could not be loaded.", working: "Saving stock correction…",
     review: "Review replacement", resolve: "Confirm replacement and update stock",
+    checkCancellation: "Check order cancellation eligibility", caseReference: "Stock case",
     confirmation: "Verify that the replacement units are set aside for this order. ZooGet will deduct them from stock available after checkout holds.",
     pilotConfirmation: "Set aside the replacement units of the same product and pack size for this order. For a tracked product, use its assigned lot and confirm the picked lot again before packing. ZooGet will deduct the replacement units from stock available after checkout holds.",
     before: "Stock before", after: "Stock after",
@@ -38,6 +39,7 @@ export const stockDiscrepancyCopy = {
     refresh: "புதுப்பிக்கவும்", loading: "இருப்பு வேறுபாடுகள் ஏற்றப்படுகின்றன…", empty: "இருப்பு வேறுபாடுகள் எதுவும் பதிவாகவில்லை.",
     loadError: "இருப்பு வேறுபாடுகளை ஏற்ற முடியவில்லை.", working: "இருப்புத் திருத்தம் சேமிக்கப்படுகிறது…",
     review: "மாற்றுப் பொருட்களைச் சரிபார்", resolve: "மாற்றுப் பொருட்களை உறுதிசெய்து இருப்பைப் புதுப்பி",
+    checkCancellation: "ஆர்டரை ரத்து செய்யத் தகுதி உள்ளதா எனச் சரிபார்", caseReference: "இருப்புக் குறைவுப் பதிவு",
     confirmation: "மாற்றுப் பொருட்கள் இந்த ஆர்டருக்கு ஒதுக்கப்பட்டுள்ளதா எனச் சரிபார்க்கவும். பிற ஆர்டர்களுக்காக ஒதுக்கப்பட்டவை போக மீதமுள்ள இருப்பில் இருந்து ZooGet அவற்றைக் கழிக்கும்.",
     pilotConfirmation: "அதே பொருளையும் பொட்டல அளவையும் கொண்ட மாற்றுப் பொருட்களை இந்த ஆர்டருக்காகத் தனியாக வைக்கவும். தொகுதிப் பதிவு உள்ள பொருளுக்கு ஒதுக்கப்பட்ட தொகுதியைப் பயன்படுத்தி, பொதி செய்வதற்கு முன் தொகுதியை மீண்டும் உறுதிசெய்யவும். மற்ற ஆர்டர்களுக்கு ஒதுக்கியவை போக மீதமுள்ள இருப்பில் இருந்து ZooGet மாற்றுப் பொருட்களைக் கழிக்கும்.",
     before: "திருத்தத்திற்கு முந்தைய இருப்பு", after: "திருத்தத்திற்குப் பிந்தைய இருப்பு",
@@ -99,11 +101,12 @@ export function StockDiscrepancyReport({ order, language, blocked, onReport }: {
 
 type Ledger = { state: "loading" | "failed" } | { state: "ready"; cases: StockDiscrepancy[] };
 
-export function StockDiscrepancies({ storefront, accessToken, language, paidPilot = false }: {
+export function StockDiscrepancies({ storefront, accessToken, language, paidPilot = false, onCheckCancellation }: {
   storefront: ReturnType<typeof createStorefrontClient>;
   accessToken: string;
   language: Language;
   paidPilot?: boolean;
+  onCheckCancellation?: (orderId: string) => void;
 }) {
   const labels = stockDiscrepancyCopy[language];
   const [ledger, setLedger] = useState<Ledger>({ state: "loading" });
@@ -164,6 +167,7 @@ export function StockDiscrepancies({ storefront, accessToken, language, paidPilo
           <time dateTime={discrepancy.reportedAt}>{date.format(new Date(discrepancy.reportedAt))}</time>
         </div>
         <strong>{language === "ta" ? discrepancy.nameTa : discrepancy.nameEn}</strong>
+        {paidPilot && onCheckCancellation && <p>{labels.caseReference} <span className="order-id">{discrepancy.caseId}</span></p>}
         <div className="order-total"><span>{labels.missing}</span><strong>{discrepancy.missingUnits}</strong></div>
         {discrepancy.status === "resolved" && <dl className="operation-drop-off" aria-label={labels.statuses.resolved}>
           <div><dt>{labels.before}</dt><dd>{discrepancy.stockBeforeUnits}</dd></div>
@@ -171,15 +175,18 @@ export function StockDiscrepancies({ storefront, accessToken, language, paidPilo
         </dl>}
         {busy === discrepancy.caseId && <p role="status">{labels.working}</p>}
         {error?.caseId === discrepancy.caseId && <p className="error" role="alert">{labels.errors[error.code]}</p>}
-        {discrepancy.status === "open" && (review === discrepancy.caseId ? <>
-          <p>{paidPilot ? labels.pilotConfirmation : labels.confirmation}</p>
+        {discrepancy.status === "open" && <>
+          {review === discrepancy.caseId && <p>{paidPilot ? labels.pilotConfirmation : labels.confirmation}</p>}
           <div className="operation-actions">
-            <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => void resolve(discrepancy)}>{labels.resolve}</button>
-            <button type="button" className="quiet" disabled={Boolean(busy)} onClick={() => setReview(undefined)}>{labels.back}</button>
+            {review === discrepancy.caseId ? <>
+              <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => void resolve(discrepancy)}>{labels.resolve}</button>
+              <button type="button" className="quiet" disabled={Boolean(busy)} onClick={() => setReview(undefined)}>{labels.back}</button>
+            </> : <button type="button" className="quiet" disabled={Boolean(busy)}
+              onClick={() => setReview(discrepancy.caseId)}>{labels.review}</button>}
+            {paidPilot && onCheckCancellation && <button type="button" className="quiet" disabled={Boolean(busy)}
+              onClick={() => onCheckCancellation(discrepancy.orderId)}>{labels.checkCancellation}</button>}
           </div>
-        </> : <div className="operation-actions">
-          <button type="button" className="quiet" disabled={Boolean(busy)} onClick={() => setReview(discrepancy.caseId)}>{labels.review}</button>
-        </div>)}
+        </>}
       </li>)}
     </ul> : <p>{labels.empty}</p>)}
   </section>;
