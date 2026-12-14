@@ -52,10 +52,10 @@ final class StorefrontModel {
             if let testAccount = StorefrontFixture.account {
                 account = testAccount
             } else {
-                account = PhoneAccountModel(client: PhoneAuthClient(baseURL: client.baseURL, key: client.key))
+                account = PhoneAccountModel(client: PhoneAuthClient(baseURL: client.baseURL, key: client.key), defaults: defaults)
             }
 #else
-            account = PhoneAccountModel(client: PhoneAuthClient(baseURL: client.baseURL, key: client.key))
+            account = PhoneAccountModel(client: PhoneAuthClient(baseURL: client.baseURL, key: client.key), defaults: defaults)
 #endif
             checkout = BasketReservation(client: client)
             let payments = client.razorpayTestPaymentClient

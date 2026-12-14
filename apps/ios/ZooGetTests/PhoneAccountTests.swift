@@ -176,6 +176,100 @@ final class PhoneAccountTests: XCTestCase {
         XCTAssertEqual(fixture.requestCount, 3)
     }
 
+    @MainActor
+    func testDeletionEntryRequiresAStagingBuildAndAnExactSyntheticEmail() async throws {
+        let staging = URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")!
+        let email = "zooget-deletion-abcdef0123456789@example.com"
+        let fixture = AuthFixture([])
+        for (origin, signInOptIn, deletionOptIn, address, expected) in [
+            (staging, true, true, email, true),
+            (staging, true, false, email, false),
+            (staging, false, true, email, false),
+            (fixtureOrigin(), true, true, email, false),
+            (staging, true, true, "shopper@example.com", false),
+            (staging, true, true, email + "\n", false)
+        ] {
+            let scope = UUID().uuidString
+            let store = PhoneSessionStore(baseURL: origin, service: "app.zooget.tests.\(scope)")
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: scope))
+            defer {
+                try? store.clear()
+                defaults.removePersistentDomain(forName: scope)
+            }
+            let session = PhoneSession(
+                phone: "", accessToken: "fixture-access", refreshToken: "fixture-refresh",
+                expiresAt: .distantFuture, email: address, userID: UUID()
+            )
+            try store.save(session)
+            let account = PhoneAccountModel(
+                client: .init(baseURL: origin, key: "sb_publishable_fixture", stagingEmailOptIn: signInOptIn, transport: fixture.send),
+                store: store, defaults: defaults, stagingDeletionOptIn: deletionOptIn
+            )
+            await account.restoreSession(checkDeletionReturn: true)
+            XCTAssertEqual(account.allowsStagingAccountDeletion, expected)
+            XCTAssertEqual(account.prepareStagingDeletion(), expected ? session.ownerID : nil)
+        }
+        XCTAssertEqual(fixture.requestCount, 0)
+    }
+
+    @MainActor
+    func testDeletionReturnChecksUnexpiredSessionAndRecoversAfterNetworkFailure() async throws {
+        let origin = URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")!
+        let scope = UUID().uuidString
+        let store = PhoneSessionStore(baseURL: origin, service: "app.zooget.tests.\(scope)")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: scope))
+        defer {
+            try? store.clear()
+            defaults.removePersistentDomain(forName: scope)
+        }
+        let session = PhoneSession(
+            phone: "", accessToken: "old-access", refreshToken: "old-refresh", expiresAt: .distantFuture,
+            email: "zooget-deletion-abcdef0123456789@example.com", userID: UUID()
+        )
+        try store.save(session)
+        let fixture = AuthFixture([
+            .init("token", query: "grant_type=refresh_token", body: ["refresh_token": "old-refresh"], status: 503),
+            .init("token", query: "grant_type=refresh_token", body: ["refresh_token": "old-refresh"], response: Self.sessionResponse),
+            .init(
+                "token", query: "grant_type=refresh_token", body: ["refresh_token": "fixture-refresh"], status: 400,
+                response: #"{"code":400,"error_code":"refresh_token_not_found"}"#
+            )
+        ])
+        let client = PhoneAuthClient(
+            baseURL: origin, key: "sb_publishable_fixture", stagingEmailOptIn: true, transport: fixture.send
+        )
+        let account = PhoneAccountModel(client: client, store: store, defaults: defaults, stagingDeletionOptIn: true)
+        await account.restoreSession(checkDeletionReturn: true)
+        let owner = try XCTUnwrap(account.prepareStagingDeletion())
+        account.stagingDeletionPageFailed(for: owner)
+        XCTAssertEqual(account.issue, .deletionPageUnavailable)
+        await account.restoreSession(checkDeletionReturn: true)
+        XCTAssertEqual(fixture.requestCount, 0)
+
+        XCTAssertEqual(account.prepareStagingDeletion(), session.ownerID)
+        await account.restoreSession()
+        XCTAssertEqual(fixture.requestCount, 0)
+        await account.restoreSession(checkDeletionReturn: true)
+        XCTAssertTrue(account.canRetrySessionRestore)
+        XCTAssertTrue(account.needsSessionRecovery)
+        XCTAssertEqual(account.activeSession?.accessToken, "old-access")
+
+        let restored = PhoneAccountModel(client: client, store: store, defaults: defaults, stagingDeletionOptIn: true)
+        await restored.restoreSession(checkDeletionReturn: true)
+        XCTAssertFalse(restored.needsSessionRecovery)
+        XCTAssertEqual(restored.activeSession?.ownerID, session.ownerID)
+        XCTAssertEqual(try store.load()?.refreshToken, "fixture-refresh")
+        await restored.restoreSession(checkDeletionReturn: true)
+        XCTAssertEqual(fixture.requestCount, 2)
+
+        XCTAssertEqual(restored.prepareStagingDeletion(), session.ownerID)
+        await restored.restoreSession(checkDeletionReturn: true)
+        XCTAssertNil(restored.activeSession)
+        XCTAssertNil(try store.load())
+        XCTAssertFalse(restored.allowsStagingAccountDeletion)
+        XCTAssertEqual(fixture.requestCount, 3)
+    }
+
     private func fixtureOrigin() -> URL {
         URL(string: "https://\(UUID().uuidString.lowercased()).example.invalid")!
     }

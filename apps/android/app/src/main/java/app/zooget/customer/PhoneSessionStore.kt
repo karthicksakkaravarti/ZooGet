@@ -33,6 +33,7 @@ internal fun decodeStoredPhoneSession(json: JSONObject): PhoneSession {
         refreshToken = json.getString("refresh_token"),
         expiresAtMillis = json.getLong("expires_at_ms"),
         ownerId = canonicalAccountId(json.opt("owner_id") as? String) ?: accountIdFromAccessToken(token),
+        deletionReturnCheckPending = json.opt("deletion_return_check_pending") == true,
     )
 }
 
@@ -80,6 +81,7 @@ internal class KeystorePhoneSessionStore(context: Context, base: URI) : PhoneSes
             .put("access_token", session.accessToken)
             .put("refresh_token", session.refreshToken)
             .put("expires_at_ms", session.expiresAtMillis)
+            .put("deletion_return_check_pending", session.deletionReturnCheckPending)
             .toString().toByteArray(Charsets.UTF_8)
         val encrypted = cipher.iv + cipher.doFinal(plaintext)
         val stream = file.startWrite()

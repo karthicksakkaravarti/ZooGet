@@ -37,6 +37,7 @@ targets:
         ZooGetSupabaseURL: $(ZOOGET_SUPABASE_URL)
         ZooGetSupabasePublishableKey: $(ZOOGET_SUPABASE_PUBLISHABLE_KEY)
         ZooGetStagingEmailSignIn: $(ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN)
+        ZooGetStagingAccountDeletion: $(ZOOGET_ENABLE_STAGING_ACCOUNT_DELETION)
         ZooGetStagingTestCheckout: $(ZOOGET_ENABLE_STAGING_TEST_CHECKOUT)
         ZooGetStagingRazorpayCheckout: $(ZOOGET_ENABLE_STAGING_RAZORPAY_CHECKOUT)
         ZooGetStagingOrderCancellation: $(ZOOGET_ENABLE_STAGING_ORDER_CANCELLATION)

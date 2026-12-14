@@ -1,6 +1,8 @@
 package app.zooget.customer
 
+import android.content.Intent
 import android.content.res.Resources
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +19,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -24,9 +27,10 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AccountSheet(account: PhoneAccount, strings: Resources, onClose: () -> Unit) {
+internal fun AccountSheet(account: PhoneAccount, language: Language, strings: Resources, onClose: () -> Unit) {
     val state = account.state
     val identifier = state.identifier ?: return
+    val context = LocalContext.current
 
     ModalBottomSheet(
         onDismissRequest = onClose,
@@ -56,6 +60,23 @@ internal fun AccountSheet(account: PhoneAccount, strings: Resources, onClose: ()
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(strings.getString(if (state.busy) R.string.auth_busy else R.string.auth_signout))
+            }
+            if (account.stagingDeletionAvailable) {
+                Text(strings.getString(R.string.account_deletion_web_help), color = Muted)
+                TextButton(
+                    onClick = {
+                        account.openStagingDeletionPage(language) { url ->
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url.toString()))
+                                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                                context.startActivity(intent)
+                            }.isSuccess
+                        }
+                    },
+                    enabled = !state.busy,
+                ) {
+                    Text(strings.getString(R.string.account_deletion_title))
+                }
             }
             state.message?.let { AuthMessage(strings, it) }
         }

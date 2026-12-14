@@ -80,6 +80,14 @@ The native test commands above include auth tests with fixture responses for OTP
 
 For a ZooGet staging build, set `ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN=1` alongside the existing Supabase client settings. Pass it as an Xcode build setting or export it before building Android. When both the flag and the ZooGet staging server match, the welcome screen uses email so the team can test while SMS is off. Other connected builds use phone sign-in. The staging form uses a verified customer's email and password and creates an ordinary Supabase session. Store the password separately from the app and repository.
 
+## Rehearse account deletion from the native apps
+
+Build the iOS or Android customer app with `ZOOGET_ENABLE_STAGING_ACCOUNT_DELETION=1`, `ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN=1`, and the exact ZooGet staging Supabase settings. Install the iPhone build through the ZooGet Internal TestFlight group. Use an enrolled disposable account created specifically for each rehearsal. [Staging account deletion setup](../README.md#staging-account-deletion-rehearsal)
+
+1. Sign into the native app with the disposable account. In **Account**, select **Delete test account** and confirm that the browser opens the staging deletion page. Repeat in Tamil. The page asks you to sign in again before you can confirm deletion.
+2. Return to the app without submitting deletion. Verify the same account stays signed in. Reopen the page, sign in again with the same disposable account, and confirm deletion. Keep the web receipt until the page reports success.
+3. Return to ZooGet. The app checks its existing session and returns to sign-in after Supabase rejects the deleted account's refresh token. Verify that the old password cannot sign in again. If returning before connectivity is restored, reconnect and reopen ZooGet to retry the session check.
+
 ## Verify native stock reservations
 
 Checkout uses `reserve_checkout_v1` and `release_checkout_v1` from the checkout reservations migration. A new hold requires a signed-in customer, a nonempty basket, and verified city-center delivery coverage. The app displays the prices and expiry returned by Supabase. On an ambiguous failure, retry with the same request identifier and basket. Release or expiry makes the stock available again.

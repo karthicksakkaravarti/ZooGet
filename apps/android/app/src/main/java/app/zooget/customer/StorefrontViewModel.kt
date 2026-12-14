@@ -35,7 +35,12 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         BuildConfig.SUPABASE_PUBLISHABLE_KEY,
     )
     internal val account = (storefront as? Storefront.Connected)?.let { backend ->
-        PhoneAccount(backend.phoneAuth(), KeystorePhoneSessionStore(application, backend.base), viewModelScope)
+        PhoneAccount(
+            backend.phoneAuth(),
+            KeystorePhoneSessionStore(application, backend.base),
+            viewModelScope,
+            stagingAccountDeletionEnabled = BuildConfig.ENABLE_STAGING_ACCOUNT_DELETION && isZooGetStagingOrigin(backend.base),
+        )
     }
     private val checkoutClient = (storefront as? Storefront.Connected)?.checkout()
     private val checkout = checkoutClient?.let { client ->

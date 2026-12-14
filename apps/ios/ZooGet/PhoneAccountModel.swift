@@ -7,12 +7,16 @@ final class PhoneAccountModel {
     enum Issue: Equatable {
         case invalidPhone, invalidCode, rateLimited, unavailable, codeExpired
         case sendFailed, verifyFailed, restoreFailed, storageFailed, remoteSignOutFailed
-        case missingStagingCredentials, stagingSignInFailed
+        case missingStagingCredentials, stagingSignInFailed, deletionPageUnavailable
     }
 
     private let client: PhoneAuthClient
     private let store: PhoneSessionStore
+    private let defaults: UserDefaults
+    private let stagingDeletionOptIn: Bool
+    private static let deletionReturnKey = "zooget.staging-account-deletion.return-owner"
     private var loadedSession = false
+    private var requiresDeletionReturnCheck = false
     private(set) var session: PhoneSession?
     private(set) var sessionID = UUID()
     private(set) var pendingPhone: String?
@@ -21,23 +25,38 @@ final class PhoneAccountModel {
     private(set) var didRestoreSession = false
     private(set) var isRestoringSession = false
     var allowsStagingEmailSignIn: Bool { client.allowsStagingEmailSignIn }
+    var allowsStagingAccountDeletion: Bool { activeSession.map(isStagingDeletionFixture) == true }
+    var canRetrySessionRestore: Bool {
+        issue == .restoreFailed || (issue == .storageFailed && activeSession.map(pendingDeletionReturn) == true)
+    }
     var needsSessionRecovery: Bool {
-        (!loadedSession && issue == .storageFailed) || (session != nil && activeSession == nil)
+        requiresDeletionReturnCheck || (!loadedSession && issue == .storageFailed) || (session != nil && activeSession == nil)
     }
     var activeSession: PhoneSession? {
         guard let session, session.expiresAt > .now else { return nil }
         return session
     }
 
-    init(client: PhoneAuthClient, store: PhoneSessionStore? = nil) {
+    init(
+        client: PhoneAuthClient,
+        store: PhoneSessionStore? = nil,
+        defaults: UserDefaults = .standard,
+        stagingDeletionOptIn: Bool = Bundle.main.object(forInfoDictionaryKey: "ZooGetStagingAccountDeletion") as? String == "1"
+    ) {
         self.client = client
         self.store = store ?? PhoneSessionStore(baseURL: client.baseURL)
+        self.defaults = defaults
+        self.stagingDeletionOptIn = stagingDeletionOptIn
     }
 
-    func restoreSession() async {
+    func restoreSession(checkDeletionReturn: Bool = false) async {
         guard !isBusy else { return }
         defer { didRestoreSession = true }
-        guard loadSavedSession(), let session, session.needsRefresh else { return }
+        guard loadSavedSession(), let session else { return }
+        let hasDeletionReturn = pendingDeletionReturn(for: session)
+        let isCheckingDeletionReturn = checkDeletionReturn && hasDeletionReturn
+        guard session.needsRefresh || isCheckingDeletionReturn else { return }
+        if isCheckingDeletionReturn { requiresDeletionReturnCheck = true }
         isRestoringSession = true
         isBusy = true
         issue = nil
@@ -48,18 +67,40 @@ final class PhoneAccountModel {
 
         do {
             let updated = try await client.refresh(session)
-            if save(updated) { self.session = updated }
+            guard !hasDeletionReturn || updated.ownerID == session.ownerID else {
+                issue = .restoreFailed
+                return
+            }
+            if save(updated) {
+                self.session = updated
+                if isCheckingDeletionReturn { clearDeletionReturn(for: session.ownerID) }
+            }
         } catch PhoneAuthClient.Failure.invalidSession {
             self.session = nil
             do {
                 try store.clear()
-                issue = .restoreFailed
+                clearDeletionReturn(for: session.ownerID)
+                issue = hasDeletionReturn ? nil : .restoreFailed
             } catch {
+                if hasDeletionReturn { loadedSession = false }
                 issue = .storageFailed
             }
         } catch {
             issue = .restoreFailed
         }
+    }
+
+    func prepareStagingDeletion() -> String? {
+        guard !isBusy, let session = activeSession, isStagingDeletionFixture(session) else { return nil }
+        issue = nil
+        defaults.set(session.ownerID, forKey: Self.deletionReturnKey)
+        return session.ownerID
+    }
+
+    func stagingDeletionPageFailed(for ownerID: String) {
+        guard let session = activeSession, session.ownerID == ownerID, pendingDeletionReturn(for: session) else { return }
+        clearDeletionReturn(for: ownerID)
+        issue = .deletionPageUnavailable
     }
 
     func requestCode(for input: String) async {
@@ -131,6 +172,7 @@ final class PhoneAccountModel {
 
         do {
             try store.clear()
+            clearDeletionReturn(for: session.ownerID)
             self.session = nil
             pendingPhone = nil
         } catch {
@@ -151,12 +193,31 @@ final class PhoneAccountModel {
         guard !isBusy, needsSessionRecovery else { return }
         do {
             try store.clear()
+            if let ownerID = session?.ownerID ?? (requiresDeletionReturnCheck ? defaults.string(forKey: Self.deletionReturnKey) : nil) {
+                clearDeletionReturn(for: ownerID)
+            }
             session = nil
             pendingPhone = nil
             issue = nil
             loadedSession = true
         } catch {
             issue = .storageFailed
+        }
+    }
+
+    private func isStagingDeletionFixture(_ session: PhoneSession) -> Bool {
+        guard stagingDeletionOptIn, allowsStagingEmailSignIn, let email = session.email else { return false }
+        return email.range(of: #"\Azooget-deletion-[a-f0-9]{16,32}@example\.com\z"#, options: .regularExpression) != nil
+    }
+
+    private func pendingDeletionReturn(for session: PhoneSession) -> Bool {
+        isStagingDeletionFixture(session) && defaults.string(forKey: Self.deletionReturnKey) == session.ownerID
+    }
+
+    private func clearDeletionReturn(for ownerID: String) {
+        if defaults.string(forKey: Self.deletionReturnKey) == ownerID {
+            defaults.removeObject(forKey: Self.deletionReturnKey)
+            requiresDeletionReturnCheck = false
         }
     }
 

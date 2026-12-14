@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_deletion_title">சோதனைக் கணக்கை நீக்கு</string>
+    <string name="account_deletion_web_help">கணக்கை நீக்குவதை உறுதிப்படுத்த ZooGet இணையதளத்தில் மீண்டும் உள்நுழையுங்கள்.</string>
+    <string name="account_deletion_open_failed">கணக்கை நீக்கும் பக்கத்தைத் திறக்க முடியவில்லை. மீண்டும் முயலுங்கள்.</string>
+</resources>

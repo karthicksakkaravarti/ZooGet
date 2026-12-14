@@ -4,6 +4,7 @@ struct PhoneAccountView: View {
     let model: PhoneAccountModel
     let language: Language
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
     private var copy: PhoneAccountCopy { language.phoneAccountCopy }
 
@@ -19,13 +20,20 @@ struct PhoneAccountView: View {
                                 .font(.footnote)
                                 .accessibilityIdentifier("account-message")
                         }
-                        if model.issue == .restoreFailed {
-                            Button(language.copy.retry) { Task { await model.restoreSession() } }
+                        if model.canRetrySessionRestore {
+                            Button(language.copy.retry) { Task { await model.restoreSession(checkDeletionReturn: true) } }
                                 .buttonStyle(Brand.Action(fill: Brand.goldWash))
                         }
                         Button(copy.signOut) { Task { await model.signOut() } }
                             .buttonStyle(Brand.Action())
                             .accessibilityIdentifier("sign-out-account")
+                        if model.allowsStagingAccountDeletion {
+                            Button(copy.deleteAccount, action: openAccountDeletion)
+                                .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                                .accessibilityIdentifier("open-account-deletion")
+                            Text(copy.deletionInstructions)
+                                .font(.footnote)
+                        }
                         if model.isBusy { ProgressView() }
                     }
                     .disabled(model.isBusy)
@@ -49,6 +57,16 @@ struct PhoneAccountView: View {
         .tint(Brand.navy)
         .interactiveDismissDisabled(model.isBusy)
     }
+
+    private func openAccountDeletion() {
+        guard let ownerID = model.prepareStagingDeletion() else { return }
+        let url = language == .tamil
+            ? URL(string: "https://zoo-get.vercel.app/account/delete#ta")!
+            : URL(string: "https://zoo-get.vercel.app/account/delete")!
+        openURL(url) { accepted in
+            if !accepted { model.stagingDeletionPageFailed(for: ownerID) }
+        }
+    }
 }
 
 struct PhoneAccountCopy {
@@ -60,6 +78,8 @@ struct PhoneAccountCopy {
     let verify: String
     let resend: String
     let signOut: String
+    let deleteAccount: String
+    let deletionInstructions: String
     let stagingInstructions: String
     let password: String
     let sent: (String) -> String
@@ -74,6 +94,8 @@ extension Language {
                 signIn: "Sign in", account: "Account",
                 phone: "Indian mobile number", send: "Send code", code: "Six-digit SMS code",
                 verify: "Verify code", resend: "Send a new code", signOut: "Sign out",
+                deleteAccount: "Delete test account",
+                deletionInstructions: "Sign in again on the ZooGet website to confirm deletion of this test account.",
                 stagingInstructions: "Use your ZooGet staging account.", password: "Password",
                 sent: { "Enter the six-digit code sent to \($0)." },
                 signedIn: { "Mobile number: \($0)" }
@@ -84,6 +106,8 @@ extension Language {
                 phone: "இந்திய மொபைல் எண்", send: "குறியீட்டை அனுப்பு", code: "ஆறு இலக்க SMS குறியீடு",
                 verify: "குறியீட்டைச் சரிபார்", resend: "புதிய குறியீட்டை அனுப்பு",
                 signOut: "வெளியேறு",
+                deleteAccount: "சோதனைக் கணக்கை நீக்கு",
+                deletionInstructions: "இந்தச் சோதனைக் கணக்கை நீக்குவதை உறுதிப்படுத்த ZooGet இணையதளத்தில் மீண்டும் உள்நுழையுங்கள்.",
                 stagingInstructions: "உங்கள் ZooGet சோதனைக் கணக்கைப் பயன்படுத்துங்கள்.",
                 password: "கடவுச்சொல்",
                 sent: { "\($0) எண்ணுக்கு அனுப்பிய ஆறு இலக்கக் குறியீட்டை உள்ளிடுங்கள்." },
@@ -106,6 +130,7 @@ extension Language {
         case (.english, .remoteSignOutFailed): "You signed out on this device. We couldn’t reach the server to end the session."
         case (.english, .missingStagingCredentials): "Enter your staging email and password."
         case (.english, .stagingSignInFailed): "Couldn’t sign in. Confirm your staging email and check your password."
+        case (.english, .deletionPageUnavailable): "Couldn’t open the ZooGet website. Try again."
         case (.tamil, .invalidPhone): "செல்லுபடியாகும் 10 இலக்க இந்திய மொபைல் எண்ணை உள்ளிடுங்கள்."
         case (.tamil, .invalidCode): "SMS மூலம் வந்த ஆறு இலக்கக் குறியீட்டை உள்ளிடுங்கள்."
         case (.tamil, .rateLimited): "ஒரு நிமிடம் காத்திருந்து மீண்டும் முயலுங்கள்."
@@ -118,6 +143,7 @@ extension Language {
         case (.tamil, .remoteSignOutFailed): "இந்தச் சாதனத்திலிருந்து வெளியேறிவிட்டீர்கள். அமர்வை முடிக்க சேவையகத்தைத் தொடர்புகொள்ள முடியவில்லை."
         case (.tamil, .missingStagingCredentials): "சோதனை மின்னஞ்சலையும் கடவுச்சொல்லையும் உள்ளிடுங்கள்."
         case (.tamil, .stagingSignInFailed): "உள்நுழைய முடியவில்லை. சோதனை மின்னஞ்சலையும் கடவுச்சொல்லையும் சரிபார்க்கவும்."
+        case (.tamil, .deletionPageUnavailable): "ZooGet இணையதளத்தைத் திறக்க முடியவில்லை. மீண்டும் முயலுங்கள்."
         }
     }
 }

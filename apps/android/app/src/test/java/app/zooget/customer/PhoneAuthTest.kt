@@ -239,6 +239,123 @@ class PhoneAuthTest {
     }
 
     @Test
+    fun stagingDeletionRequiresAnOptedInSyntheticAccount() = runBlocking {
+        val auth = PhoneAuthClient(stagingEmailSignInEnabled = true) { _, _, _ ->
+            error("Checking the Account menu must not make an Auth request")
+        }
+        for ((email, enabled) in listOf(
+            deletionEmail to false,
+            "customer@example.com" to true,
+            "zooget-deletion-123@example.com" to true,
+            "zooget-deletion-0123456789abcdef@example.invalid" to true,
+        )) {
+            val storage = MemorySessionStore().apply { session = signedInFixture(email) }
+            val account = PhoneAccount(auth, storage, this, stagingAccountDeletionEnabled = enabled)
+            account.restore()
+            yield()
+            assertTrue(account.state.signedIn)
+            assertFalse(account.stagingDeletionAvailable)
+            account.openStagingDeletionPage(Language.English) { error("Ineligible account opened the browser") }
+            assertFalse(storage.session!!.deletionReturnCheckPending)
+        }
+    }
+
+    @Test
+    fun deletionPagePersistsTheReturnCheckAndKeepsAValidSessionOnReturn() = runBlocking {
+        val storage = MemorySessionStore().apply { session = signedInFixture() }
+        var refreshes = 0
+        val auth = PhoneAuthClient(stagingEmailSignInEnabled = true) { path, body, _ ->
+            assertEquals("token?grant_type=refresh_token", path)
+            assertEquals("original-refresh", body?.getString("refresh_token"))
+            refreshes++
+            tokenReply("rotated")
+        }
+        val account = PhoneAccount(auth, storage, this, stagingAccountDeletionEnabled = true)
+        account.restore()
+        yield()
+        assertTrue(account.stagingDeletionAvailable)
+        account.openStagingDeletionPage(Language.Tamil) {
+            assertEquals(URI("https://zoo-get.vercel.app/account/delete#ta"), it)
+            assertTrue(storage.session!!.deletionReturnCheckPending)
+            true
+        }
+        yield()
+        assertEquals(0, refreshes)
+        assertNull(account.currentCredential())
+
+        val reopened = PhoneAccount(auth, storage, this, stagingAccountDeletionEnabled = true)
+        reopened.restore()
+        assertFalse(reopened.state.signedIn)
+        yield()
+        assertEquals("rotated-access", reopened.currentCredential()?.accessToken)
+        assertEquals(ownerId, reopened.currentCredential()?.ownerId)
+        assertFalse(storage.session!!.deletionReturnCheckPending)
+        reopened.restore()
+        yield()
+        assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun deletionReturnRetriesAfterNetworkFailureAndClearsAnInvalidSession() = runBlocking {
+        val storage = MemorySessionStore().apply { session = signedInFixture().awaitingDeletionReturn() }
+        var refreshes = 0
+        val auth = PhoneAuthClient(stagingEmailSignInEnabled = true) { path, _, _ ->
+            assertEquals("token?grant_type=refresh_token", path)
+            if (refreshes++ == 0) AuthReply(503, "") else AuthReply(400, """{"code":"refresh_token_not_found"}""")
+        }
+        val account = PhoneAccount(auth, storage, this, stagingAccountDeletionEnabled = true)
+        account.restore()
+        yield()
+        assertTrue(account.state.needsRestore)
+        assertTrue(storage.session!!.deletionReturnCheckPending)
+        assertNull(account.currentCredential())
+
+        val reopened = PhoneAccount(auth, storage, this, stagingAccountDeletionEnabled = true)
+        reopened.restore()
+        yield()
+        assertNull(storage.session)
+        assertNull(reopened.currentCredential())
+        assertFalse(reopened.state.needsRestore)
+        assertEquals(R.string.auth_session_expired, reopened.state.message)
+        assertEquals(2, refreshes)
+    }
+
+    @Test
+    fun deletionReturnDoesNotAcceptAnotherOwner() = runBlocking {
+        val storage = MemorySessionStore().apply { session = signedInFixture().awaitingDeletionReturn() }
+        val auth = PhoneAuthClient(stagingEmailSignInEnabled = true) { path, _, _ ->
+            assertEquals("token?grant_type=refresh_token", path)
+            tokenReply("other", responseOwner = "c502c18f-f3b1-4d41-99d5-e8a78e62bc47")
+        }
+        val account = PhoneAccount(auth, storage, this, stagingAccountDeletionEnabled = true)
+        account.restore()
+        yield()
+        assertTrue(account.state.needsRestore)
+        assertNull(account.currentCredential())
+        assertEquals(ownerId, storage.session?.ownerId)
+        assertTrue(storage.session!!.deletionReturnCheckPending)
+    }
+
+    @Test
+    fun browserFailureKeepsTheSessionAndClearsTheReturnCheck() = runBlocking {
+        val storage = MemorySessionStore().apply { session = signedInFixture() }
+        val auth = PhoneAuthClient(stagingEmailSignInEnabled = true) { _, _, _ ->
+            error("Opening the browser must not refresh the session")
+        }
+        val account = PhoneAccount(auth, storage, this, stagingAccountDeletionEnabled = true)
+        account.restore()
+        yield()
+        account.openStagingDeletionPage(Language.English) {
+            assertEquals(URI("https://zoo-get.vercel.app/account/delete"), it)
+            false
+        }
+        yield()
+        assertEquals(R.string.account_deletion_open_failed, account.state.message)
+        assertEquals("original-access", account.currentCredential()?.accessToken)
+        assertFalse(storage.session!!.deletionReturnCheckPending)
+    }
+
+    @Test
     fun legacyPhoneSessionReadsOwnerFromAuthenticatedToken() {
         val claims = JSONObject().put("sub", ownerId).toString().toByteArray(Charsets.UTF_8)
         val token = "header.${Base64.getUrlEncoder().withoutPadding().encodeToString(claims)}.signature"
@@ -247,6 +364,8 @@ class PhoneAuthTest {
         val session = decodeStoredPhoneSession(legacy)
         assertEquals(phone, session.identifier)
         assertEquals(ownerId, session.ownerId)
+        assertFalse(session.deletionReturnCheckPending)
+        assertTrue(decodeStoredPhoneSession(legacy.put("deletion_return_check_pending", true)).deletionReturnCheckPending)
     }
 
     private class MemorySessionStore : PhoneSessionStore {
@@ -260,14 +379,19 @@ class PhoneAuthTest {
         }
     }
 
-    private fun tokenReply(prefix: String, expiresIn: Int = 3600) = AuthReply(
+    private fun tokenReply(prefix: String, expiresIn: Int = 3600, responseOwner: String = ownerId) = AuthReply(
         200,
         JSONObject().put("access_token", "$prefix-access").put("refresh_token", "$prefix-refresh")
-            .put("expires_in", expiresIn).put("user", JSONObject().put("id", ownerId)).toString(),
+            .put("expires_in", expiresIn).put("user", JSONObject().put("id", responseOwner)).toString(),
+    )
+
+    private fun signedInFixture(email: String = deletionEmail) = PhoneSession(
+        email, "original-access", "original-refresh", System.currentTimeMillis() + 3_600_000, ownerId,
     )
 
     private companion object {
         const val phone = "+916789012345"
         const val ownerId = "b304302d-c8bf-47e4-9134-e4fe78dcdd90"
+        const val deletionEmail = "zooget-deletion-0123456789abcdef@example.com"
     }
 }

@@ -4,6 +4,7 @@ import androidx.annotation.MainThread
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -30,17 +31,21 @@ internal class PhoneAccount(
     private val auth: PhoneAuthClient,
     private val sessions: PhoneSessionStore,
     private val scope: CoroutineScope,
+    private val stagingAccountDeletionEnabled: Boolean = false,
 ) {
     var state by mutableStateOf(PhoneAccountState())
         private set
     val stagingEmailSignInEnabled: Boolean get() = auth.stagingEmailSignInEnabled
+    val stagingDeletionAvailable: Boolean
+        get() = stagingAccountDeletionEnabled && stagingEmailSignInEnabled && state.signedIn &&
+            state.identifier?.let(deletionFixtureEmail::matches) == true
     private var session: PhoneSession? = null
     private var loaded = false
     private var lastChallenge: PhoneCodeChallenge? = null
 
     fun restore() {
-        if (state.busy || (loaded && !state.needsRestore && session?.let(::shouldRefresh) != true)) return
-        state = state.copy(restoring = !state.signedIn)
+        if (state.busy || (loaded && !state.needsRestore && session?.let(::shouldRestoreSession) != true)) return
+        state = state.copy(restoring = !state.signedIn || session?.deletionReturnCheckPending == true)
         perform(R.string.auth_restore_failed, onFailure = ::showRestoreError) {
             if (!loaded) {
                 val saved = sessions.load()
@@ -54,7 +59,7 @@ internal class PhoneAccount(
             val saved = session
             if (saved == null) {
                 state = PhoneAccountState(busy = true)
-            } else if (shouldRefresh(saved)) {
+            } else if (shouldRestoreSession(saved)) {
                 refreshSession(saved)
             } else {
                 state = signedInState(saved)
@@ -65,13 +70,14 @@ internal class PhoneAccount(
     fun currentCredential(): CheckoutCredential? {
         if (!state.signedIn) return null
         val saved = session ?: return null
+        if (saved.deletionReturnCheckPending) return null
         val owner = saved.ownerId ?: return null
         return CheckoutCredential(owner, saved.accessToken)
     }
 
     suspend fun activeCredential(): CheckoutCredential? {
         val saved = session ?: return null
-        if (state.busy || state.needsRestore || state.restoring) return null
+        if (state.busy || state.needsRestore || state.restoring || saved.deletionReturnCheckPending) return null
         if (shouldRefresh(saved)) {
             state = state.copy(busy = true, message = null)
             try {
@@ -97,6 +103,21 @@ internal class PhoneAccount(
         }
         perform(R.string.auth_staging_signin_failed) {
             keepSession(auth.signInWithEmail(email, password))
+        }
+    }
+
+    fun openStagingDeletionPage(language: Language, open: (URI) -> Boolean) {
+        val saved = session?.takeIf { stagingDeletionAvailable && !state.busy } ?: return
+        perform(R.string.account_deletion_open_failed) {
+            val pending = saved.awaitingDeletionReturn()
+            sessions.save(pending)
+            session = pending
+            val page = if (language == Language.Tamil) "$deletionUrl#ta" else deletionUrl
+            if (!open(URI(page))) {
+                sessions.save(saved)
+                session = saved
+                state = state.copy(message = R.string.account_deletion_open_failed)
+            }
         }
     }
 
@@ -182,6 +203,9 @@ internal class PhoneAccount(
         saved.ownerId == null || saved.identifier.isBlank() || saved.accessToken.isBlank() ||
             saved.needsRefresh(System.currentTimeMillis())
 
+    private fun shouldRestoreSession(saved: PhoneSession): Boolean =
+        saved.deletionReturnCheckPending || shouldRefresh(saved)
+
     private suspend fun refreshSession(saved: PhoneSession) {
         try {
             keepSession(auth.refresh(saved))
@@ -237,5 +261,7 @@ internal class PhoneAccount(
 
     private companion object {
         val emailPattern = Regex("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")
+        val deletionFixtureEmail = Regex("zooget-deletion-[a-f0-9]{16,32}@example\\.com")
+        const val deletionUrl = "https://zoo-get.vercel.app/account/delete"
     }
 }

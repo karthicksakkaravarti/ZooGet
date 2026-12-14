@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_deletion_title">Delete test account</string>
+    <string name="account_deletion_web_help">Sign in again on the ZooGet website to confirm deletion.</string>
+    <string name="account_deletion_open_failed">Could not open the account deletion page. Try again.</string>
+</resources>

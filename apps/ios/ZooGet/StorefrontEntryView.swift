@@ -27,7 +27,7 @@ struct StorefrontEntryView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             guard phase == .active else { return }
             model.expireReservation()
-            Task { await account?.restoreSession() }
+            Task { await account?.restoreSession(checkDeletionReturn: true) }
         }
         .task(id: account?.session?.expiresAt) {
             guard let account, let session = account.activeSession else { return }
@@ -47,7 +47,8 @@ struct StorefrontEntryView: View {
 
     @ViewBuilder
     private func connected(_ account: PhoneAccountModel) -> some View {
-        if let session = account.activeSession, session.expiresAt != elapsedExpiry, account.didRestoreSession {
+        if let session = account.activeSession, session.expiresAt != elapsedExpiry,
+           account.didRestoreSession, !account.needsSessionRecovery {
             StorefrontView(model: model)
                 .id(account.sessionID)
         } else if !account.didRestoreSession || account.isRestoringSession {
@@ -63,7 +64,7 @@ struct StorefrontEntryView: View {
                         title: language.welcomeCopy.recover,
                         subtitle: language.phoneAccountIssue(account.issue ?? .restoreFailed)
                     )
-                    Button(language.copy.retry) { Task { await account.restoreSession() } }
+                    Button(language.copy.retry) { Task { await account.restoreSession(checkDeletionReturn: true) } }
                         .buttonStyle(WelcomePrimaryButton())
                         .accessibilityIdentifier("retry-saved-sign-in")
                     Button(language.welcomeCopy.startOver) { account.discardSavedSession() }

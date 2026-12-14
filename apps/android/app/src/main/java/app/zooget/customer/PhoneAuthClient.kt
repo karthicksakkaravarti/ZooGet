@@ -23,8 +23,13 @@ internal class PhoneSession(
     val refreshToken: String,
     val expiresAtMillis: Long,
     val ownerId: String?,
+    val deletionReturnCheckPending: Boolean = false,
 ) {
     fun needsRefresh(nowMillis: Long): Boolean = expiresAtMillis <= nowMillis + 30_000
+
+    fun awaitingDeletionReturn(): PhoneSession = PhoneSession(
+        identifier, accessToken, refreshToken, expiresAtMillis, ownerId, deletionReturnCheckPending = true,
+    )
 }
 
 internal class CheckoutCredential(val ownerId: String, val accessToken: String)

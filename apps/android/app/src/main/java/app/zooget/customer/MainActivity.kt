@@ -148,7 +148,6 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
 
     override fun onStart() {
         super.onStart()
-        storefront.onForeground()
         val account = storefront.account ?: return
         pendingRefresh = lifecycleScope.launch {
             snapshotFlow { account.state.expiresAtMillis.takeUnless { account.state.busy } }
@@ -159,6 +158,11 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
                     }
                 }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        storefront.onForeground()
     }
 
     override fun onStop() {
@@ -370,7 +374,7 @@ private fun CatalogScreen(store: StorefrontViewModel, language: Language, string
         }
     }
     if (accountOpen) {
-        store.account?.let { AccountSheet(it, strings, onClose = { accountOpen = false }) }
+        store.account?.let { AccountSheet(it, language, strings, onClose = { accountOpen = false }) }
     }
 }
 
