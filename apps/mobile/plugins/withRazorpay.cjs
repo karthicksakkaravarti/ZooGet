@@ -25,6 +25,29 @@ allprojects {
       if (!target.test(mod.modResults.contents)) throw new Error('The Expo Podfile is missing its application target');
       mod.modResults.contents = mod.modResults.contents.replace(target, `$&\n${pod}\n`);
     }
+    const phaseName = 'Normalize Razorpay privacy disclosure';
+    if (!mod.modResults.contents.includes(phaseName)) {
+      // Run after CocoaPods embeds the signed framework. Reuse the native release script on the app copy.
+      mod.modResults.contents += `
+
+post_integrate do |installer|
+  installer.aggregate_targets.map(&:user_project).compact.uniq.each do |project|
+    project.native_targets.select { |target| target.symbol_type == :application }.each do |target|
+      phase = target.shell_script_build_phases.find { |item| item.name == '${phaseName}' } ||
+        target.new_shell_script_build_phase('${phaseName}')
+      phase.shell_path = '/bin/sh'
+      phase.shell_script = '/bin/sh "$PROJECT_DIR/../../ios/scripts/normalize-razorpay-privacy.sh"'
+      phase.input_paths = ['$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/RazorpayStandard.framework']
+      phase.always_out_of_date = '1'
+      phase.show_env_vars_in_log = '0'
+      target.build_phases.delete(phase)
+      target.build_phases << phase
+    end
+    project.save
+  end
+end
+`;
+    }
     return mod;
   });
 

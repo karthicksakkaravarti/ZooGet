@@ -7,6 +7,11 @@ settings:
 overrides:
   '@expo/fingerprint>minimatch': 11.0.10
 
+patchedDependencies:
+  react-native-razorpay@3.0.0:
+    hash: 5f322a02cd4ea50707d8528b8ffc7559ae85d1dbaeb6b15e0c1a160f649607bc
+    path: patches/react-native-razorpay@3.0.0.patch
+
 importers:
 
   .: {}
@@ -48,7 +53,7 @@ importers:
         version: 0.88.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.3.0)
       react-native-razorpay:
         specifier: 3.0.0
-        version: 3.0.0(react-native@0.88.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)
+        version: 3.0.0(patch_hash=5f322a02cd4ea50707d8528b8ffc7559ae85d1dbaeb6b15e0c1a160f649607bc)(react-native@0.88.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)
       react-native-safe-area-context:
         specifier: ~5.11.1
         version: 5.11.1(react-native@0.88.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)
@@ -5164,7 +5169,7 @@ snapshots:
 
   react-is@18.3.1: {}
 
-  react-native-razorpay@3.0.0(react-native@0.88.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.3.0))(react@19.3.0):
+  react-native-razorpay@3.0.0(patch_hash=5f322a02cd4ea50707d8528b8ffc7559ae85d1dbaeb6b15e0c1a160f649607bc)(react-native@0.88.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.3.0))(react@19.3.0):
     dependencies:
       react: 19.3.0
       react-native: 0.88.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.3.0)

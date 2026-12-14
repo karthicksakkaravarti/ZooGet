@@ -7,7 +7,7 @@ ZooGet has five client targets. The native builds are being evaluated alongside 
 | iOS customer | SwiftUI in `apps/ios` | iPhone simulator and internal TestFlight |
 | iOS delivery partner | SwiftUI in `apps/ios` | iPhone simulator and internal TestFlight |
 | Android customer | Kotlin and Jetpack Compose in `apps/android` | Android emulator for QA and Google Play internal testing for distribution |
-| Cross-platform customer | React Native and Expo in `apps/mobile` | Custom Expo comparison build on Android emulator. iPhone distribution uses internal TestFlight. |
+| Cross-platform customer | React Native and Expo in `apps/mobile` | Custom builds on Android emulator and iOS Simulator. iPhone distribution uses internal TestFlight. |
 | Web storefront and staff dashboard | Next.js in `apps/web` | Vercel, with staff operations at `/operations` |
 
 ## Pilot phases
@@ -49,7 +49,7 @@ Use the **ZooGet Expo** comparison app with bundle ID `app.zooget.customer.expo`
 
 1. Sign in as an enrolled staging customer, use the precise drop-off location in Ramanathapuram city center, and confirm the house number, street, and landmark in **Basket**. Add a stocked fixture and select **Hold these items**. Verify the quoted total and address.
 2. Select **Pay in Test Mode**. Close the app while the Razorpay checkout is open. Reopen ZooGet Expo, open **Basket**, and select **Check payment status**, then **Resume test payment**. Verify the same staged reservation and Razorpay order. The account session is stored in SecureStore. The saved checkout holds the original reservation, amount, expiry, and item quantities.
-3. Use the official Razorpay test card and select **Success** on the demo bank page. Verify one test capture, one order, one stock deduction, and a ₹0 real charge. In **Orders** and Hub Operations, match the order reference and original address. [Razorpay test payment details](https://razorpay.com/docs/payments/payments/test-card-details)
+3. Use a Razorpay supported test payment method and select **Success** on the demo bank page. Verify one test capture, one order, one stock deduction, and a ₹0 real charge. In **Orders** and Hub Operations, match the order reference and original address. [Razorpay test payment details](https://razorpay.com/docs/payments/payments/test-card-details)
 
 Configure a separate App Store Connect record and internal TestFlight group before distributing the Expo comparison on an iPhone. Physical UPI app handoff remains part of an approved rollout rehearsal.
 
@@ -222,6 +222,10 @@ node scripts/assign-testflight-build.mjs 0.1.0 8
 ```
 
 For manual assignment, open **ZooGet Internal → Builds**, select **+**, choose the processed build, and verify it appears in the group. [ZooGet Internal builds](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6845697701/testflight/groups/b68207ee-9090-4933-9f4d-60ff77764e45/builds)
+
+For **ZooGet Expo**, use Node 24 and run `pnpm install --frozen-lockfile` from the repository root. Set the staging values and checkout flags described above in `apps/mobile/.env.local`. From `apps/mobile`, run `pnpm exec expo prebuild --platform ios --no-install`, then run `pod install` in `apps/mobile/ios`. Open `ZooGetExpo.xcworkspace` and archive the `ZooGetExpo` Release scheme for a generic iOS device with the authorized team. Verify version `0.1.0 (1)` and bundle ID `app.zooget.customer.expo` for the first candidate.
+
+In Organizer, choose **TestFlight Internal Only**. Use the separate **ZooGet Expo** App Store Connect record and verify that the processed build belongs to its intended internal group. [Apple distribution documentation](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases) · [Internal tester setup](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers)
 
 Distribute Android pilot builds through the Google Play internal testing track once the ZooGet developer account and app signing are available. Use the emulator for local debug APK checks. [Google Play internal testing](https://support.google.com/googleplay/android-developer/answer/9845334)
 

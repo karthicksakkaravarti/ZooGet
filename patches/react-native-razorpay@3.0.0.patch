@@ -1,0 +1,21 @@
+diff --git a/ios/RazorpayEventEmitter.mm b/ios/RazorpayEventEmitter.mm
+index f175ce1583e82b6c36102382845d175f835fa324..0e286d8bc00210848eaec3af03367fe8ba4b004f 100644
+--- a/ios/RazorpayEventEmitter.mm
++++ b/ios/RazorpayEventEmitter.mm
+@@ -65,6 +65,6 @@
+ + (void)onPaymentSuccess:(NSString *)payment_id
+                  andData:(NSDictionary *)response {
+-    NSDictionary *payload = [NSDictionary dictionaryWithDictionary:response];
++    NSDictionary *payload = response ?: @{};
+     [[NSNotificationCenter defaultCenter] postNotificationName:kPaymentSuccess
+                                                         object:nil
+                                                       userInfo:payload];
+@@ -76,7 +76,7 @@ + (void)onPaymentError:(int)code
+     NSDictionary *payload = @{
+       @"code" : @(code),
+       @"description" : str,
+-      @"details" : response
++      @"details" : response ?: @{}
+     };
+     [[NSNotificationCenter defaultCenter] postNotificationName:kPaymentError
+                                                         object:nil
