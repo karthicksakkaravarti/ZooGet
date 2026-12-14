@@ -204,6 +204,14 @@ Migrations `20261210003700` and `20261210003720` add item refunds for verified d
 
 On the exact approved pilot build, set `NEXT_PUBLIC_ENABLE_PILOT_ITEM_REFUNDS=true` for Hub Operations. The Edge Function has a separate opt-in named `ZOOGET_ENABLE_RAZORPAY_PILOT_ITEM_REFUNDS=1`. Keep both off until the policy and payment environment have been approved. An authorized hub admin reviews the exact amount under **Item refunds**. A status check reads provider evidence. If submission returns an uncertain response, refresh the case and use the original request for any retry. Cases under review stay open for reconciliation. [Razorpay normal refunds](https://razorpay.com/docs/api/refunds/create-normal)
 
+### Paid pilot scorecard
+
+Migration `20261210003800` adds a read-only report for the active Ramanathapuram city-center hub admin. Set `NEXT_PUBLIC_ENABLE_PILOT_OPERATIONS_SCORECARD=true` on the web build for the exact approved and designated pilot Supabase project. Leave the flag off on staging. The report stays available to authorized admins when intake is paused.
+
+In **Hub Operations → Pilot scorecard**, select up to 31 calendar days in IST. Orders are grouped by acceptance date. The delivery clock starts at the earliest matching verified payment receipt. Delivery credit requires a verified PIN handoff within 20 minutes. Cancelled accepted orders remain in the denominator. Orders still within the delivery window keep the result provisional. Current capacity is an estimate based on accepted orders and unexpired holds. A capture in progress can briefly retain an expired hold.
+
+Open exceptions show the current queue across dates, with references for the ten oldest overdue orders. Finance totals show captured amounts and verified processed refunds by their respective activity dates. Compare provider settlement batches and payout references with bank statements for daily sign-off. Order activity and lot checks are available as evidence. Record staffed service days, item fill, picking audits, cancellation causes, and incident checks in the pilot log.
+
 ### Staging checkout pause and reopen
 
 Apply `20261210001600_staging_checkout_controls.sql` to ZooGet staging. Sign in to [Hub Operations](https://zoo-get.vercel.app/operations) as a hub admin, open **Checkout controls**, and review the current state. Confirm **Pause new checkout** with an operational reason. The change is recorded in the hub audit.

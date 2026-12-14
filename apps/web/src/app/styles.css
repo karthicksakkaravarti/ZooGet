@@ -182,6 +182,25 @@ dialog::backdrop { background: rgb(11 34 69 / 55%); }
 .operation-deadline-backlog p, .operation-deadline-backlog li { font-size: 14px; }
 .operation-deadline-backlog ul { display: grid; margin: 0; padding: 0; list-style: none; }
 .operation-deadline-backlog li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 8px 0; border-top: 1px solid var(--line); }
+.scorecard-report { display: grid; gap: 12px; width: 100%; min-width: 0; }
+.scorecard-hint, .scorecard-observed { color: var(--muted); font-size: 13px; line-height: 1.45; }
+.scorecard-observed { display: flex; flex-wrap: wrap; gap: 5px 18px; }
+.scorecard-observed strong { color: var(--navy); }
+.scorecard-highlights { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.scorecard-highlights li { display: grid; align-content: start; gap: 5px; min-width: 0; padding: 14px 16px; border-radius: 12px; background: var(--navy); color: var(--cream); }
+.scorecard-highlights strong { font-size: 22px; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.scorecard-highlights p { color: var(--gold-wash); font-size: 13px; }
+.scorecard-card { width: 100%; min-width: 0; }
+.scorecard-card p, .scorecard-card li { color: var(--muted); font-size: 14px; line-height: 1.45; }
+.scorecard-card p strong { color: var(--navy); }
+.scorecard-card dd { overflow-wrap: anywhere; }
+.scorecard-card > ul { display: grid; gap: 5px; margin: 0; padding-inline-start: 18px; }
+.scorecard-table-scroll { min-width: 0; overflow-x: auto; }
+.scorecard-table-scroll table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.scorecard-table-scroll th, .scorecard-table-scroll td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: end; }
+.scorecard-table-scroll th:first-child { text-align: start; white-space: nowrap; }
+.scorecard-table-scroll th { color: var(--muted); font-weight: 700; }
+.scorecard-table-scroll tbody th { color: var(--navy); font-weight: 600; }
 .operation-test-label { padding: 4px 8px; border-radius: 6px; background: var(--navy-wash); font-size: 12px; font-weight: 700; }
 .operation-assignment { color: var(--muted); font-size: 14px; }
 .operation-assignment strong { color: var(--navy); }

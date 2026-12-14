@@ -20,6 +20,7 @@ import { PaymentReview, paymentReviewCopy } from "./operation-payment-review";
 import { PaymentReconciliationPanel, paymentReconciliationCopy } from "./operation-payment-reconciliation";
 import { PilotPaymentExceptions } from "./operation-pilot-payment-exceptions";
 import { pilotPaymentCopy } from "./operation-pilot-payment-copy";
+import { PilotOperationsScorecardPanel, pilotOperationsScorecardCopy } from "./operation-pilot-scorecard";
 import { PilotSettlementPanel, pilotSettlementCopy } from "./operation-pilot-settlements";
 import { RiderReplacement, riderReplacementCopy } from "./operation-rider-replacement";
 import { OrderSupportQueue } from "./operation-order-support";
@@ -38,6 +39,8 @@ const pilotItemRefundEnabled = pilotPaymentExceptionsEnabled && /^sb_publishable
   process.env.NEXT_PUBLIC_ENABLE_PILOT_ITEM_REFUNDS === "true";
 const pilotFulfillmentEnabled = isPilotFulfillmentEnabled(url, pilotProjectUrl,
   process.env.NEXT_PUBLIC_ENABLE_PILOT_FULFILLMENT === "true");
+const pilotScorecardEnabled = pilotPaymentExceptionsEnabled && /^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey ?? "") &&
+  process.env.NEXT_PUBLIC_ENABLE_PILOT_OPERATIONS_SCORECARD === "true";
 const client = url && publishableKey ? createStorefrontClient({
   url, publishableKey, pilotSettlementProjectUrl: pilotSettlementsEnabled ? pilotProjectUrl : undefined,
   pilotOrderAftercareProjectUrl: pilotAftercareEnabled ? pilotProjectUrl : undefined,
@@ -375,7 +378,7 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   const [section, setSection] = useState<
     "overview" | "catalog" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview" |
     "paymentReconciliation" | "pilotPaymentExceptions" | "pilotSettlements" | "stockDiscrepancies" | "productRecalls" |
-    "orderSupport" | "checkoutControls"
+    "orderSupport" | "checkoutControls" | "pilotScorecard"
   >("catalog");
   const [pilotCaseId, setPilotCaseId] = useState<string>();
   const [attempt, setAttempt] = useState(0);
@@ -408,10 +411,21 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         paymentReview: paymentReviewCopy[language].title, orderSupport: orderAftercareCopy[language].support,
         checkoutControls: checkoutControlCopy[language].title
       }}
-      openSection={view => {
-        setSection(view);
-        document.getElementById(`staff-section-${view}`)?.focus();
-      }} />;
+      openSection={openStaffSection} />;
+  } else if (access === "admin" && (isStaging || pilotScorecardEnabled) && section === "pilotScorecard") {
+    content = <PilotOperationsScorecardPanel client={pilotScorecardEnabled ? authClient : undefined} language={language}
+      links={pilotScorecardEnabled ? [
+        ...(pilotFulfillmentEnabled ? [{ label: labels.orders, open: () => openStaffSection("orders") }] : []),
+        { label: pilotPaymentCopy[language].title, open: () => {
+          setPilotCaseId(undefined);
+          openStaffSection("pilotPaymentExceptions");
+        } },
+        ...(pilotSettlementsEnabled ? [{ label: pilotSettlementCopy[language].title, open: () => openStaffSection("pilotSettlements") }] : []),
+        ...(stockOperationsEnabled ? [
+          { label: stockDiscrepancyCopy[language].title, open: () => openStaffSection("stockDiscrepancies") },
+          { label: productRecallCopy[language].title, open: () => openStaffSection("productRecalls") }
+        ] : [])
+      ] : []} />;
   } else if (access === "admin" && (section === "catalog" || section === "delivery")) {
     content = <HubAdmin client={authClient} language={language} section={section} hubSlug={hubSlug} />;
   } else if (access === "admin" && isStaging && section === "checkoutControls") {
@@ -432,8 +446,7 @@ function HubWorkspace({ storefront, authClient, session, language }: {
     content = <PilotSettlementPanel storefront={storefront} accessToken={session.access_token} language={language}
       openCase={id => {
         setPilotCaseId(id);
-        setSection("pilotPaymentExceptions");
-        document.getElementById("staff-section-pilotPaymentExceptions")?.focus();
+        openStaffSection("pilotPaymentExceptions");
       }} />;
   } else if (access === "admin" && orderSupportEnabled && section === "orderSupport") {
     content = <OrderSupportQueue storefront={storefront} accessToken={session.access_token} language={language} />;
@@ -445,10 +458,19 @@ function HubWorkspace({ storefront, authClient, session, language }: {
       client={authClient} hubSlug={hubSlug} language={language} />;
   }
 
+  function openStaffSection(view: typeof section) {
+    setSection(view);
+    document.getElementById(`staff-section-${view}`)?.focus();
+  }
+
   return <>
     {access === "admin" && <nav className="workspace-sections" aria-label={labels.sections}>
       {isStaging && <button type="button" className="quiet" aria-pressed={section === "overview"}
         onClick={() => setSection("overview")}>{operationsOverviewCopy[language].title}</button>}
+      {(isStaging || pilotScorecardEnabled) && <button id="staff-section-pilotScorecard" type="button" className="quiet"
+        aria-pressed={section === "pilotScorecard"} onClick={() => setSection("pilotScorecard")}>
+        {pilotOperationsScorecardCopy[language].title}
+      </button>}
       {(["catalog", "delivery", "orders"] as const).map(view =>
         <button key={view} id={`staff-section-${view}`} type="button" className="quiet" aria-pressed={section === view}
           onClick={() => setSection(view)}>{labels[view]}</button>)}
@@ -467,13 +489,13 @@ function HubWorkspace({ storefront, authClient, session, language }: {
           setPilotCaseId(undefined);
           setSection("pilotPaymentExceptions");
         }}>{pilotPaymentCopy[language].title}</button>}
-      {pilotSettlementsEnabled && <button type="button" className="quiet" aria-pressed={section === "pilotSettlements"}
+      {pilotSettlementsEnabled && <button id="staff-section-pilotSettlements" type="button" className="quiet" aria-pressed={section === "pilotSettlements"}
         onClick={() => setSection("pilotSettlements")}>{pilotSettlementCopy[language].title}</button>}
       {orderSupportEnabled && <button id="staff-section-orderSupport" type="button" className="quiet" aria-pressed={section === "orderSupport"}
         onClick={() => setSection("orderSupport")}>{orderAftercareCopy[language].support}</button>}
       {stockOperationsEnabled && <button id="staff-section-stockDiscrepancies" type="button" className="quiet" aria-pressed={section === "stockDiscrepancies"}
         onClick={() => setSection("stockDiscrepancies")}>{stockDiscrepancyCopy[language].title}</button>}
-      {stockOperationsEnabled && <button type="button" className="quiet" aria-pressed={section === "productRecalls"}
+      {stockOperationsEnabled && <button id="staff-section-productRecalls" type="button" className="quiet" aria-pressed={section === "productRecalls"}
         onClick={() => setSection("productRecalls")}>{productRecallCopy[language].title}</button>}
     </nav>}
     {access === "error" && <div className="workspace-access" role="status">
