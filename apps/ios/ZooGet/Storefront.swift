@@ -70,12 +70,13 @@ enum StorefrontConfiguration {
         let stagingOrderCancellationOptIn = bundle.object(forInfoDictionaryKey: "ZooGetStagingOrderCancellation") as? String == "1"
         let stagingItemRefundsOptIn = bundle.object(forInfoDictionaryKey: "ZooGetStagingItemRefunds") as? String == "1"
         let stagingOrderAftercareOptIn = bundle.object(forInfoDictionaryKey: "ZooGetStagingOrderAftercare") as? String == "1"
+        let pilotOrderAftercareOptIn = bundle.object(forInfoDictionaryKey: "ZooGetPilotOrderAftercare") as? String == "1"
         return .connected(StorefrontClient(
             baseURL: baseURL, key: key, stagingTestCheckoutOptIn: allowsTestCheckout,
             stagingRazorpayCheckoutOptIn: allowsRazorpayCheckout, deliveryAddressOptIn: deliveryAddressOptIn,
             stagingOrderCancellationOptIn: stagingOrderCancellationOptIn, stagingItemRefundsOptIn: stagingItemRefundsOptIn,
             stagingOrderAftercareOptIn: stagingOrderAftercareOptIn, pilotQuoteProjectURL: pilotQuoteProjectURL,
-            pilotPaymentOptIn: pilotPaymentOptIn
+            pilotPaymentOptIn: pilotPaymentOptIn, pilotOrderAftercareOptIn: pilotOrderAftercareOptIn
         ))
     }
 }
@@ -89,6 +90,8 @@ struct StorefrontClient {
     let allowsStagingOrderCancellation: Bool
     let allowsStagingItemRefunds: Bool
     let allowsStagingOrderAftercare: Bool
+    let allowsPilotOrderAftercare: Bool
+    var allowsOrderAftercare: Bool { allowsStagingOrderAftercare || allowsPilotOrderAftercare }
     let razorpayPaymentClient: RazorpayPaymentClient
     private let transport: (URLRequest) async throws -> (Data, URLResponse)
 
@@ -103,6 +106,7 @@ struct StorefrontClient {
         stagingOrderAftercareOptIn: Bool = false,
         pilotQuoteProjectURL: String? = nil,
         pilotPaymentOptIn: Bool = false,
+        pilotOrderAftercareOptIn: Bool = false,
         transport: @escaping (URLRequest) async throws -> (Data, URLResponse) = { try await ZooGetHTTPTransport.session.data(for: $0) }
     ) {
         self.baseURL = baseURL
@@ -113,11 +117,12 @@ struct StorefrontClient {
             pilotQuoteProjectURL?.trimmingCharacters(in: .whitespacesAndNewlines) == baseURL.absoluteString &&
             baseURL.absoluteString.range(of: #"\Ahttps://[a-z0-9]{20}\.supabase\.co\z"#, options: .regularExpression) != nil
         allowsDeliveryAddress = (deliveryAddressOptIn && isZooGetStaging) || allowsPilotQuote
-        let usesStagingPublishableKey = isZooGetStaging &&
-            key.hasPrefix("sb_publishable_") && key.count > "sb_publishable_".count
+        let usesPublishableKey = key.hasPrefix("sb_publishable_") && key.count > "sb_publishable_".count
+        let usesStagingPublishableKey = isZooGetStaging && usesPublishableKey
         allowsStagingOrderCancellation = stagingOrderCancellationOptIn && usesStagingPublishableKey
         allowsStagingItemRefunds = stagingItemRefundsOptIn && usesStagingPublishableKey
         allowsStagingOrderAftercare = stagingOrderAftercareOptIn && usesStagingPublishableKey
+        allowsPilotOrderAftercare = pilotOrderAftercareOptIn && allowsPilotQuote && usesPublishableKey
         razorpayPaymentClient = RazorpayPaymentClient(
             baseURL: baseURL, key: key,
             optedIn: allowsPilotQuote ? pilotPaymentOptIn : stagingRazorpayCheckoutOptIn,
@@ -234,21 +239,25 @@ struct StorefrontClient {
     }
 
     func receipt(for orderID: UUID, accessToken: String) async throws -> CustomerOrderReceipt? {
-        guard allowsStagingOrderAftercare else { throw CustomerOrderAftercareError.unavailable }
+        guard allowsOrderAftercare else { throw CustomerOrderAftercareError.unavailable }
         guard !accessToken.isEmpty else { throw CustomerOrderAftercareError.forbidden }
+        let function = allowsPilotOrderAftercare ? "customer_pilot_order_receipt_v1" : "customer_order_receipt_v1"
         let receipt: CustomerOrderReceipt? = try await rpc(
-            "customer_order_receipt_v1", ["p_order_id": orderID], accessToken: accessToken
+            function, ["p_order_id": orderID], accessToken: accessToken
         )
-        guard receipt == nil || receipt?.orderID == orderID else { throw StorefrontError.invalidResponse }
+        if let receipt, receipt.orderID != orderID || (receipt.kind == .razorpayLive) != allowsPilotOrderAftercare {
+            throw StorefrontError.invalidResponse
+        }
         return receipt
     }
 
     func openSupport(
         for orderID: UUID, category: CustomerOrderSupportCategory, requestID: UUID, accessToken: String
     ) async throws -> CustomerOrderSupportTicket {
-        guard allowsStagingOrderAftercare else { throw CustomerOrderAftercareError.unavailable }
+        guard allowsOrderAftercare else { throw CustomerOrderAftercareError.unavailable }
         guard !accessToken.isEmpty else { throw CustomerOrderAftercareError.forbidden }
-        let rows: [CustomerOrderSupportTicket] = try await rpc("customer_open_order_support_v1", [
+        let function = allowsPilotOrderAftercare ? "customer_open_pilot_order_support_v1" : "customer_open_order_support_v1"
+        let rows: [CustomerOrderSupportTicket] = try await rpc(function, [
             "p_order_id": orderID.uuidString.lowercased(),
             "p_category": category.rawValue,
             "p_request_id": requestID.uuidString.lowercased()
@@ -322,7 +331,8 @@ struct StorefrontClient {
                issue.code == "P0001", issue.message == "reservation_expired" {
                 throw PilotCheckoutQuoteError.expired
             }
-            if ["customer_order_receipt_v1", "customer_open_order_support_v1"].contains(function) {
+            if ["customer_order_receipt_v1", "customer_open_order_support_v1",
+                "customer_pilot_order_receipt_v1", "customer_open_pilot_order_support_v1"].contains(function) {
                 if http.statusCode == 401 || http.statusCode == 403 { throw CustomerOrderAftercareError.forbidden }
                 if let issue = try? JSONDecoder().decode(RPCError.self, from: data) {
                     if http.statusCode == 404, issue.code == "PGRST202" { throw CustomerOrderAftercareError.unavailable }

@@ -232,6 +232,7 @@ final class CustomerOrdersModel {
 
     private let source: Source
     private let sessionID: UUID?
+    private let ownerID: String?
     private(set) var state: State = .loading
     private(set) var isRefreshing = false
     private(set) var isUpdatingCancellation = false
@@ -247,9 +248,11 @@ final class CustomerOrdersModel {
         switch source {
         case .sample:
             sessionID = nil
+            ownerID = nil
             state = .loaded(CustomerOrder.samples)
         case let .connected(_, account):
             sessionID = account.sessionID
+            ownerID = account.activeSession?.ownerID
         }
     }
 
@@ -267,7 +270,8 @@ final class CustomerOrdersModel {
 
     var canAccess: Bool {
         if case let .connected(_, account) = source {
-            return account.sessionID == sessionID && account.activeSession != nil
+            guard let ownerID, let session = account.activeSession else { return false }
+            return account.sessionID == sessionID && session.ownerID == ownerID
         }
         return true
     }
@@ -386,7 +390,7 @@ final class CustomerOrdersModel {
 
     var allowsAftercare: Bool {
         guard case let .connected(client, _) = source else { return false }
-        return canAccess && client.allowsStagingOrderAftercare
+        return canAccess && client.allowsOrderAftercare
     }
 
     func receipt(for orderID: UUID) async throws -> CustomerOrderReceipt? {

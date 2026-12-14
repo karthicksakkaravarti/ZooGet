@@ -299,6 +299,106 @@ final class CustomerOrdersTests: XCTestCase {
         XCTAssertNil(receipt)
     }
 
+    func testPilotAftercareLoadsTheVerifiedPayableAndUsesSeparateOwnerRPCs() async throws {
+        let origin = URL(string: "https://abcdefghijklmnopqrst.supabase.co")!
+        let requestID = UUID()
+        let client = StorefrontClient(
+            baseURL: origin, key: "sb_publishable_fixture", stagingOrderCancellationOptIn: true,
+            stagingItemRefundsOptIn: true, stagingOrderAftercareOptIn: true,
+            pilotQuoteProjectURL: origin.absoluteString, pilotOrderAftercareOptIn: true
+        ) { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer customer-session")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "apikey"), "sb_publishable_fixture")
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(url.host, origin.host)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
+            switch url.path {
+            case "/rest/v1/rpc/customer_pilot_order_receipt_v1":
+                XCTAssertEqual(Set(body.keys), ["p_order_id"])
+                XCTAssertEqual(body["p_order_id"]?.uppercased(), self.orderID.uuidString)
+                return (Data(self.pilotReceiptJSON().utf8), self.response(url, status: 200))
+            case "/rest/v1/rpc/customer_open_pilot_order_support_v1":
+                XCTAssertEqual(body, [
+                    "p_order_id": self.orderID.uuidString.lowercased(), "p_category": "delivery",
+                    "p_request_id": requestID.uuidString.lowercased()
+                ])
+                return (Data("[\(self.supportJSON())]".utf8), self.response(url, status: 200))
+            default:
+                XCTFail("Unexpected pilot aftercare request")
+                throw URLError(.badURL)
+            }
+        }
+        XCTAssertTrue(client.allowsOrderAftercare)
+        XCTAssertFalse(client.allowsStagingOrderCancellation)
+        XCTAssertFalse(client.allowsStagingItemRefunds)
+        XCTAssertFalse(client.allowsStagingOrderAftercare)
+        let receipt = try await client.receipt(for: orderID, accessToken: "customer-session")
+        XCTAssertEqual(receipt?.kind, .razorpayLive)
+        XCTAssertEqual(receipt?.pilotPayment?.paidTotalPaise, 3325)
+        XCTAssertEqual(receipt?.pilotPayment?.deliveryFeePaise, 400)
+        XCTAssertEqual(receipt?.pilotPayment?.includedTaxPaise, 90)
+        XCTAssertEqual(receipt?.pilotPayment?.additionalTaxPaise, 125)
+        XCTAssertEqual(receipt?.processedRefundPaise, 0)
+        let ticket = try await client.openSupport(for: orderID, category: .delivery, requestID: requestID, accessToken: "customer-session")
+        XCTAssertEqual(ticket.id, receipt?.tickets.first?.id)
+    }
+
+    func testPilotAftercareFailsClosedForUnapprovedOriginsAndInconsistentReceipts() async throws {
+        let approved = URL(string: "https://abcdefghijklmnopqrst.supabase.co")!
+        let staging = URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")!
+        for (url, key, quoteURL, optedIn) in [
+            (approved, "sb_publishable_fixture", approved.absoluteString, false),
+            (approved, "fixture-key", approved.absoluteString, true),
+            (approved, "sb_publishable_fixture", staging.absoluteString, true),
+            (staging, "sb_publishable_fixture", staging.absoluteString, true),
+            (origin, "sb_publishable_fixture", origin.absoluteString, true)
+        ] {
+            let client = StorefrontClient(
+                baseURL: url, key: key, pilotQuoteProjectURL: quoteURL, pilotOrderAftercareOptIn: optedIn
+            ) { _ in
+                XCTFail("Disabled pilot aftercare cannot reach the network")
+                throw URLError(.badURL)
+            }
+            XCTAssertFalse(client.allowsOrderAftercare)
+            do {
+                _ = try await client.receipt(for: orderID, accessToken: "customer-session")
+                XCTFail("Unapproved pilot aftercare was accepted")
+            } catch CustomerOrderAftercareError.unavailable {}
+        }
+
+        for payload in [
+            receiptJSON(),
+            pilotReceiptJSON().replacingOccurrences(of: "3325", with: "3415"),
+            pilotReceiptJSON().replacingOccurrences(of: #""included_tax_paise":90"#, with: #""included_tax_paise":3326"#),
+            pilotReceiptJSON().replacingOccurrences(of: #""currency":"INR""#, with: #""currency":"USD""#),
+            pilotReceiptJSON().replacingOccurrences(of: #""pending_refund_paise":0"#, with: #""pending_refund_paise":100"#),
+            pilotReceiptJSON().replacingOccurrences(of: orderID.uuidString, with: UUID().uuidString)
+        ] {
+            let client = StorefrontClient(
+                baseURL: approved, key: "sb_publishable_fixture", pilotQuoteProjectURL: approved.absoluteString,
+                pilotOrderAftercareOptIn: true
+            ) { request in
+                let url = try XCTUnwrap(request.url)
+                return (Data(payload.utf8), self.response(url, status: 200))
+            }
+            do {
+                _ = try await client.receipt(for: orderID, accessToken: "customer-session")
+                XCTFail("Invalid pilot receipt was accepted")
+            } catch {}
+        }
+    }
+
+    private func pilotReceiptJSON() -> String {
+        """
+        {"order_id":"\(orderID)","status":"delivered","created_at":"2026-12-13T05:30:00Z","kind":"razorpay_live",
+        "subtotal_paise":2800,"delivery_fee_paise":400,"included_tax_paise":90,"additional_tax_paise":125,
+        "paid_total_paise":3325,"currency":"INR","processed_refund_paise":0,"pending_refund_paise":0,"failed_refund_paise":0,
+        "tickets":[\(supportJSON())],
+        "items":[{"product_id":"4edfe3f1-846c-42a3-9028-a47cedf373f0","name_en":"Tomatoes","name_ta":"தக்காளி","quantity":1,"unit_price_paise":2800}]}
+        """
+    }
+
     private func receiptJSON() -> String {
         """
         {"order_id":"\(orderID)","status":"delivered","created_at":"2026-12-13T05:30:00.123456+00:00","kind":"razorpay_test",

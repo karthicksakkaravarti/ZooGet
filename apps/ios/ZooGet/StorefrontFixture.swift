@@ -9,14 +9,17 @@ enum StorefrontFixture {
     private static let deliveryAddress = process.arguments.contains("--uitest-delivery-address")
     private static let orderCancellation = process.arguments.contains("--uitest-order-cancellation")
     private static let orderAftercare = process.arguments.contains("--uitest-order-aftercare")
+    private static let pilotOrderAftercare = process.arguments.contains("--uitest-pilot-order-aftercare")
     private static let itemRefunds = orderAftercare || process.arguments.contains("--uitest-item-refunds")
     private static let razorpay = deliveryAddress || process.arguments.contains("--uitest-razorpay-checkout")
     private static let checkoutFixture = testCheckout || razorpay
     private static let staging = itemRefunds || orderCancellation || checkoutFixture || restockingCatalog ||
         process.arguments.contains("--uitest-staging-auth")
-    private static let enabled = staging || process.arguments.contains("--uitest-auth")
+    private static let enabled = staging || pilotOrderAftercare || process.arguments.contains("--uitest-auth")
     private static let isolatedOrigin = URL(string: "https://\(process.environment["ZOOGET_TEST_DEFAULTS"] ?? UUID().uuidString).fixture.invalid")!
-    private static let origin = staging ? URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")! : isolatedOrigin
+    private static let pilotOrigin = URL(string: "https://abcdefghijklmnopqrst.supabase.co")!
+    private static let origin = staging ? URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")!
+        : (pilotOrderAftercare ? pilotOrigin : isolatedOrigin)
     private static let key = "sb_publishable_ui_test"
     @MainActor private static var didReadCatalog = false
     @MainActor private static var didPlaceTestOrder = false
@@ -47,7 +50,9 @@ enum StorefrontFixture {
             baseURL: origin, key: key, stagingTestCheckoutOptIn: testCheckout,
             stagingRazorpayCheckoutOptIn: razorpay, deliveryAddressOptIn: deliveryAddress,
             stagingOrderCancellationOptIn: orderCancellation, stagingItemRefundsOptIn: itemRefunds,
-            stagingOrderAftercareOptIn: orderAftercare, transport: send
+            stagingOrderAftercareOptIn: orderAftercare,
+            pilotQuoteProjectURL: pilotOrderAftercare ? pilotOrigin.absoluteString : nil,
+            pilotOrderAftercareOptIn: pilotOrderAftercare, transport: send
         )
     }
 
@@ -117,11 +122,21 @@ enum StorefrontFixture {
             result = (200, await ordersResponse())
         case ("/rest/v1/rpc/customer_orders_v5", nil) where authenticated && itemRefunds:
             result = (200, await itemRefundOrderResponse())
+        case ("/rest/v1/rpc/customer_orders_v3", nil) where authenticated && pilotOrderAftercare:
+            result = (200, """
+            [{"order_id":"\(checkoutOrderID)","reservation_id":"\(checkoutReservationID)","status":"delivered",
+              "created_at":"\(aftercareDate)","subtotal_paise":2800,"items":\(checkoutItems),"delivery_address":\(addressSnapshot)}]
+            """)
         case ("/rest/v1/rpc/customer_order_receipt_v1", nil)
             where authenticated && orderAftercare && (body?["p_order_id"] as? String)?.uppercased() == checkoutOrderID:
             result = (200, await receiptResponse())
+        case ("/rest/v1/rpc/customer_pilot_order_receipt_v1", nil)
+            where authenticated && pilotOrderAftercare && (body?["p_order_id"] as? String)?.uppercased() == checkoutOrderID:
+            result = (200, await pilotReceiptResponse())
         case ("/rest/v1/rpc/customer_open_order_support_v1", nil)
-            where authenticated && orderAftercare && (body?["p_order_id"] as? String)?.uppercased() == checkoutOrderID:
+            where authenticated && orderAftercare && (body?["p_order_id"] as? String)?.uppercased() == checkoutOrderID,
+             ("/rest/v1/rpc/customer_open_pilot_order_support_v1", nil)
+            where authenticated && pilotOrderAftercare && (body?["p_order_id"] as? String)?.uppercased() == checkoutOrderID:
             guard body?["p_category"] as? String == "delivery",
                   let request = (body?["p_request_id"] as? String).flatMap(UUID.init(uuidString:)) else {
                 throw URLError(.badServerResponse)
@@ -198,6 +213,16 @@ enum StorefrontFixture {
         {"order_id":"\(checkoutOrderID)","status":"delivered","created_at":"\(aftercareDate)","kind":"razorpay_test",
         "subtotal_paise":5600,"processed_refund_paise":2800,"pending_refund_paise":0,"failed_refund_paise":0,"tickets":\(tickets),
         "items":[{"product_id":"\(checkoutProductID)","name_en":"Tomatoes","name_ta":"தக்காளி","quantity":2,"unit_price_paise":2800}]}
+        """
+    }
+
+    @MainActor private static func pilotReceiptResponse() -> String {
+        let tickets = supportRequestID == nil ? "[]" : "[\(supportTicket)]"
+        return """
+        {"order_id":"\(checkoutOrderID)","status":"delivered","created_at":"\(aftercareDate)","kind":"razorpay_live",
+        "subtotal_paise":2800,"delivery_fee_paise":400,"included_tax_paise":90,"additional_tax_paise":125,
+        "paid_total_paise":3325,"currency":"INR","processed_refund_paise":0,"pending_refund_paise":0,
+        "failed_refund_paise":0,"tickets":\(tickets),"items":\(checkoutItems)}
         """
     }
 

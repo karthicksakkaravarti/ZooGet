@@ -155,6 +155,7 @@ internal fun OrdersScreen(
                             orderId = selected.id,
                             language = language,
                             strings = strings,
+                            pilot = store.pilotOrderAftercareEnabled,
                             load = store::loadOrderReceipt,
                             openSupport = store::openOrderSupport,
                         )

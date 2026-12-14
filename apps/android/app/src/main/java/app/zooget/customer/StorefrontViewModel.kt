@@ -120,7 +120,8 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
     internal val canTrySampleTracking: Boolean
         get() = signedInOwner != null && account?.stagingEmailSignInEnabled == true
     internal val orderAftercareEnabled: Boolean
-        get() = signedInOwner != null && checkoutClient?.stagingAftercareEnabled == true
+        get() = signedInOwner != null && checkoutClient?.orderAftercareEnabled == true
+    internal val pilotOrderAftercareEnabled: Boolean get() = checkoutClient?.pilotAftercareEnabled == true
     internal val access: StorefrontAccess get() = storefront.accessFor(account?.state)
     internal val deliveryAddressEnabled: Boolean get() = checkoutClient?.deliveryAddressEnabled == true
     internal val pilotQuoteEnabled: Boolean get() = checkoutClient?.pilotQuoteEnabled == true

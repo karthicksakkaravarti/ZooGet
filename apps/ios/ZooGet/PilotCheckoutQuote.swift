@@ -53,14 +53,23 @@ struct PilotCheckoutQuote: Decodable, Equatable {
         expiresAt = try Self.timestamp(from: fields, key: .expiresAt)
         acceptedAt = try fields.decodeNil(forKey: .acceptedAt) ? nil : Self.timestamp(from: fields, key: .acceptedAt)
 
-        let amounts = [merchandisePaise, deliveryFeePaise, includedTaxPaise, additionalTaxPaise, payablePaise]
-        guard amounts.allSatisfy({ (0...Self.maximumPaise).contains($0) }), merchandisePaise > 0,
-              currency == "INR", payablePaise >= 100,
-              includedTaxPaise <= merchandisePaise + deliveryFeePaise,
-              payablePaise == merchandisePaise + deliveryFeePaise + additionalTaxPaise,
+        guard Self.hasValidPricing(
+            merchandisePaise: merchandisePaise, deliveryFeePaise: deliveryFeePaise, includedTaxPaise: includedTaxPaise,
+            additionalTaxPaise: additionalTaxPaise, payablePaise: payablePaise, currency: currency
+        ),
               acceptedAt.map({ $0 < expiresAt }) ?? true else {
             throw DecodingError.dataCorruptedError(forKey: .payablePaise, in: fields, debugDescription: "Invalid checkout quote")
         }
+    }
+
+    static func hasValidPricing(
+        merchandisePaise: Int, deliveryFeePaise: Int, includedTaxPaise: Int,
+        additionalTaxPaise: Int, payablePaise: Int, currency: String
+    ) -> Bool {
+        let amounts = [merchandisePaise, deliveryFeePaise, includedTaxPaise, additionalTaxPaise, payablePaise]
+        return amounts.allSatisfy { (0...Self.maximumPaise).contains($0) } && merchandisePaise > 0 &&
+            currency == "INR" && payablePaise >= 100 && includedTaxPaise <= merchandisePaise + deliveryFeePaise &&
+            payablePaise == merchandisePaise + deliveryFeePaise + additionalTaxPaise
     }
 
     private static func timestamp(from fields: KeyedDecodingContainer<CodingKeys>, key: CodingKeys) throws -> Date {

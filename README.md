@@ -171,6 +171,10 @@ For a Razorpay Test Mode entry, choose **Verify with Razorpay**. The check reads
 
 Apply `20261210001500_staging_order_aftercare.sql` to ZooGet staging. A signed-in customer can open the original receipt and create a support case from a completed staging checkout, including a cancelled order. The receipt lists the saved items, original order total, test refunds, and real charge of ₹0.
 
+Migration `20261210003300_production_pilot_order_aftercare.sql` adds paid-pilot receipts and support for verified orders in the approved Ramanathapuram city-center deployment. Buyers can view the saved item lines, delivery fee, included and additional tax, and the amount captured for the accepted quote. They can open a categorized support case and check its status. Receipts and support remain available to the owner during intake pauses or after invite revocation. Active hub admins can review and resolve cases from **Order support** in Hub Operations. Opening or resolving a case does not change inventory or initiate a refund.
+
+Use `NEXT_PUBLIC_ENABLE_PILOT_ORDER_AFTERCARE=true` for the approved web build, `EXPO_PUBLIC_ENABLE_PILOT_ORDER_AFTERCARE=1` for Expo, or `ZOOGET_ENABLE_PILOT_ORDER_AFTERCARE=1` for native iOS or Android. Each switch requires the exact approved pilot Supabase origin already used for quotes. Leave the switches off on staging. The receipt uses the original verified capture. Paid cancellations and order refunds require an approved policy and independently verified refund evidence.
+
 In [Hub Operations](https://zoo-get.vercel.app/operations), open **Order support** as a hub admin. Use the order and case references to review the issue. Mark the case resolved after handling it, then verify the new status after refreshing the customer receipt. Payment adjustments use the existing refund workflows. [iPhone test steps](docs/native-apps.md#verify-a-staging-receipt-and-support-case)
 
 ### Staging checkout pause and reopen

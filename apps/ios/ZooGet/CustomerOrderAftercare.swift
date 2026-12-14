@@ -2,6 +2,7 @@ import Foundation
 
 enum CustomerOrderAftercareError: String, Error {
     case forbidden, unavailable
+    case disabled = "aftercare_disabled"
     case invalidRequest = "invalid_request"
     case requestConflict = "request_conflict"
     case ticketAlreadyOpen = "ticket_already_open"
@@ -55,6 +56,14 @@ struct CustomerOrderReceipt: Decodable {
     enum Kind: String, Decodable {
         case sandbox
         case razorpayTest = "razorpay_test"
+        case razorpayLive = "razorpay_live"
+    }
+
+    struct PilotPayment {
+        let deliveryFeePaise: Int
+        let includedTaxPaise: Int
+        let additionalTaxPaise: Int
+        let paidTotalPaise: Int
     }
 
     let orderID: UUID
@@ -63,6 +72,7 @@ struct CustomerOrderReceipt: Decodable {
     let kind: Kind
     let subtotalPaise: Int
     let items: [CheckoutReservation.Item]
+    let pilotPayment: PilotPayment?
     let processedRefundPaise: Int
     let pendingRefundPaise: Int
     let failedRefundPaise: Int
@@ -73,6 +83,11 @@ struct CustomerOrderReceipt: Decodable {
         case createdAt = "created_at"
         case status, kind, items, tickets
         case subtotalPaise = "subtotal_paise"
+        case deliveryFeePaise = "delivery_fee_paise"
+        case includedTaxPaise = "included_tax_paise"
+        case additionalTaxPaise = "additional_tax_paise"
+        case paidTotalPaise = "paid_total_paise"
+        case currency
         case processedRefundPaise = "processed_refund_paise"
         case pendingRefundPaise = "pending_refund_paise"
         case failedRefundPaise = "failed_refund_paise"
@@ -81,13 +96,35 @@ struct CustomerOrderReceipt: Decodable {
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         let id = try fields.decode(UUID.self, forKey: .orderID)
+        let kind = try fields.decode(Kind.self, forKey: .kind)
         let subtotal = try fields.decode(Int.self, forKey: .subtotalPaise)
         let lines = try fields.decode([CheckoutReservation.Item].self, forKey: .items)
-        guard subtotal >= 100, CustomerOrder.hasValidItemTotals(lines, subtotal: subtotal) else {
+        guard subtotal >= (kind == .razorpayLive ? 1 : 100),
+              CustomerOrder.hasValidItemTotals(lines, subtotal: subtotal) else {
             throw DecodingError.dataCorruptedError(forKey: .items, in: fields, debugDescription: "Invalid receipt totals")
         }
 
-        let kind = try fields.decode(Kind.self, forKey: .kind)
+        if kind == .razorpayLive {
+            let payment = try PilotPayment(
+                deliveryFeePaise: fields.decode(Int.self, forKey: .deliveryFeePaise),
+                includedTaxPaise: fields.decode(Int.self, forKey: .includedTaxPaise),
+                additionalTaxPaise: fields.decode(Int.self, forKey: .additionalTaxPaise),
+                paidTotalPaise: fields.decode(Int.self, forKey: .paidTotalPaise)
+            )
+            let currency = try fields.decode(String.self, forKey: .currency)
+            guard PilotCheckoutQuote.hasValidPricing(
+                merchandisePaise: subtotal, deliveryFeePaise: payment.deliveryFeePaise,
+                includedTaxPaise: payment.includedTaxPaise, additionalTaxPaise: payment.additionalTaxPaise,
+                payablePaise: payment.paidTotalPaise, currency: currency
+            ) else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .paidTotalPaise, in: fields, debugDescription: "Invalid pilot receipt payment"
+                )
+            }
+            pilotPayment = payment
+        } else {
+            pilotPayment = nil
+        }
         let processed = try fields.decode(Int.self, forKey: .processedRefundPaise)
         let pending = try fields.decode(Int.self, forKey: .pendingRefundPaise)
         let failed = try fields.decode(Int.self, forKey: .failedRefundPaise)

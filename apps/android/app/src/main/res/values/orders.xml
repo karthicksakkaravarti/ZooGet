@@ -39,6 +39,9 @@
     <string name="order_receipt_failed">Couldn’t load the receipt.</string>
     <string name="order_receipt_sandbox">No-charge sandbox receipt</string>
     <string name="order_receipt_razorpay">Razorpay Test Mode receipt</string>
+    <string name="order_receipt_paid">Razorpay payment receipt</string>
+    <string name="order_receipt_paid_unavailable">A payment receipt is unavailable for this order.</string>
+    <string name="order_receipt_paid_total">Total paid</string>
     <string name="order_receipt_total">Original test order total</string>
     <string name="order_receipt_charge">Real charge</string>
     <string name="order_receipt_processed">Processed test refunds</string>

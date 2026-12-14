@@ -39,6 +39,9 @@
     <string name="order_receipt_failed">ரசீதை ஏற்ற முடியவில்லை.</string>
     <string name="order_receipt_sandbox">கட்டணமில்லா சோதனை ரசீது</string>
     <string name="order_receipt_razorpay">Razorpay சோதனை ரசீது</string>
+    <string name="order_receipt_paid">Razorpay கட்டண ரசீது</string>
+    <string name="order_receipt_paid_unavailable">இந்த ஆர்டருக்கான கட்டண ரசீது கிடைக்கவில்லை.</string>
+    <string name="order_receipt_paid_total">செலுத்திய மொத்தம்</string>
     <string name="order_receipt_total">ஆரம்பச் சோதனை ஆர்டர் மொத்தம்</string>
     <string name="order_receipt_charge">உண்மையான கட்டணம்</string>
     <string name="order_receipt_processed">திருப்பிய சோதனைத் தொகை</string>

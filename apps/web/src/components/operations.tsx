@@ -31,14 +31,17 @@ const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
 const pilotProjectUrl = process.env.NEXT_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL;
 const pilotPaymentExceptionsEnabled = isPilotCheckoutQuoteEnabled(url, pilotProjectUrl);
 const pilotSettlementsEnabled = pilotPaymentExceptionsEnabled && process.env.NEXT_PUBLIC_ENABLE_RAZORPAY_PILOT_SETTLEMENTS === "true";
+const pilotAftercareEnabled = pilotPaymentExceptionsEnabled && process.env.NEXT_PUBLIC_ENABLE_PILOT_ORDER_AFTERCARE === "true";
 const client = url && publishableKey ? createStorefrontClient({
-  url, publishableKey, pilotSettlementProjectUrl: pilotSettlementsEnabled ? pilotProjectUrl : undefined
+  url, publishableKey, pilotSettlementProjectUrl: pilotSettlementsEnabled ? pilotProjectUrl : undefined,
+  pilotOrderAftercareProjectUrl: pilotAftercareEnabled ? pilotProjectUrl : undefined
 }) : null;
 const authClient = url && publishableKey ? createClient(url, publishableKey, {
   auth: { storageKey: "zooget-staff-auth", persistSession: false, detectSessionInUrl: false }
 }) : null;
 const hubSlug = "ramanathapuram-city-center";
 const isStaging = url?.replace(/\/$/, "") === "https://ylmsejecbgavymaqscjt.supabase.co";
+const orderSupportEnabled = isStaging || pilotAftercareEnabled;
 const allowStaffEmail = process.env.NEXT_PUBLIC_ENABLE_STAGING_STAFF_EMAIL === "true" &&
   (isStaging ||
     (process.env.NODE_ENV === "development" && /^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/?$/.test(url ?? "")));
@@ -411,7 +414,7 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         setSection("pilotPaymentExceptions");
         document.getElementById("staff-section-pilotPaymentExceptions")?.focus();
       }} />;
-  } else if (access === "admin" && isStaging && section === "orderSupport") {
+  } else if (access === "admin" && orderSupportEnabled && section === "orderSupport") {
     content = <OrderSupportQueue storefront={storefront} accessToken={session.access_token} language={language} />;
   } else if (access === "admin" && isStaging && section === "stockDiscrepancies") {
     content = <StockDiscrepancies storefront={storefront} accessToken={session.access_token} language={language} />;
@@ -444,7 +447,7 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         }}>{pilotPaymentCopy[language].title}</button>}
       {pilotSettlementsEnabled && <button type="button" className="quiet" aria-pressed={section === "pilotSettlements"}
         onClick={() => setSection("pilotSettlements")}>{pilotSettlementCopy[language].title}</button>}
-      {isStaging && <button id="staff-section-orderSupport" type="button" className="quiet" aria-pressed={section === "orderSupport"}
+      {orderSupportEnabled && <button id="staff-section-orderSupport" type="button" className="quiet" aria-pressed={section === "orderSupport"}
         onClick={() => setSection("orderSupport")}>{orderAftercareCopy[language].support}</button>}
       {isStaging && <button id="staff-section-stockDiscrepancies" type="button" className="quiet" aria-pressed={section === "stockDiscrepancies"}
         onClick={() => setSection("stockDiscrepancies")}>{stockDiscrepancyCopy[language].title}</button>}

@@ -55,6 +55,7 @@ internal fun OrderAftercareCard(
     orderId: UUID,
     language: Language,
     strings: Resources,
+    pilot: Boolean,
     load: suspend (UUID) -> OrderReceipt?,
     openSupport: suspend (OrderSupportRequest) -> OrderSupportTicket,
 ) {
@@ -100,7 +101,10 @@ internal fun OrderAftercareCard(
             val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             when (val result = display) {
                 ReceiptDisplay.Loading -> Text(strings.getString(R.string.order_receipt_loading), live, color = Muted)
-                ReceiptDisplay.Unavailable -> Text(strings.getString(R.string.order_receipt_unavailable), live, color = Muted)
+                ReceiptDisplay.Unavailable -> Text(
+                    strings.getString(if (pilot) R.string.order_receipt_paid_unavailable else R.string.order_receipt_unavailable),
+                    live, color = Muted,
+                )
                 ReceiptDisplay.Failed -> {
                     Text(strings.getString(R.string.order_receipt_failed), live, color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = { revision++ }) { Text(strings.getString(R.string.try_again)) }
@@ -114,8 +118,17 @@ internal fun OrderAftercareCard(
                     Text(strings.getString(receipt.kind.messageId), fontWeight = FontWeight.SemiBold)
                     Text(strings.getString(R.string.order_reference, receipt.order.shortReference()), color = Muted)
                     Text(dateFormat.format(receipt.order.createdAt), color = Muted)
-                    ReceiptAmount(strings.getString(R.string.order_receipt_total), formatPrice(receipt.order.subtotalPaise, language))
-                    ReceiptAmount(strings.getString(R.string.order_receipt_charge), formatPrice(0, language))
+                    val paidAmounts = receipt.pilotAmounts
+                    if (paidAmounts != null) {
+                        ReceiptAmount(strings.getString(R.string.order_subtotal), formatPrice(receipt.order.subtotalPaise, language))
+                        ReceiptAmount(strings.getString(R.string.pilot_quote_delivery), formatPrice(paidAmounts.deliveryFeePaise, language))
+                        ReceiptAmount(strings.getString(R.string.pilot_quote_tax_included), formatPrice(paidAmounts.includedTaxPaise, language))
+                        ReceiptAmount(strings.getString(R.string.pilot_quote_tax_additional), formatPrice(paidAmounts.additionalTaxPaise, language))
+                        ReceiptAmount(strings.getString(R.string.order_receipt_paid_total), formatPrice(paidAmounts.paidTotalPaise, language))
+                    } else {
+                        ReceiptAmount(strings.getString(R.string.order_receipt_total), formatPrice(receipt.order.subtotalPaise, language))
+                        ReceiptAmount(strings.getString(R.string.order_receipt_charge), formatPrice(0, language))
+                    }
                     val refunds = listOf(
                         R.string.order_receipt_processed to receipt.processedRefundPaise,
                         R.string.order_receipt_pending to receipt.pendingRefundPaise,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { formatPrice, OrderAftercareError, orderSupportCategories, type Language, type OrderReceipt, type OrderSupportCategory,
+import { formatPrice, OrderAftercareError, orderSupportCategories, pilotCheckoutQuoteCopy, type Language, type OrderReceipt, type OrderSupportCategory,
   type OrderSupportRequest, type OrderSupportTicket } from "@zooget/core";
 import { copy } from "./copy";
 
@@ -10,6 +10,8 @@ export const orderAftercareCopy = {
     open: "View receipt and support", receipt: "Order receipt", support: "Order support", unavailable: "This receipt is unavailable.",
     back: "Back to orders", refresh: "Refresh receipt", sandbox: "No-charge sandbox", razorpay_test: "Razorpay Test Mode",
     cancelled: "Cancelled", originalTotal: "Original order total", realCharge: "Real charge", processed: "Processed test refunds",
+    razorpay_live: "Paid via Razorpay", paidTotal: "Amount paid", paidProcessed: "Processed refunds",
+    paidPending: "Pending refunds", paidFailed: "Failed refunds", paidAftercareDisabled: "Order support is unavailable.",
     pending: "Pending test refunds", failed: "Failed test refunds", case: "Support case", order: "Order", reason: "Issue",
     choose: "Choose an issue", submit: "Open support case", retry: "Retry this request", created: "Support case opened.",
     issue: { missing_or_damaged: "Items missing or damaged", delivery: "Delivery issue", payment: "Payment or refund", other: "Other order issue" },
@@ -26,6 +28,9 @@ export const orderAftercareCopy = {
     open: "ரசீதையும் உதவியையும் பார்", receipt: "ஆர்டர் ரசீது", support: "ஆர்டர் உதவி", unavailable: "இந்த ரசீது கிடைக்கவில்லை.",
     back: "ஆர்டர்களுக்குத் திரும்பு", refresh: "ரசீதைப் புதுப்பி", sandbox: "கட்டணமில்லா சோதனை", razorpay_test: "Razorpay சோதனை",
     cancelled: "ரத்து செய்யப்பட்டது", originalTotal: "ஆர்டரின் அசல் மொத்தம்", realCharge: "உண்மைக் கட்டணம்",
+    razorpay_live: "Razorpay மூலம் செலுத்தப்பட்டது", paidTotal: "செலுத்திய தொகை", paidProcessed: "திருப்பிய தொகை",
+    paidPending: "நிலுவையிலுள்ள திருப்புத் தொகை", paidFailed: "தோல்வியுற்ற திருப்புத் தொகை",
+    paidAftercareDisabled: "ஆர்டருக்கான உதவி கிடைக்கவில்லை.",
     processed: "முடிந்த சோதனைத் திருப்புத் தொகைகள்", pending: "நிலுவையிலுள்ள சோதனைத் திருப்புத் தொகைகள்",
     failed: "தோல்வியுற்ற சோதனைத் திருப்புத் தொகைகள்", case: "உதவிக் கோரிக்கை", order: "ஆர்டர்", reason: "சிக்கல்",
     choose: "சிக்கலைத் தேர்ந்தெடுக்கவும்", submit: "உதவிக் கோரிக்கையைத் தொடங்கு", retry: "இதே கோரிக்கையை மீண்டும் முயல்",
@@ -116,6 +121,8 @@ export function OrderAftercare({ orderId, actions, language }: {
   }
 
   const { receipt } = detail;
+  const breakdown = pilotCheckoutQuoteCopy[language];
+  const paid = receipt.kind === "razorpay_live";
   const available = orderSupportCategories.filter(issue =>
     !receipt.tickets.some(ticket => ticket.status === "open" && ticket.category === issue));
   const date = new Intl.DateTimeFormat(language === "ta" ? "ta-IN" : "en-IN", {
@@ -135,11 +142,19 @@ export function OrderAftercare({ orderId, actions, language }: {
         <strong>{price(item.unitPricePaise * item.quantity)}</strong>
       </li>)}</ul>
       <dl className="operation-drop-off">
-        <div><dt>{labels.originalTotal}</dt><dd>{price(receipt.subtotalPaise)}</dd></div>
-        <div><dt>{labels.realCharge}</dt><dd>{price(0)}</dd></div>
-        {receipt.processedRefundPaise > 0 && <div><dt>{labels.processed}</dt><dd>{price(receipt.processedRefundPaise)}</dd></div>}
-        {receipt.pendingRefundPaise > 0 && <div><dt>{labels.pending}</dt><dd>{price(receipt.pendingRefundPaise)}</dd></div>}
-        {receipt.failedRefundPaise > 0 && <div><dt>{labels.failed}</dt><dd>{price(receipt.failedRefundPaise)}</dd></div>}
+        {paid ? <>
+          <div><dt>{breakdown.merchandise}</dt><dd>{price(receipt.subtotalPaise)}</dd></div>
+          <div><dt>{breakdown.deliveryFee}</dt><dd>{price(receipt.deliveryFeePaise)}</dd></div>
+          {receipt.includedTaxPaise > 0 && <div><dt>{breakdown.includedTax}</dt><dd>{price(receipt.includedTaxPaise)}</dd></div>}
+          <div><dt>{breakdown.additionalTax}</dt><dd>{price(receipt.additionalTaxPaise)}</dd></div>
+          <div><dt>{labels.paidTotal}</dt><dd><strong>{price(receipt.paidTotalPaise)}</strong></dd></div>
+        </> : <>
+          <div><dt>{labels.originalTotal}</dt><dd>{price(receipt.subtotalPaise)}</dd></div>
+          <div><dt>{labels.realCharge}</dt><dd>{price(0)}</dd></div>
+        </>}
+        {receipt.processedRefundPaise > 0 && <div><dt>{paid ? labels.paidProcessed : labels.processed}</dt><dd>{price(receipt.processedRefundPaise)}</dd></div>}
+        {receipt.pendingRefundPaise > 0 && <div><dt>{paid ? labels.paidPending : labels.pending}</dt><dd>{price(receipt.pendingRefundPaise)}</dd></div>}
+        {receipt.failedRefundPaise > 0 && <div><dt>{paid ? labels.paidFailed : labels.failed}</dt><dd>{price(receipt.failedRefundPaise)}</dd></div>}
       </dl>
     </section>
     <section aria-label={labels.support} className="operation-card">
@@ -149,7 +164,9 @@ export function OrderAftercare({ orderId, actions, language }: {
         <span>{labels.issue[ticket.category]} · {labels.status[ticket.status]}</span>
       </li>)}</ul>}
       {notice === "created" && <p role="status">{labels.created}</p>}
-      {notice && notice !== "created" && <p className="error" role="alert">{labels.errors[notice]}</p>}
+      {notice && notice !== "created" && <p className="error" role="alert">
+        {notice === "aftercare_disabled" && paid ? labels.paidAftercareDisabled : labels.errors[notice]}
+      </p>}
       {(available.length > 0 || pending.current) && <form className="operation-form" onSubmit={submit}>
         <label>{labels.reason}
           <select name="issue" value={category} disabled={saving || Boolean(pending.current)} required onChange={event => {

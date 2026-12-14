@@ -1,5 +1,5 @@
 import {
-  formatPrice, OrderAftercareError, type createStorefrontClient, type Language, type OrderReceipt,
+  formatPrice, OrderAftercareError, pilotCheckoutQuoteCopy, type createStorefrontClient, type Language, type OrderReceipt,
   type OrderSupportCategory, type OrderSupportRequest,
 } from '@zooget/core';
 import { randomUUID } from 'expo-crypto';
@@ -14,6 +14,7 @@ type Props = {
   storefront: ReturnType<typeof createStorefrontClient>;
   accessToken: string;
   language: Language;
+  pilot: boolean;
 };
 type Result = { kind: 'loading' | 'error' | 'unavailable' } | { kind: 'ready'; receipt: OrderReceipt };
 type Notice = 'submitted' | 'requestError' | 'retry' | 'alreadyOpen';
@@ -27,9 +28,10 @@ const dates = {
   ta: new Intl.DateTimeFormat('ta-IN', dateOptions),
 };
 
-export function OrderAftercareDetails({ orderId, storefront, accessToken, language }: Props) {
+export function OrderAftercareDetails({ orderId, storefront, accessToken, language, pilot }: Props) {
   const t = copy[language];
   const labels = t.aftercare;
+  const breakdown = pilotCheckoutQuoteCopy[language];
   const [result, setResult] = useState<Result>({ kind: 'loading' });
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<OrderSupportCategory>();
@@ -113,7 +115,9 @@ export function OrderAftercareDetails({ orderId, storefront, accessToken, langua
         </View>
       ) : (
         <>
-          <Text accessibilityRole="alert" style={common.error}>{result.kind === 'unavailable' ? labels.unavailable : labels.failed}</Text>
+          <Text accessibilityRole="alert" style={common.error}>
+            {result.kind === 'unavailable' ? (pilot ? labels.paidUnavailable : labels.unavailable) : labels.failed}
+          </Text>
           <Pressable accessibilityRole="button" style={common.quietButton} onPress={refresh}>
             <Text style={common.quietButtonText}>{t.tryAgain}</Text>
           </Pressable>
@@ -122,6 +126,7 @@ export function OrderAftercareDetails({ orderId, storefront, accessToken, langua
     </View>
   );
 
+  const paid = receipt.kind === 'razorpay_live';
   return (
     <ScrollView contentContainerStyle={common.sheetContent}>
       <View style={styles.card}>
@@ -136,11 +141,23 @@ export function OrderAftercareDetails({ orderId, storefront, accessToken, langua
           />
         ))}
         <View style={styles.amounts}>
-          <ValueLine label={labels.total} value={formatPrice(receipt.subtotalPaise, language)} />
-          <ValueLine label={labels.charged} value={formatPrice(0, language)} />
-          {receipt.processedRefundPaise > 0 && <ValueLine label={labels.processed} value={formatPrice(receipt.processedRefundPaise, language)} />}
-          {receipt.pendingRefundPaise > 0 && <ValueLine label={labels.pending} value={formatPrice(receipt.pendingRefundPaise, language)} />}
-          {receipt.failedRefundPaise > 0 && <ValueLine label={labels.refundFailed} value={formatPrice(receipt.failedRefundPaise, language)} />}
+          {paid ? <>
+            <ValueLine label={breakdown.merchandise} value={formatPrice(receipt.subtotalPaise, language)} />
+            <ValueLine label={breakdown.deliveryFee} value={formatPrice(receipt.deliveryFeePaise, language)} />
+            {receipt.includedTaxPaise > 0 &&
+              <ValueLine label={breakdown.includedTax} value={formatPrice(receipt.includedTaxPaise, language)} />}
+            <ValueLine label={breakdown.additionalTax} value={formatPrice(receipt.additionalTaxPaise, language)} />
+            <ValueLine label={labels.paidTotal} value={formatPrice(receipt.paidTotalPaise, language)} />
+          </> : <>
+            <ValueLine label={labels.total} value={formatPrice(receipt.subtotalPaise, language)} />
+            <ValueLine label={labels.charged} value={formatPrice(0, language)} />
+          </>}
+          {receipt.processedRefundPaise > 0 &&
+            <ValueLine label={paid ? labels.paidProcessed : labels.processed} value={formatPrice(receipt.processedRefundPaise, language)} />}
+          {receipt.pendingRefundPaise > 0 &&
+            <ValueLine label={paid ? labels.paidPending : labels.pending} value={formatPrice(receipt.pendingRefundPaise, language)} />}
+          {receipt.failedRefundPaise > 0 &&
+            <ValueLine label={paid ? labels.paidFailed : labels.refundFailed} value={formatPrice(receipt.failedRefundPaise, language)} />}
         </View>
       </View>
 

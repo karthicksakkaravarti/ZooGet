@@ -123,6 +123,7 @@ internal class SandboxOrderRejected(val failure: SandboxOrderFailure) : Exceptio
 internal enum class ReceiptKind(val backendValue: String, val messageId: Int) {
     Sandbox("sandbox", R.string.order_receipt_sandbox),
     RazorpayTest("razorpay_test", R.string.order_receipt_razorpay),
+    RazorpayLive("razorpay_live", R.string.order_receipt_paid),
 }
 
 internal enum class OrderSupportCategory(val backendValue: String, val messageId: Int) {
@@ -152,6 +153,14 @@ internal data class OrderReceipt(
     val pendingRefundPaise: Long,
     val failedRefundPaise: Long,
     val tickets: List<OrderSupportTicket>,
+    val pilotAmounts: PilotReceiptAmounts? = null,
+)
+
+internal data class PilotReceiptAmounts(
+    val deliveryFeePaise: Long,
+    val includedTaxPaise: Long,
+    val additionalTaxPaise: Long,
+    val paidTotalPaise: Long,
 )
 
 internal data class OrderSupportRequest(
@@ -172,13 +181,16 @@ internal class OrderSupportRejected(val failure: OrderSupportFailure) : Exceptio
 internal data class StorefrontReply(val status: Int, val body: String)
 
 internal class CheckoutClient(
-    val stagingAftercareEnabled: Boolean = false,
+    private val stagingAftercareEnabled: Boolean = false,
     val deliveryAddressEnabled: Boolean = false,
     private val postSandbox: (suspend (body: JSONObject, accessToken: String) -> StorefrontReply)? = null,
     val pilotQuoteEnabled: Boolean = false,
+    val pilotAftercareEnabled: Boolean = false,
     private val post: suspend (name: String, body: JSONObject, accessToken: String) -> StorefrontReply,
 ) {
+    val orderAftercareEnabled: Boolean get() = stagingAftercareEnabled || pilotAftercareEnabled
     val stagingTestCheckoutEnabled: Boolean get() = !pilotQuoteEnabled && deliveryAddressEnabled && postSandbox != null
+    private val openSupportRpc = if (pilotAftercareEnabled) "customer_open_pilot_order_support_v1" else "customer_open_order_support_v1"
 
     suspend fun reserve(request: CheckoutRequest, accessToken: String): CheckoutReservation {
         val (location, quantities, requestId, requestedAddress) = request
@@ -273,13 +285,13 @@ internal class CheckoutClient(
     }
 
     suspend fun orders(accessToken: String): List<CustomerOrder> {
-        val name = if (stagingAftercareEnabled) "customer_orders_v4" else "customer_orders_v2"
+        val name = if (orderAftercareEnabled) "customer_orders_v4" else "customer_orders_v2"
         val rows = JSONArray(call(name, JSONObject(), accessToken))
         require(rows.length() <= 25)
         val orders = List(rows.length()) { index ->
             val row = rows.getJSONObject(index)
             row.requiredUUID("reservation_id")
-            parseOrder(row).also { require(stagingAftercareEnabled || it.status != CustomerOrderStatus.Cancelled) }
+            parseOrder(row).also { require(orderAftercareEnabled || it.status != CustomerOrderStatus.Cancelled) }
         }
         require(orders.distinctBy { it.id }.size == orders.size)
         return orders
@@ -294,14 +306,17 @@ internal class CheckoutClient(
     }
 
     suspend fun orderReceipt(orderId: UUID, accessToken: String): OrderReceipt? {
-        check(stagingAftercareEnabled)
+        check(orderAftercareEnabled)
         val body = JSONObject().put("p_order_id", orderId.toString())
-        val response = call("customer_order_receipt_v1", body, accessToken).trim()
+        val name = if (pilotAftercareEnabled) "customer_pilot_order_receipt_v1" else "customer_order_receipt_v1"
+        val response = call(name, body, accessToken).trim()
         if (response == "null") return null
         val row = JSONObject(response)
         val order = parseOrder(row)
         require(order.id == orderId)
         val kind = ReceiptKind.entries.single { it.backendValue == row.opt("kind") }
+        require(pilotAftercareEnabled == (kind == ReceiptKind.RazorpayLive))
+        val pilotAmounts = if (pilotAftercareEnabled) parsePilotReceiptAmounts(row, order.subtotalPaise) else null
         val tickets = row.getJSONArray("tickets").let { items ->
             List(items.length()) { index -> parseSupportTicket(items.getJSONObject(index), orderId) }
         }
@@ -310,17 +325,17 @@ internal class CheckoutClient(
         val pending = row.requiredInteger("pending_refund_paise")
         val failed = row.requiredInteger("failed_refund_paise")
         require(processed in 0..order.subtotalPaise && pending in 0..(order.subtotalPaise - processed) && failed >= 0)
-        require(kind != ReceiptKind.Sandbox || (processed == 0L && pending == 0L && failed == 0L))
-        return OrderReceipt(order, kind, processed, pending, failed, tickets)
+        require(kind == ReceiptKind.RazorpayTest || (processed == 0L && pending == 0L && failed == 0L))
+        return OrderReceipt(order, kind, processed, pending, failed, tickets, pilotAmounts)
     }
 
     suspend fun openOrderSupport(request: OrderSupportRequest, accessToken: String): OrderSupportTicket {
-        check(stagingAftercareEnabled)
+        check(orderAftercareEnabled)
         val body = JSONObject()
             .put("p_order_id", request.orderId.toString())
             .put("p_category", request.category.backendValue)
             .put("p_request_id", request.id.toString())
-        val rows = JSONArray(call("customer_open_order_support_v1", body, accessToken))
+        val rows = JSONArray(call(openSupportRpc, body, accessToken))
         require(rows.length() == 1)
         return parseSupportTicket(rows.getJSONObject(0), request.orderId).also {
             require(it.category == request.category)
@@ -334,9 +349,10 @@ internal class CheckoutClient(
 
         val response = runCatching { JSONObject(reply.body) }.getOrNull()
         val code = response?.opt("code")
+        if (name == openSupportRpc && code == "42501") throw OrderSupportRejected(OrderSupportFailure.Forbidden)
         if (code == "P0001") {
             val message = response.opt("message")
-            if (name == "customer_open_order_support_v1") {
+            if (name == openSupportRpc) {
                 OrderSupportFailure.entries.firstOrNull { it.backendCode == message }?.let {
                     throw OrderSupportRejected(it)
                 }
@@ -353,6 +369,18 @@ internal class CheckoutClient(
 private val uuidPattern = Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 private val quotedDeliveryPin = Regex("\"([0-9]{6})\"")
 private const val MaxQuotePaise = 9_007_199_254_740_991L
+
+private fun parsePilotReceiptAmounts(row: JSONObject, subtotal: Long): PilotReceiptAmounts {
+    val deliveryFee = row.requiredInteger("delivery_fee_paise")
+    val includedTax = row.requiredInteger("included_tax_paise")
+    val additionalTax = row.requiredInteger("additional_tax_paise")
+    val paidTotal = row.requiredInteger("paid_total_paise")
+    require(row.opt("currency") == "INR" && subtotal in 1..MaxQuotePaise &&
+        deliveryFee in 0..MaxQuotePaise && additionalTax in 0..MaxQuotePaise &&
+        includedTax in 0..(subtotal + deliveryFee) && paidTotal in 100..MaxQuotePaise &&
+        paidTotal == subtotal + deliveryFee + additionalTax)
+    return PilotReceiptAmounts(deliveryFee, includedTax, additionalTax, paidTotal)
+}
 
 private fun parsePilotQuote(row: JSONObject, reservation: CheckoutReservation): PilotCheckoutQuote {
     val reservationId = row.requiredUUID("reservation_id")

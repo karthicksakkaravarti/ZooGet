@@ -32,6 +32,8 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
   const [selectedOrderId, setSelectedOrderId] = useState<string>();
   const pinRequest = useRef(0);
   const loading = result.kind === 'loading';
+  const pilotAftercare = services.kind === 'connected' && services.pilotOrderAftercareEnabled;
+  const aftercareEnabled = services.kind === 'connected' && (services.isStaging || pilotAftercare);
 
   const clearPin = useCallback(() => {
     pinRequest.current += 1;
@@ -53,17 +55,19 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
     if (services.kind !== 'connected') return;
 
     let active = true;
-    const request = services.deliveryAddressEnabled
-      ? services.storefront.getAftercareOrdersWithAddress(accessToken)
-      : services.isStaging
-      ? services.storefront.getAftercareOrders(accessToken)
-      : services.storefront.getOrders(accessToken);
+    const request = aftercareEnabled
+      ? services.deliveryAddressEnabled
+        ? services.storefront.getAftercareOrdersWithAddress(accessToken)
+        : services.storefront.getAftercareOrders(accessToken)
+      : services.deliveryAddressEnabled
+        ? services.storefront.getOrdersWithAddress(accessToken)
+        : services.storefront.getOrders(accessToken);
     request.then(
       (orders) => active && setResult({ kind: 'ready', orders }),
       () => active && setResult({ kind: 'error' }),
     );
     return () => { active = false; };
-  }, [accessToken, loadAttempt]);
+  }, [accessToken, aftercareEnabled, loadAttempt]);
 
   function refresh() {
     if (loading) return;
@@ -103,7 +107,9 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
       <SafeAreaView style={common.sheetBackground}>
         <View style={[common.sheetContent, styles.header]}>
           <View style={common.sheetHeader}>
-            <Text accessibilityRole="header" style={common.title}>{selectedOrderId ? t.aftercare.title : t.orders}</Text>
+            <Text accessibilityRole="header" style={common.title}>
+              {selectedOrderId ? (pilotAftercare ? t.aftercare.paidTitle : t.aftercare.title) : t.orders}
+            </Text>
             <Pressable accessibilityRole="button" onPress={close} style={common.quietButton}>
               <Text style={common.quietButtonText}>{selectedOrderId ? t.orders : t.close}</Text>
             </Pressable>
@@ -119,13 +125,14 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
           </Pressable>}
         </View>
 
-        {selectedOrderId && services.kind === 'connected' && services.isStaging ? (
+        {selectedOrderId && services.kind === 'connected' && aftercareEnabled ? (
           <OrderAftercareDetails
             key={selectedOrderId}
             orderId={selectedOrderId}
             storefront={services.storefront}
             accessToken={accessToken}
             language={language}
+            pilot={pilotAftercare}
           />
         ) : <FlatList
           contentContainerStyle={[common.sheetContent, styles.list]}
@@ -138,7 +145,7 @@ export function OrdersSheet({ language, accessToken, onClose }: Props) {
               pin={pin?.orderId === item.id && pin.accessToken === accessToken ? pin.display : undefined}
               onShowPin={() => showPin(item.id)}
               onHidePin={clearPin}
-              onOpenAftercare={services.kind === 'connected' && services.isStaging ? () => {
+              onOpenAftercare={aftercareEnabled ? () => {
                 clearPin();
                 setSelectedOrderId(item.id);
               } : undefined}

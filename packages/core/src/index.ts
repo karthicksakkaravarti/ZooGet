@@ -319,14 +319,17 @@ export type OrderReceipt = {
   orderId: string;
   createdAt: string;
   status: OrderStatus | "cancelled";
-  kind: "sandbox" | "razorpay_test";
   subtotalPaise: number;
   items: CheckoutReservation["items"];
   processedRefundPaise: number;
   pendingRefundPaise: number;
   failedRefundPaise: number;
   tickets: OrderSupportTicket[];
-};
+} & (
+  { kind: "sandbox" | "razorpay_test" } |
+  { kind: "razorpay_live"; currency: "INR"; deliveryFeePaise: number; includedTaxPaise: number;
+    additionalTaxPaise: number; paidTotalPaise: number }
+);
 export type HubOrderSupport = { tickets: OrderSupportTicket[]; totalCount: number };
 export type OrderAftercareErrorCode = (typeof orderAftercareErrors)[number] | "unknown";
 
@@ -1168,21 +1171,34 @@ function parseSupportTicket(row: unknown): OrderSupportTicket {
     resolvedAt: typeof resolved_at === "string" ? resolved_at : null };
 }
 
-function parseOrderReceipt(row: unknown, orderId: string): OrderReceipt {
+function parseOrderReceipt(row: unknown, orderId: string, pilot: boolean): OrderReceipt {
   if (!isRecord(row)) throw new OrderAftercareError("unknown");
   const { order_id, status, created_at, kind, subtotal_paise, items, processed_refund_paise,
     pending_refund_paise, failed_refund_paise, tickets } = row;
   if (order_id !== orderId || (!isMember(status, orderStatuses) && status !== "cancelled") || !isTimestamp(created_at) ||
-      (kind !== "sandbox" && kind !== "razorpay_test") || !isCount(subtotal_paise) || subtotal_paise < 100 ||
+      (pilot ? kind !== "razorpay_live" : kind !== "sandbox" && kind !== "razorpay_test") ||
+      !isCount(subtotal_paise) || subtotal_paise < (pilot ? 1 : 100) ||
       !isCount(processed_refund_paise) || !isCount(pending_refund_paise) || !isCount(failed_refund_paise) ||
       !Array.isArray(tickets)) throw new OrderAftercareError("unknown");
   const support = tickets.map(parseSupportTicket);
   if (support.some(ticket => ticket.orderId !== orderId) || new Set(support.map(ticket => ticket.ticketId)).size !== support.length) {
     throw new OrderAftercareError("unknown");
   }
-  return { orderId, status, createdAt: created_at, kind, subtotalPaise: subtotal_paise,
+  const base = { orderId, status, createdAt: created_at, subtotalPaise: subtotal_paise,
     items: parseCheckoutItems(items, subtotal_paise), processedRefundPaise: processed_refund_paise,
-    pendingRefundPaise: pending_refund_paise, failedRefundPaise: failed_refund_paise, tickets: support };
+    pendingRefundPaise: pending_refund_paise, failedRefundPaise: failed_refund_paise, tickets: support } as const;
+  if (kind === "sandbox" || kind === "razorpay_test") return { ...base, kind };
+
+  const { currency, delivery_fee_paise, included_tax_paise, additional_tax_paise, paid_total_paise } = row;
+  if (kind !== "razorpay_live" || currency !== "INR" || !isCount(delivery_fee_paise) ||
+      !isCount(included_tax_paise) || !isCount(additional_tax_paise) || !isCount(paid_total_paise) ||
+      paid_total_paise < 100 || subtotal_paise + delivery_fee_paise + additional_tax_paise !== paid_total_paise ||
+      included_tax_paise > subtotal_paise + delivery_fee_paise ||
+      processed_refund_paise + pending_refund_paise > paid_total_paise || failed_refund_paise > paid_total_paise) {
+    throw new OrderAftercareError("unknown");
+  }
+  return { ...base, kind, currency, deliveryFeePaise: delivery_fee_paise, includedTaxPaise: included_tax_paise,
+    additionalTaxPaise: additional_tax_paise, paidTotalPaise: paid_total_paise };
 }
 
 function parseReconciliationEntry(row: unknown): ReconciliationEntry {
@@ -1391,10 +1407,13 @@ function parseItemRefundOrder(row: unknown): ItemRefundOrder {
   return { orderId: order_id, createdAt: created_at, subtotalPaise: subtotal_paise, items, refunds };
 }
 
-export function createStorefrontClient({ url, publishableKey, pilotPaymentProjectUrl, pilotSettlementProjectUrl }: {
+export function createStorefrontClient({ url, publishableKey, pilotPaymentProjectUrl, pilotSettlementProjectUrl,
+  pilotOrderAftercareProjectUrl }: {
   url: string; publishableKey: string; pilotPaymentProjectUrl?: string; pilotSettlementProjectUrl?: string;
+  pilotOrderAftercareProjectUrl?: string;
 }) {
   const base = url.replace(/\/+$/, "");
+  const usePilotOrderAftercare = url === url.trim() && isPilotCheckoutQuoteEnabled(url, pilotOrderAftercareProjectUrl);
 
   async function postJson(path: string, params: Record<string, unknown>, accessToken?: string, timeoutMs = 8_000,
     redirect?: RequestRedirect) {
@@ -1644,13 +1663,17 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     }
   }
 
-  async function orderAftercareRpc(name: string, params: Record<string, unknown>, accessToken: string) {
+  async function orderAftercareRpc(name: string, params: Record<string, unknown>, accessToken: string, pilotName?: string) {
     if (!accessToken) throw new OrderAftercareError("forbidden");
-    if (base !== stagingProjectUrl) throw new OrderAftercareError("aftercare_disabled");
+    const pilot = usePilotOrderAftercare && pilotName !== undefined;
+    if (base !== stagingProjectUrl && !pilot) throw new OrderAftercareError("aftercare_disabled");
     try {
-      const { ok, data } = await postJson(`/rest/v1/rpc/${name}`, params, accessToken);
+      const { ok, status, data } = await postJson(
+        `/rest/v1/rpc/${pilot ? pilotName : name}`, params, accessToken, 8_000, pilot ? "error" : undefined
+      );
       if (ok) return data;
       if (isRecord(data) && data.code === "42501") throw new OrderAftercareError("forbidden");
+      if (pilot && (status === 401 || status === 403)) throw new OrderAftercareError("forbidden");
       const code = isRecord(data) && data.code === "P0001" && isMember(data.message, orderAftercareErrors) ?
         data.message : "unknown";
       throw new OrderAftercareError(code);
@@ -1998,13 +2021,13 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     },
 
     async getAftercareOrders(accessToken: string): Promise<AftercareOrder[]> {
-      const rows = await orderAftercareRpc("customer_orders_v4", {}, accessToken);
+      const rows = await orderAftercareRpc("customer_orders_v4", {}, accessToken, "customer_orders_v4");
       if (!Array.isArray(rows)) throw new OrderAftercareError("unknown");
       return rows.map(parseAftercareOrder);
     },
 
     async getAftercareOrdersWithAddress(accessToken: string): Promise<AftercareOrderWithAddress[]> {
-      const rows = await orderAftercareRpc("customer_orders_v4", {}, accessToken);
+      const rows = await orderAftercareRpc("customer_orders_v4", {}, accessToken, "customer_orders_v4");
       try {
         return parseAddressedOrders(rows, parseAftercareOrder);
       } catch {
@@ -2013,11 +2036,13 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     },
 
     async getOrderReceipt(orderId: string, accessToken: string): Promise<OrderReceipt | null> {
-      if (!uuid.test(orderId)) throw new OrderAftercareError("invalid_request");
-      const row = await orderAftercareRpc("customer_order_receipt_v1", { p_order_id: orderId }, accessToken);
+      if (!isCheckoutQuoteUuid(orderId)) throw new OrderAftercareError("invalid_request");
+      const id = orderId.toLowerCase();
+      const row = await orderAftercareRpc("customer_order_receipt_v1", { p_order_id: id }, accessToken,
+        "customer_pilot_order_receipt_v1");
       if (row === null) return null;
       try {
-        return parseOrderReceipt(row, orderId);
+        return parseOrderReceipt(row, id, usePilotOrderAftercare);
       } catch (error) {
         if (error instanceof OrderAftercareError) throw error;
         throw new OrderAftercareError("unknown");
@@ -2025,21 +2050,23 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     },
 
     async openOrderSupport({ orderId, category, requestId }: OrderSupportRequest, accessToken: string): Promise<OrderSupportTicket> {
-      if (!uuid.test(orderId) || !uuid.test(requestId) || !isMember(category, orderSupportCategories)) {
+      if (!isCheckoutQuoteUuid(orderId) || !isCheckoutQuoteUuid(requestId) || !isMember(category, orderSupportCategories)) {
         throw new OrderAftercareError("invalid_request");
       }
+      const id = orderId.toLowerCase();
       const rows = await orderAftercareRpc("customer_open_order_support_v1", {
-        p_order_id: orderId, p_category: category, p_request_id: requestId
-      }, accessToken);
+        p_order_id: id, p_category: category, p_request_id: requestId.toLowerCase()
+      }, accessToken, "customer_open_pilot_order_support_v1");
       if (!Array.isArray(rows) || rows.length !== 1) throw new OrderAftercareError("unknown");
       const ticket = parseSupportTicket(rows[0]);
-      if (ticket.orderId !== orderId || ticket.category !== category) throw new OrderAftercareError("unknown");
+      if (ticket.orderId !== id || ticket.category !== category) throw new OrderAftercareError("unknown");
       return ticket;
     },
 
     async getHubOrderSupport(offset: number, accessToken: string): Promise<HubOrderSupport> {
       if (!isCount(offset) || offset > 2147483647) throw new OrderAftercareError("invalid_request");
-      const data = await orderAftercareRpc("hub_order_support_v1", { p_hub_slug: cityCenterHubSlug, p_offset: offset }, accessToken);
+      const data = await orderAftercareRpc("hub_order_support_v1", { p_hub_slug: cityCenterHubSlug, p_offset: offset },
+        accessToken, "hub_pilot_order_support_v1");
       if (!isRecord(data) || !Array.isArray(data.tickets) || data.tickets.length > 25 ||
           !isCount(data.total_count) || data.total_count < data.tickets.length) throw new OrderAftercareError("unknown");
       const tickets = data.tickets.map(parseSupportTicket);
@@ -2048,11 +2075,13 @@ export function createStorefrontClient({ url, publishableKey, pilotPaymentProjec
     },
 
     async resolveOrderSupport(ticketId: string, accessToken: string): Promise<OrderSupportTicket> {
-      if (!uuid.test(ticketId)) throw new OrderAftercareError("invalid_request");
-      const rows = await orderAftercareRpc("resolve_order_support_v1", { p_ticket_id: ticketId }, accessToken);
+      if (!isCheckoutQuoteUuid(ticketId)) throw new OrderAftercareError("invalid_request");
+      const id = ticketId.toLowerCase();
+      const rows = await orderAftercareRpc("resolve_order_support_v1", { p_ticket_id: id }, accessToken,
+        "resolve_pilot_order_support_v1");
       if (!Array.isArray(rows) || rows.length !== 1) throw new OrderAftercareError("unknown");
       const ticket = parseSupportTicket(rows[0]);
-      if (ticket.ticketId !== ticketId || ticket.status !== "resolved") throw new OrderAftercareError("unknown");
+      if (ticket.ticketId !== id || ticket.status !== "resolved") throw new OrderAftercareError("unknown");
       return ticket;
     },
 

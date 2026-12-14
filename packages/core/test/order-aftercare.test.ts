@@ -18,6 +18,12 @@ const receipt = { order_id: orderId, created_at: createdAt, status: "cancelled",
   subtotal_paise: 2_500, items: [{ product_id: productId, name_en: "Ponni rice", name_ta: "பொன்னி அரிசி",
     quantity: 1, unit_price_paise: 2_500 }], processed_refund_paise: 2_500, pending_refund_paise: 0,
   failed_refund_paise: 0, tickets: [ticket] };
+const pilotUrl = "https://abcdefghijklmnopqrst.supabase.co";
+const pilot = createStorefrontClient({ url: pilotUrl, publishableKey, pilotOrderAftercareProjectUrl: pilotUrl });
+const paidReceipt = {
+  ...receipt, kind: "razorpay_live", status: "confirmed", processed_refund_paise: 0,
+  currency: "INR", delivery_fee_paise: 350, included_tax_paise: 125, additional_tax_paise: 25, paid_total_paise: 2_875
+};
 
 test("the owner receipt retains original total, refund and ticket status with no private references", async context => {
   const replies = [{ ...receipt, delivery_address: "private", provider_payment_id: "private" }, null,
@@ -81,4 +87,77 @@ test("address-aware aftercare keeps cancelled orders and requires a valid addres
   const [calledUrl, init] = fetcher.mock.calls[0].arguments as unknown as [string, RequestInit];
   assert.equal(calledUrl, url + "/rest/v1/rpc/customer_orders_v4");
   assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${token}`);
+});
+
+test("the paid receipt reads the accepted total only on the exact approved pilot project", async context => {
+  const fetcher = context.mock.method(globalThis, "fetch", async () => Response.json({
+    ...paidReceipt, provider_payment_id: "private_payment", user_id: "private_buyer"
+  }));
+  for (const client of [
+    createStorefrontClient({ url: pilotUrl, publishableKey }),
+    createStorefrontClient({ url: pilotUrl, publishableKey, pilotOrderAftercareProjectUrl: url }),
+    createStorefrontClient({ url: `${pilotUrl}/`, publishableKey, pilotOrderAftercareProjectUrl: pilotUrl })
+  ]) {
+    await assert.rejects(client.getOrderReceipt(orderId, token), { code: "aftercare_disabled" });
+  }
+  assert.equal(fetcher.mock.callCount(), 0);
+
+  const order = await pilot.getOrderReceipt(orderId, token);
+  assert.equal(order?.kind, "razorpay_live");
+  if (order?.kind !== "razorpay_live") assert.fail("Expected a paid pilot receipt");
+  assert.equal(order.subtotalPaise, 2_500);
+  assert.equal(order.deliveryFeePaise, 350);
+  assert.equal(order.includedTaxPaise, 125);
+  assert.equal(order.additionalTaxPaise, 25);
+  assert.equal(order.paidTotalPaise, 2_875);
+  assert.equal(order.currency, "INR");
+  assert(!JSON.stringify(order).includes("private"));
+  const [[path, init]] = fetcher.mock.calls.map(call => call.arguments as unknown as [string, RequestInit]);
+  assert.equal(path, pilotUrl + "/rest/v1/rpc/customer_pilot_order_receipt_v1");
+  assert.equal(init.redirect, "error");
+  assert.deepEqual(JSON.parse(String(init.body)), { p_order_id: orderId });
+  await assert.rejects(store.getOrderReceipt(orderId, token), { code: "unknown" });
+});
+
+test("pilot receipts reject staged, inconsistent and unscoped payment evidence", async context => {
+  const replies = [
+    receipt,
+    { ...paidReceipt, paid_total_paise: 2_500 },
+    { ...paidReceipt, included_tax_paise: 2_851 },
+    { ...paidReceipt, currency: "USD" },
+    { ...paidReceipt, processed_refund_paise: 2_876 },
+    { ...paidReceipt, delivery_fee_paise: -1 },
+    { ...paidReceipt, order_id: productId },
+    { ...paidReceipt, tickets: [{ ...ticket, order_id: productId }] },
+    { ...paidReceipt, subtotal_paise: 50, items: [{ ...receipt.items[0], unit_price_paise: 50 }],
+      included_tax_paise: 10, paid_total_paise: 425 },
+    null
+  ];
+  context.mock.method(globalThis, "fetch", async () => Response.json(replies.shift()));
+  for (let index = 0; index < 8; index += 1) {
+    await assert.rejects(pilot.getOrderReceipt(orderId, token), { code: "unknown" });
+  }
+  assert.equal((await pilot.getOrderReceipt(orderId, token))?.subtotalPaise, 50);
+  assert.equal(await pilot.getOrderReceipt(orderId, token), null);
+});
+
+test("pilot support uses separate endpoints and a stable retry identifier across customer and admin actions", async context => {
+  const order = { ...paidReceipt, reservation_id: requestId, delivery_address: { address_line: "12 Main Road", landmark: "Market" } };
+  const replies = [[order], [ticket], [ticket], { tickets: [ticket], total_count: 1 }, [resolved]];
+  const fetcher = context.mock.method(globalThis, "fetch", async () => Response.json(replies.shift()));
+  const [result] = await pilot.getAftercareOrdersWithAddress(token);
+  assert.deepEqual(result.deliveryAddress, { addressLine: "12 Main Road", landmark: "Market" });
+  const request = { orderId, requestId, category: "delivery" } as const;
+  assert.equal((await pilot.openOrderSupport(request, token)).ticketId, ticketId);
+  assert.equal((await pilot.openOrderSupport(request, token)).ticketId, ticketId);
+  assert.equal((await pilot.getHubOrderSupport(0, token)).totalCount, 1);
+  assert.equal((await pilot.resolveOrderSupport(ticketId, token)).status, "resolved");
+  const calls = fetcher.mock.calls.map(call => call.arguments as unknown as [string, RequestInit]);
+  assert.deepEqual(calls.map(([endpoint]) => endpoint.slice(endpoint.lastIndexOf("/") + 1)), [
+    "customer_orders_v4", "customer_open_pilot_order_support_v1", "customer_open_pilot_order_support_v1",
+    "hub_pilot_order_support_v1", "resolve_pilot_order_support_v1"
+  ]);
+  assert(calls.every(([endpoint, init]) => endpoint.startsWith(pilotUrl + "/") && init.redirect === "error"));
+  assert.deepEqual(JSON.parse(String(calls[1][1].body)), { p_order_id: orderId, p_category: "delivery", p_request_id: requestId });
+  assert.equal(calls[1][1].body, calls[2][1].body);
 });

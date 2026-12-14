@@ -81,6 +81,9 @@ private val hostedSupabaseOrigin = Regex("https://[a-z0-9]{20}\\.supabase\\.co")
 internal fun pilotQuoteAllowed(base: URI, approvedOrigin: String): Boolean =
     hostedSupabaseOrigin.matches(approvedOrigin) && base.toString() == approvedOrigin && !isZooGetStagingOrigin(base)
 
+internal fun pilotAftercareAllowed(base: URI, approvedOrigin: String, optedIn: Boolean): Boolean =
+    optedIn && pilotQuoteAllowed(base, approvedOrigin)
+
 internal fun Storefront.accessFor(account: PhoneAccountState?): StorefrontAccess = when (this) {
     Storefront.Preview -> StorefrontAccess.Shop
     Storefront.Unavailable -> StorefrontAccess.Unavailable
@@ -109,6 +112,9 @@ sealed interface Storefront {
                 deliveryAddressEnabled = addresses || pilotQuote,
                 postSandbox = if (addresses && BuildConfig.ENABLE_STAGING_TEST_CHECKOUT) ::postSandboxOrder else null,
                 pilotQuoteEnabled = pilotQuote,
+                pilotAftercareEnabled = pilotAftercareAllowed(
+                    base, BuildConfig.PILOT_QUOTE_SUPABASE_URL, BuildConfig.ENABLE_PILOT_ORDER_AFTERCARE,
+                ),
                 post = ::postRpc,
             )
         }

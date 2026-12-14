@@ -1,11 +1,13 @@
 package app.zooget.customer
 
+import java.net.URI
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -130,6 +132,105 @@ class CustomerOrdersTest {
         assertEquals(OrderSupportCategory.Delivery, staged.openOrderSupport(request, "fixture-access").category)
     }
 
+    @Test
+    fun pilotAftercareRequiresOptInAndTheExactApprovedNonStagingOrigin() {
+        val pilot = "https://abcdefghijklmnopqrst.supabase.co"
+        val staging = "https://ylmsejecbgavymaqscjt.supabase.co"
+        assertTrue(pilotAftercareAllowed(URI(pilot), pilot, true))
+        assertFalse(pilotAftercareAllowed(URI(pilot), pilot, false))
+        assertFalse(pilotAftercareAllowed(URI(pilot), "", true))
+        assertFalse(pilotAftercareAllowed(URI(pilot), "https://abcdefghijklmnopqrsu.supabase.co", true))
+        assertFalse(pilotAftercareAllowed(URI("$pilot/"), pilot, true))
+        assertFalse(pilotAftercareAllowed(URI(staging), staging, true))
+    }
+
+    @Test
+    fun pilotReceiptsKeepTheMerchandiseSnapshotSeparateFromTheVerifiedInrCharge() = runBlocking {
+        var receiptResponse = paidReceipt().toString()
+        val pilot = CheckoutClient(pilotAftercareEnabled = true) { name, body, token ->
+            assertEquals("fixture-access", token)
+            when (name) {
+                "customer_orders_v4" -> {
+                    assertEquals(0, body.length())
+                    StorefrontReply(200, orders)
+                }
+                "customer_pilot_order_receipt_v1" -> {
+                    assertEquals(1, body.length())
+                    assertEquals(orderId.toString(), body.getString("p_order_id"))
+                    StorefrontReply(200, receiptResponse)
+                }
+                else -> error("Unexpected order RPC: $name")
+            }
+        }
+
+        assertEquals(orderId, pilot.orders("fixture-access").single().id)
+        val receipt = checkNotNull(pilot.orderReceipt(orderId, "fixture-access"))
+        assertEquals(ReceiptKind.RazorpayLive, receipt.kind)
+        assertEquals(5_600L, receipt.order.subtotalPaise)
+        assertEquals(PilotReceiptAmounts(650, 125, 75, 6_325), receipt.pilotAmounts)
+        assertEquals(0L, receipt.processedRefundPaise)
+        assertEquals(OrderSupportStatus.Open, receipt.tickets.single().status)
+        receiptResponse = "null"
+        assertNull(pilot.orderReceipt(orderId, "fixture-access"))
+    }
+
+    @Test
+    fun pilotReceiptRejectsWrongOrderOrModeAndUnverifiedAmounts() = runBlocking {
+        var response = paidReceipt().toString()
+        val pilot = CheckoutClient(pilotAftercareEnabled = true) { _, _, _ -> StorefrontReply(200, response) }
+        val staged = CheckoutClient(stagingAftercareEnabled = true) { _, _, _ -> StorefrontReply(200, response) }
+        assertTrue(runCatching { staged.orderReceipt(orderId, "fixture-access") }.isFailure)
+
+        for ((field, badValue) in listOf(
+            "order_id" to UUID.randomUUID().toString(),
+            "kind" to "razorpay_test",
+            "currency" to "USD",
+            "paid_total_paise" to 5_600,
+            "paid_total_paise" to 6_450,
+            "delivery_fee_paise" to "650",
+            "delivery_fee_paise" to Long.MAX_VALUE,
+            "included_tax_paise" to 6_251,
+            "additional_tax_paise" to -1,
+            "processed_refund_paise" to 1,
+            "pending_refund_paise" to 1,
+            "failed_refund_paise" to 1,
+        )) {
+            response = paidReceipt().put(field, badValue).toString()
+            assertTrue(field, runCatching { pilot.orderReceipt(orderId, "fixture-access") }.isFailure)
+        }
+    }
+
+    @Test
+    fun pilotSupportRetriesTheSameRequestAndRejectsTicketsOutsideItsOrderOrCategory() = runBlocking {
+        val request = OrderSupportRequest(orderId, OrderSupportCategory.Delivery)
+        var calls = 0
+        var reply = StorefrontReply(503, "{}")
+        val pilot = CheckoutClient(pilotAftercareEnabled = true) { name, body, token ->
+            calls++
+            assertEquals("customer_open_pilot_order_support_v1", name)
+            assertEquals("fixture-access", token)
+            assertEquals(3, body.length())
+            assertEquals(orderId.toString(), body.getString("p_order_id"))
+            assertEquals("delivery", body.getString("p_category"))
+            assertEquals(request.id.toString(), body.getString("p_request_id"))
+            reply
+        }
+        assertTrue(runCatching { pilot.openOrderSupport(request, "") }.isFailure)
+        assertEquals(0, calls)
+        assertTrue(runCatching { pilot.openOrderSupport(request, "fixture-access") }.isFailure)
+        reply = StorefrontReply(200, "[$ticket]")
+        assertEquals(OrderSupportCategory.Delivery, pilot.openOrderSupport(request, "fixture-access").category)
+        assertEquals(2, calls)
+
+        reply = StorefrontReply(409, """{"code":"P0001","message":"ticket_already_open"}""")
+        val rejected = runCatching { pilot.openOrderSupport(request, "fixture-access") }.exceptionOrNull()
+        assertEquals(OrderSupportFailure.TicketAlreadyOpen, (rejected as OrderSupportRejected).failure)
+        reply = StorefrontReply(200, """[${ticket.replace("delivery", "payment")}]""")
+        assertTrue(runCatching { pilot.openOrderSupport(request, "fixture-access") }.isFailure)
+        reply = StorefrontReply(200, """[${ticket.replace(orderId.toString(), UUID.randomUUID().toString())}]""")
+        assertTrue(runCatching { pilot.openOrderSupport(request, "fixture-access") }.isFailure)
+    }
+
     private companion object {
         val orderId = UUID.fromString("31ddaf52-f671-4e2e-9dd8-f65a66536115")
         val orders = """
@@ -162,5 +263,16 @@ class CustomerOrdersTest {
             put("failed_refund_paise", 0)
             put("tickets", JSONArray("[$ticket]"))
         }.toString()
+
+        fun paidReceipt() = JSONObject(receipt()).apply {
+            put("kind", "razorpay_live")
+            put("status", "out_for_delivery")
+            put("currency", "INR")
+            put("delivery_fee_paise", 650)
+            put("included_tax_paise", 125)
+            put("additional_tax_paise", 75)
+            put("paid_total_paise", 6_325)
+            put("processed_refund_paise", 0)
+        }
     }
 }

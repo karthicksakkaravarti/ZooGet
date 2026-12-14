@@ -307,6 +307,66 @@ final class StorefrontTests: XCTestCase {
     }
 
     @MainActor
+    func testPilotReceiptShowsCapturedTotalAndRetriesSupportAfterRelaunch() {
+        let app = launch("--uitest-pilot-order-aftercare")
+        defer { app.terminate() }
+        let phone = app.textFields["account-phone"]
+        XCTAssertTrue(phone.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["open-orders"].exists)
+        phone.tap()
+        phone.typeText("9876543210")
+        let send = app.buttons["send-account-code"]
+        reveal(send, in: app)
+        send.tap()
+        let code = app.textFields["account-otp"]
+        XCTAssertTrue(code.waitForExistence(timeout: 6))
+        code.tap()
+        code.typeText("123456")
+        let verify = app.buttons["verify-account-code"]
+        reveal(verify, in: app)
+        verify.tap()
+        XCTAssertTrue(app.buttons["open-orders"].waitForExistence(timeout: 6))
+
+        app.terminate()
+        app.launch()
+        let orders = app.buttons["open-orders"]
+        XCTAssertTrue(orders.waitForExistence(timeout: 6))
+        orders.tap()
+        let order = app.buttons["customer-order-A5416653-5459-4809-A15C-ADCD058C2330"]
+        XCTAssertTrue(order.waitForExistence(timeout: 6))
+        order.tap()
+        let open = app.buttons["open-order-aftercare"]
+        reveal(open, in: app)
+        open.tap()
+
+        XCTAssertTrue(app.staticTexts["pilot-order-receipt"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Razorpay payment"].exists)
+        XCTAssertFalse(app.staticTexts["Razorpay Test Mode"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["receipt-real-charge"].exists)
+        let total = app.descendants(matching: .any)["receipt-paid-total"]
+        reveal(total, in: app)
+        XCTAssertTrue(total.label.contains("₹33.25"))
+        XCTAssertTrue(app.descendants(matching: .any)["receipt-delivery-fee"].label.contains("₹4"))
+        XCTAssertTrue(app.descendants(matching: .any)["receipt-included-tax"].label.contains("₹0.9"))
+        XCTAssertTrue(app.descendants(matching: .any)["receipt-additional-tax"].label.contains("₹1.25"))
+
+        let picker = app.descendants(matching: .any)["order-support-category"].firstMatch
+        reveal(picker, in: app)
+        picker.tap()
+        let delivery = app.buttons["Delivery"].firstMatch
+        XCTAssertTrue(delivery.waitForExistence(timeout: 6))
+        delivery.tap()
+        let submit = app.buttons["submit-order-support"]
+        reveal(submit, in: app)
+        submit.tap()
+        XCTAssertTrue(app.staticTexts["order-support-error"].waitForExistence(timeout: 6))
+        reveal(submit, in: app)
+        submit.tap()
+        XCTAssertTrue(app.staticTexts["order-support-sent"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.descendants(matching: .any)["support-ticket-6A67A5BE-1EF2-430E-819C-EF38BD0A3B61"].exists)
+    }
+
+    @MainActor
     func testDeliveryAddressAllowsAManualPinAndAppearsOnThePaidOrder() {
         let app = launch("--uitest-delivery-address")
         defer { app.terminate() }

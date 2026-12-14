@@ -19,6 +19,7 @@ type Services =
       deliveryAddressEnabled: boolean;
       pilotCheckoutQuoteEnabled: boolean;
       pilotRazorpayProjectUrl: string | null;
+      pilotOrderAftercareEnabled: boolean;
       stagingRazorpayCheckoutEnabled: boolean;
     };
 
@@ -39,7 +40,11 @@ function configureServices(): Services {
     const pilotCheckoutQuoteEnabled = isPilotCheckoutQuoteEnabled(url, process.env.EXPO_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL);
     const pilotRazorpayProjectUrl = pilotCheckoutQuoteEnabled && customerAuthStorage &&
       process.env.EXPO_PUBLIC_ENABLE_RAZORPAY_PILOT_CHECKOUT === '1' ? url : null;
-    const storefront = createStorefrontClient({ url, publishableKey, ...(pilotRazorpayProjectUrl && { pilotPaymentProjectUrl: pilotRazorpayProjectUrl }) });
+    const pilotOrderAftercareEnabled = pilotCheckoutQuoteEnabled && process.env.EXPO_PUBLIC_ENABLE_PILOT_ORDER_AFTERCARE === '1';
+    const storefront = createStorefrontClient({
+      url, publishableKey, pilotPaymentProjectUrl: pilotRazorpayProjectUrl ?? undefined,
+      pilotOrderAftercareProjectUrl: pilotOrderAftercareEnabled ? url : undefined,
+    });
     const { auth } = createClient(url, publishableKey, {
       auth: {
         autoRefreshToken: !stagingAccountDeletionEnabled,
@@ -52,7 +57,7 @@ function configureServices(): Services {
 
     return {
       kind: 'connected', auth, storefront, isStaging, stagingEmailSignIn, stagingAccountDeletionEnabled,
-      pilotCheckoutQuoteEnabled, pilotRazorpayProjectUrl,
+      pilotCheckoutQuoteEnabled, pilotRazorpayProjectUrl, pilotOrderAftercareEnabled,
       deliveryAddressEnabled: stagingAddressEnabled || pilotCheckoutQuoteEnabled,
       stagingRazorpayCheckoutEnabled: stagingAddressEnabled && stagingEmailSignIn &&
         process.env.EXPO_PUBLIC_ENABLE_STAGING_RAZORPAY_CHECKOUT === '1',

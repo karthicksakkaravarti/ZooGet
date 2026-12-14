@@ -73,13 +73,15 @@ struct CustomerOrderAftercareView: View {
 
     @ViewBuilder
     private func receiptContent(_ receipt: CustomerOrderReceipt) -> some View {
-        Text("\(copy.receipt) #\(receipt.orderID.uuidString.prefix(8))")
+        let payment = receipt.pilotPayment
+        let title = payment == nil ? copy.receipt : copy.paidReceipt
+        Text("\(title) #\(receipt.orderID.uuidString.prefix(8))")
             .font(.headline)
             .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("staging-order-receipt")
+            .accessibilityIdentifier(payment == nil ? "staging-order-receipt" : "pilot-order-receipt")
         Text(date(receipt.createdAt)).font(.footnote).foregroundStyle(Brand.muted)
         Text(language.orderStatus(receipt.status)).font(.footnote.weight(.semibold))
-        Label(receipt.kind == .sandbox ? copy.sandbox : copy.razorpay, systemImage: "creditcard")
+        Label(copy.paymentMethod(receipt.kind), systemImage: "creditcard")
             .font(.footnote.weight(.medium))
         Divider()
         ForEach(receipt.items) { item in
@@ -89,10 +91,27 @@ struct CustomerOrderAftercareView: View {
             )
         }
         Divider()
-        LabeledContent(copy.orderValue, value: language.price(receipt.subtotalPaise))
-            .fontWeight(.semibold)
-        LabeledContent(copy.realCharge, value: language.price(0))
-            .accessibilityIdentifier("receipt-real-charge")
+        if let payment {
+            LabeledContent(language.copy.subtotal, value: language.price(receipt.subtotalPaise))
+            LabeledContent(language.pilotQuoteCopy.delivery, value: language.price(payment.deliveryFeePaise))
+                .accessibilityIdentifier("receipt-delivery-fee")
+            if payment.includedTaxPaise > 0 {
+                LabeledContent(language.pilotQuoteCopy.includedTax, value: language.price(payment.includedTaxPaise))
+                    .font(.footnote)
+                    .foregroundStyle(Brand.muted)
+                    .accessibilityIdentifier("receipt-included-tax")
+            }
+            LabeledContent(language.pilotQuoteCopy.additionalTax, value: language.price(payment.additionalTaxPaise))
+                .accessibilityIdentifier("receipt-additional-tax")
+            LabeledContent(copy.totalPaid, value: language.price(payment.paidTotalPaise))
+                .fontWeight(.semibold)
+                .accessibilityIdentifier("receipt-paid-total")
+        } else {
+            LabeledContent(copy.orderValue, value: language.price(receipt.subtotalPaise))
+                .fontWeight(.semibold)
+            LabeledContent(copy.realCharge, value: language.price(0))
+                .accessibilityIdentifier("receipt-real-charge")
+        }
         if receipt.processedRefundPaise > 0 {
             LabeledContent(copy.processedRefund, value: language.price(receipt.processedRefundPaise))
                 .accessibilityIdentifier("receipt-processed-refund")
@@ -176,7 +195,7 @@ struct CustomerOrderAftercareView: View {
             let receipt = try await model.receipt(for: orderID)
             guard !Task.isCancelled, model.canAccess else { return }
             state = receipt.map(ReceiptState.loaded) ?? .unavailable
-        } catch CustomerOrderAftercareError.unavailable {
+        } catch let error as CustomerOrderAftercareError where error == .unavailable || error == .disabled {
             if !Task.isCancelled && model.canAccess { state = .unavailable }
         } catch {
             if !Task.isCancelled && model.canAccess { state = .failed }
@@ -217,8 +236,8 @@ struct CustomerOrderAftercareCopy {
     var loadFailed: String { tamil ? "ரசீதை ஏற்ற முடியவில்லை. மீண்டும் முயலுங்கள்." : "Couldn’t load the receipt. Try refreshing." }
     var refresh: String { tamil ? "ரசீதைப் புதுப்பி" : "Refresh receipt" }
     var receipt: String { tamil ? "சோதனை ஆர்டர் ரசீது" : "Test order receipt" }
-    var sandbox: String { tamil ? "கட்டணமில்லா சோதனை ஆர்டர்" : "No-charge sandbox order" }
-    var razorpay: String { tamil ? "Razorpay சோதனைக் கட்டணம்" : "Razorpay Test Mode" }
+    var paidReceipt: String { tamil ? "ஆர்டர் ரசீது" : "Order receipt" }
+    var totalPaid: String { tamil ? "செலுத்திய மொத்தத் தொகை" : "Total paid" }
     var orderValue: String { tamil ? "ஆர்டர் மதிப்பு" : "Order value" }
     var realCharge: String { tamil ? "உண்மைக் கட்டணம்" : "Real charge" }
     var processedRefund: String { tamil ? "முடிந்த சோதனைத் திருப்புத் தொகை" : "Processed test refund" }
@@ -232,6 +251,14 @@ struct CustomerOrderAftercareCopy {
     var sent: String { tamil ? "உதவிக் கோரிக்கை அனுப்பப்பட்டது." : "Support request sent." }
     var open: String { tamil ? "திறந்துள்ளது" : "Open" }
     var resolved: String { tamil ? "தீர்க்கப்பட்டது" : "Resolved" }
+
+    func paymentMethod(_ kind: CustomerOrderReceipt.Kind) -> String {
+        switch kind {
+        case .sandbox: tamil ? "கட்டணமில்லா சோதனை ஆர்டர்" : "No-charge sandbox order"
+        case .razorpayTest: tamil ? "Razorpay சோதனைக் கட்டணம்" : "Razorpay Test Mode"
+        case .razorpayLive: tamil ? "Razorpay கட்டணம்" : "Razorpay payment"
+        }
+    }
 
     func category(_ category: CustomerOrderSupportCategory) -> String {
         switch category {
@@ -249,7 +276,7 @@ struct CustomerOrderAftercareCopy {
                 : "A request is already open for this issue. Refresh to see it."
         case .requestConflict, .invalidRequest:
             tamil ? "கோரிக்கையைப் புதுப்பித்து மீண்டும் முயலுங்கள்." : "Refresh the order and try the request again."
-        case .forbidden:
+        case .forbidden, .disabled:
             tamil ? "இந்த ஆர்டருக்கான உதவி கிடைக்கவில்லை." : "Support is unavailable for this order."
         case .unavailable:
             tamil ? "கோரிக்கையை உறுதிப்படுத்த முடியவில்லை. அதே பிரச்சினையுடன் மீண்டும் முயலுங்கள்."
