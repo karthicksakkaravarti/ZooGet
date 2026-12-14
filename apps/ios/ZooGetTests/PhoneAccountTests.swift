@@ -238,7 +238,26 @@ final class PhoneAccountTests: XCTestCase {
         let client = PhoneAuthClient(
             baseURL: origin, key: "sb_publishable_fixture", stagingEmailOptIn: true, transport: fixture.send
         )
+        let storefront = StorefrontModel(
+            defaults: defaults,
+            configuration: .connected(StorefrontClient(baseURL: origin, key: "sb_publishable_fixture"))
+        )
+        defer { withExtendedLifetime(storefront) {} }
+        let basketKey = "zooget.basket.v1.\(origin.absoluteString).\(session.ownerID)"
+        let otherBasketKey = "zooget.basket.v1.\(origin.absoluteString).\(UUID().uuidString.lowercased())"
+        let addressKey = "\(basketKey).delivery-address"
+        let otherAddressKey = "\(otherBasketKey).delivery-address"
+        let paymentKey = "\(basketKey).razorpay-test-payment"
+        let testOrderKey = "\(basketKey).test-order"
+        let savedData = Data("fixture".utf8)
+        defaults.set(["rice": 1], forKey: basketKey)
+        defaults.set(["rice": 2], forKey: otherBasketKey)
+        for key in [addressKey, otherAddressKey, paymentKey, testOrderKey] {
+            defaults.set(savedData, forKey: key)
+        }
+
         let account = PhoneAccountModel(client: client, store: store, defaults: defaults, stagingDeletionOptIn: true)
+        account.onRevokedStagingDeletionReturn = storefront.account?.onRevokedStagingDeletionReturn
         await account.restoreSession(checkDeletionReturn: true)
         let owner = try XCTUnwrap(account.prepareStagingDeletion())
         account.stagingDeletionPageFailed(for: owner)
@@ -253,12 +272,17 @@ final class PhoneAccountTests: XCTestCase {
         XCTAssertTrue(account.canRetrySessionRestore)
         XCTAssertTrue(account.needsSessionRecovery)
         XCTAssertEqual(account.activeSession?.accessToken, "old-access")
+        XCTAssertNotNil(defaults.dictionary(forKey: basketKey))
+        XCTAssertEqual(defaults.data(forKey: addressKey), savedData)
 
         let restored = PhoneAccountModel(client: client, store: store, defaults: defaults, stagingDeletionOptIn: true)
+        restored.onRevokedStagingDeletionReturn = storefront.account?.onRevokedStagingDeletionReturn
         await restored.restoreSession(checkDeletionReturn: true)
         XCTAssertFalse(restored.needsSessionRecovery)
         XCTAssertEqual(restored.activeSession?.ownerID, session.ownerID)
         XCTAssertEqual(try store.load()?.refreshToken, "fixture-refresh")
+        XCTAssertNotNil(defaults.dictionary(forKey: basketKey))
+        XCTAssertEqual(defaults.data(forKey: addressKey), savedData)
         await restored.restoreSession(checkDeletionReturn: true)
         XCTAssertEqual(fixture.requestCount, 2)
 
@@ -267,6 +291,12 @@ final class PhoneAccountTests: XCTestCase {
         XCTAssertNil(restored.activeSession)
         XCTAssertNil(try store.load())
         XCTAssertFalse(restored.allowsStagingAccountDeletion)
+        XCTAssertNil(defaults.object(forKey: basketKey))
+        XCTAssertNil(defaults.object(forKey: addressKey))
+        XCTAssertEqual(defaults.dictionary(forKey: otherBasketKey)?["rice"] as? Int, 2)
+        for key in [otherAddressKey, paymentKey, testOrderKey] {
+            XCTAssertEqual(defaults.data(forKey: key), savedData)
+        }
         XCTAssertEqual(fixture.requestCount, 3)
     }
 

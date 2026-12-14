@@ -61,16 +61,19 @@ final class BasketReservation {
         currentState = .reserving
         inFlight = true
         defer { inFlight = false }
+        let nextState: State
         do {
             let reservation = try await client.reserve(attempt, accessToken: accessToken)
-            currentState = .held(reservation)
-            expireIfNeeded()
+            nextState = .held(reservation)
         } catch let notice as CheckoutNotice {
-            currentState = .idle(notice)
+            nextState = .idle(notice)
         } catch {
             // The server may already hold stock. Retry exactly the original request.
-            currentState = .retry(attempt)
+            nextState = .retry(attempt)
         }
+        guard ownerID == owner else { return }
+        currentState = nextState
+        expireIfNeeded()
     }
 
     func release(for owner: String, accessToken: String) async {
@@ -80,13 +83,22 @@ final class BasketReservation {
         currentState = .releasing(reservation)
         inFlight = true
         defer { inFlight = false }
+        let nextState: State
         do {
             let released = try await client.release(reservation.id, accessToken: accessToken)
-            currentState = .idle(released ? .released : .reservationExpired)
+            nextState = .idle(released ? .released : .reservationExpired)
         } catch {
-            currentState = .held(reservation, releaseFailed: true)
-            expireIfNeeded()
+            nextState = .held(reservation, releaseFailed: true)
         }
+        guard ownerID == owner else { return }
+        currentState = nextState
+        expireIfNeeded()
+    }
+
+    func clearLocalState(for owner: String) {
+        guard ownerID == owner else { return }
+        ownerID = nil
+        currentState = .idle()
     }
 
     func expireIfNeeded(at now: Date = .now) {

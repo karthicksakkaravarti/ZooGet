@@ -24,6 +24,7 @@ final class PhoneAccountModel {
     private(set) var isBusy = false
     private(set) var didRestoreSession = false
     private(set) var isRestoringSession = false
+    @ObservationIgnored var onRevokedStagingDeletionReturn: ((String) -> Void)?
     var allowsStagingEmailSignIn: Bool { client.allowsStagingEmailSignIn }
     var allowsStagingAccountDeletion: Bool { activeSession.map(isStagingDeletionFixture) == true }
     var canRetrySessionRestore: Bool {
@@ -77,6 +78,7 @@ final class PhoneAccountModel {
             }
         } catch PhoneAuthClient.Failure.invalidSession {
             self.session = nil
+            if hasDeletionReturn { onRevokedStagingDeletionReturn?(session.ownerID) }
             do {
                 try store.clear()
                 clearDeletionReturn(for: session.ownerID)

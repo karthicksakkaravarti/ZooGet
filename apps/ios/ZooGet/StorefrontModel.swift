@@ -61,6 +61,9 @@ final class StorefrontModel {
             let payments = client.razorpayTestPaymentClient
             razorpayCheckout = payments.enabled ? RazorpayTestCheckout(client: payments, defaults: defaults) : nil
         }
+        account?.onRevokedStagingDeletionReturn = { [weak self] ownerID in
+            self?.clearRevokedCheckoutData(for: ownerID)
+        }
     }
 
     private var activeSessionID: UUID? {
@@ -76,8 +79,24 @@ final class StorefrontModel {
         switch configuration {
         case .preview: Self.basketKey
         case .unavailable: nil
-        case let .connected(client): account?.activeSession.map { "\(Self.basketKey).\(client.baseURL.absoluteString).\($0.ownerID)" }
+        case let .connected(client): account?.activeSession.map { Self.basketKey(for: $0.ownerID, baseURL: client.baseURL) }
         }
+    }
+
+    private static func basketKey(for ownerID: String, baseURL: URL) -> String {
+        "\(basketKey).\(baseURL.absoluteString).\(ownerID)"
+    }
+
+    private func clearRevokedCheckoutData(for ownerID: String) {
+        guard case let .connected(client) = configuration else { return }
+        let scope = Self.basketKey(for: ownerID, baseURL: client.baseURL)
+        defaults.removeObject(forKey: scope)
+        defaults.removeObject(forKey: "\(scope).delivery-address")
+        savedBaskets.removeValue(forKey: scope)
+        locationCheck = nil
+        addressValidation = nil
+        checkout?.clearLocalState(for: ownerID)
+        // Revocation can also happen without deletion. Keep payment attempts available for reconciliation.
     }
 
     var quantities: [String: Int] {

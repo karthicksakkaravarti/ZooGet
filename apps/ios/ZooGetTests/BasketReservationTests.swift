@@ -76,6 +76,35 @@ final class BasketReservationTests: XCTestCase {
         XCTAssertEqual(fixture.bodies.count, 1)
     }
 
+    @MainActor
+    func testClearingAnOwnerIgnoresAnInFlightReservationResponse() async {
+        let fixture = CheckoutFixture([.init("reserve_checkout_v1", body: Self.reservationJSON)])
+        let started = expectation(description: "Reservation request started")
+        let (responses, finish) = AsyncStream<Void>.makeStream()
+        let model = BasketReservation(client: StorefrontClient(
+            baseURL: URL(string: "https://checkout.example.invalid")!, key: "sb_publishable_fixture",
+            transport: { request in
+                started.fulfill()
+                for await _ in responses { break }
+                return try await fixture.send(request)
+            }
+        ))
+        let reservation = Task {
+            await model.reserve(for: "owner", accessToken: "test-session", location: location, items: items)
+        }
+        await fulfillment(of: [started], timeout: 2)
+        model.clearLocalState(for: "other-owner")
+        XCTAssertTrue(model.state(for: "owner").locked)
+        model.clearLocalState(for: "owner")
+        finish.yield(())
+        finish.finish()
+        await reservation.value
+        XCTAssertFalse(model.state(for: "owner").locked)
+        XCTAssertNil(model.state(for: "owner").reservation)
+        XCTAssertFalse(model.inFlight)
+        XCTAssertEqual(fixture.bodies.count, 1)
+    }
+
     private var location: CLLocationCoordinate2D { .init(latitude: 9.37, longitude: 78.83) }
     private var items: [CheckoutAttempt.Item] { [.init(productID: Self.productID, quantity: 2)] }
     private static let productID = "99439f22-5df6-4158-9983-51f596940299"

@@ -32,13 +32,13 @@ internal class PhoneAccount(
     private val sessions: PhoneSessionStore,
     private val scope: CoroutineScope,
     private val stagingAccountDeletionEnabled: Boolean = false,
+    private val onStagingDeletionSessionRevoked: suspend (String) -> Unit = {},
 ) {
     var state by mutableStateOf(PhoneAccountState())
         private set
     val stagingEmailSignInEnabled: Boolean get() = auth.stagingEmailSignInEnabled
     val stagingDeletionAvailable: Boolean
-        get() = stagingAccountDeletionEnabled && stagingEmailSignInEnabled && state.signedIn &&
-            state.identifier?.let(deletionFixtureEmail::matches) == true
+        get() = state.signedIn && state.identifier?.let(::isStagingDeletionFixture) == true
     private var session: PhoneSession? = null
     private var loaded = false
     private var lastChallenge: PhoneCodeChallenge? = null
@@ -206,11 +206,17 @@ internal class PhoneAccount(
     private fun shouldRestoreSession(saved: PhoneSession): Boolean =
         saved.deletionReturnCheckPending || shouldRefresh(saved)
 
+    private fun isStagingDeletionFixture(identifier: String): Boolean =
+        stagingAccountDeletionEnabled && stagingEmailSignInEnabled && deletionFixtureEmail.matches(identifier)
+
     private suspend fun refreshSession(saved: PhoneSession) {
         try {
             keepSession(auth.refresh(saved))
         } catch (failure: PhoneAuthException) {
             if (failure.failure != AuthFailure.SessionExpired) throw failure
+            if (saved.deletionReturnCheckPending && isStagingDeletionFixture(saved.identifier)) {
+                saved.ownerId?.let { onStagingDeletionSessionRevoked(it) }
+            }
             sessions.clear()
             session = null
             state = PhoneAccountState(busy = true, restoring = state.restoring, message = R.string.auth_session_expired)

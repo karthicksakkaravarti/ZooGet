@@ -25,6 +25,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -34,12 +36,16 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         BuildConfig.SUPABASE_URL,
         BuildConfig.SUPABASE_PUBLISHABLE_KEY,
     )
+    private val prefs = application.getSharedPreferences("zooget", Context.MODE_PRIVATE)
+    private val connectedBasketKey = (storefront as? Storefront.Connected)?.let { "basket.${it.base.host}" }
+    private val basketWrites = Mutex()
     internal val account = (storefront as? Storefront.Connected)?.let { backend ->
         PhoneAccount(
             backend.phoneAuth(),
             KeystorePhoneSessionStore(application, backend.base),
             viewModelScope,
             stagingAccountDeletionEnabled = BuildConfig.ENABLE_STAGING_ACCOUNT_DELETION && isZooGetStagingOrigin(backend.base),
+            onStagingDeletionSessionRevoked = ::forgetRevokedStagingBasket,
         )
     }
     private val checkoutClient = (storefront as? Storefront.Connected)?.checkout()
@@ -52,13 +58,11 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
             onOutsideZone = ::markOutsideZone,
         )
     }
-    private val prefs = application.getSharedPreferences("zooget", Context.MODE_PRIVATE)
-    private val connectedBasketKey = (storefront as? Storefront.Connected)?.let { "basket.${it.base.host}" }
     private var connectedOwner by mutableStateOf<String?>(null)
     private val signedInOwner: String?
         get() = account?.state?.takeIf { it.signedIn }?.ownerId
     private val basketKey: String?
-        get() = if (isPreview) "basket.preview" else connectedOwner?.let { "$connectedBasketKey.$it" }
+        get() = if (isPreview) "basket.preview" else connectedOwner?.let(::basketKeyForOwner)
     private val hasCurrentShop: Boolean
         get() = isPreview || connectedOwner?.let { it == signedInOwner } == true
     private val razorpayCheckout = (storefront as? Storefront.Connected)?.razorpayTestPayment()?.let { client ->
@@ -296,17 +300,27 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private suspend fun settleOrderBasket(owner: String, attempt: CheckoutOrderAttempt, journalKey: (String) -> String): Boolean {
-        val key = basketKey?.takeIf { owner == signedInOwner && hasCurrentShop } ?: return false
-        val remaining = attempt.remainingBasket(basket)
-        val saved = withContext(Dispatchers.IO) {
-            prefs.edit().putString(key, JSONObject(remaining.quantities).toString()).remove(journalKey(key)).commit()
+    private suspend fun settleOrderBasket(owner: String, attempt: CheckoutOrderAttempt, journalKey: (String) -> String): Boolean =
+        basketWrites.withLock {
+            val key = basketKey?.takeIf { owner == signedInOwner && hasCurrentShop } ?: return@withLock false
+            val remaining = attempt.remainingBasket(basket)
+            val saved = withContext(Dispatchers.IO) {
+                prefs.edit().putString(key, JSONObject(remaining.quantities).toString()).remove(journalKey(key)).commit()
+            }
+            if (!saved || owner != signedInOwner) return@withLock false
+            storedBasket = remaining
+            checkout?.complete(attempt.reservationId)
+            loadCatalog()
+            true
         }
-        if (!saved || owner != signedInOwner) return false
-        storedBasket = remaining
-        checkout?.complete(attempt.reservationId)
-        loadCatalog()
-        return true
+
+    private fun basketKeyForOwner(owner: String): String? = connectedBasketKey?.let { "$it.$owner" }
+
+    private suspend fun forgetRevokedStagingBasket(owner: String) = basketWrites.withLock {
+        val key = basketKeyForOwner(owner) ?: return@withLock
+        withContext(Dispatchers.IO) {
+            check(prefs.edit().remove(key).commit()) { "Saved basket could not be cleared" }
+        }
     }
 
     private suspend fun rejectSandboxOrder(key: String, owner: String, recovered: Boolean, failure: SandboxOrderFailure) {

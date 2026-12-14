@@ -125,7 +125,9 @@ class PhoneAuthTest {
         assertEquals(StorefrontAccess.Shop, storefront.accessFor(account.state))
         assertEquals("signed-in-access", account.currentCredential()?.accessToken)
 
-        val reopened = PhoneAccount(auth, storage, this)
+        val reopened = PhoneAccount(auth, storage, this, onStagingDeletionSessionRevoked = {
+            error("Ordinary sign-out must keep the saved basket")
+        })
         reopened.restore()
         yield()
         assertEquals(phone, reopened.state.identifier)
@@ -283,7 +285,11 @@ class PhoneAuthTest {
         assertEquals(0, refreshes)
         assertNull(account.currentCredential())
 
-        val reopened = PhoneAccount(auth, storage, this, stagingAccountDeletionEnabled = true)
+        val reopened = PhoneAccount(
+            auth, storage, this,
+            stagingAccountDeletionEnabled = true,
+            onStagingDeletionSessionRevoked = { error("A valid session must keep the saved basket") },
+        )
         reopened.restore()
         assertFalse(reopened.state.signedIn)
         yield()
@@ -296,28 +302,78 @@ class PhoneAuthTest {
     }
 
     @Test
-    fun deletionReturnRetriesAfterNetworkFailureAndClearsAnInvalidSession() = runBlocking {
+    fun deletionReturnRetriesAndClearsOnlyTheOldOwnersBasketBeforeClearingTheSession() = runBlocking {
         val storage = MemorySessionStore().apply { session = signedInFixture().awaitingDeletionReturn() }
+        val ownersCleared = mutableListOf<String>()
+        var diskReady = false
+        val clearBasket: suspend (String) -> Unit = { owner ->
+            assertTrue(storage.session!!.deletionReturnCheckPending)
+            check(diskReady)
+            ownersCleared += owner
+        }
         var refreshes = 0
         val auth = PhoneAuthClient(stagingEmailSignInEnabled = true) { path, _, _ ->
             assertEquals("token?grant_type=refresh_token", path)
             if (refreshes++ == 0) AuthReply(503, "") else AuthReply(400, """{"code":"refresh_token_not_found"}""")
         }
-        val account = PhoneAccount(auth, storage, this, stagingAccountDeletionEnabled = true)
+        val account = PhoneAccount(
+            auth, storage, this,
+            stagingAccountDeletionEnabled = true,
+            onStagingDeletionSessionRevoked = clearBasket,
+        )
         account.restore()
         yield()
         assertTrue(account.state.needsRestore)
         assertTrue(storage.session!!.deletionReturnCheckPending)
         assertNull(account.currentCredential())
+        assertTrue(ownersCleared.isEmpty())
 
-        val reopened = PhoneAccount(auth, storage, this, stagingAccountDeletionEnabled = true)
+        val reopened = PhoneAccount(
+            auth, storage, this,
+            stagingAccountDeletionEnabled = true,
+            onStagingDeletionSessionRevoked = clearBasket,
+        )
+        reopened.restore()
+        yield()
+        assertTrue(storage.session!!.deletionReturnCheckPending)
+        assertTrue(reopened.state.needsRestore)
+        assertTrue(ownersCleared.isEmpty())
+
+        diskReady = true
         reopened.restore()
         yield()
         assertNull(storage.session)
         assertNull(reopened.currentCredential())
         assertFalse(reopened.state.needsRestore)
         assertEquals(R.string.auth_session_expired, reopened.state.message)
-        assertEquals(2, refreshes)
+        assertEquals(listOf(ownerId), ownersCleared)
+        assertEquals(3, refreshes)
+    }
+
+    @Test
+    fun refreshRevocationOutsideAStagingDeletionReturnKeepsTheSavedBasket() = runBlocking {
+        val auth = PhoneAuthClient(stagingEmailSignInEnabled = true) { _, _, _ ->
+            AuthReply(400, """{"code":"refresh_token_not_found"}""")
+        }
+        val expired = PhoneSession(phone, "expired-access", "old-refresh", 1, ownerId)
+        for ((session, enabled) in listOf(
+            expired to true,
+            signedInFixture().awaitingDeletionReturn() to false,
+            signedInFixture("customer@example.com").awaitingDeletionReturn() to true,
+        )) {
+            val storage = MemorySessionStore().apply { this.session = session }
+            val account = PhoneAccount(
+                auth, storage, this,
+                stagingAccountDeletionEnabled = enabled,
+                onStagingDeletionSessionRevoked = {
+                    error("Revocation outside the staged deletion return must keep the saved basket")
+                },
+            )
+            account.restore()
+            yield()
+            assertNull(storage.session)
+            assertFalse(account.state.needsRestore)
+        }
     }
 
     @Test
