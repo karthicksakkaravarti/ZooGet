@@ -202,6 +202,16 @@ Migrations `20261210003600` and `20261210003610` add a Hub Operations queue for 
 
 For a recall, open the lot in **Product recalls** and record the reason. ZooGet quarantines the lot and holds fulfillment for affected orders. Review the affected orders and any capture routed to **Pilot payment exceptions**. Follow-up and refunds require the approved policy and the existing payment review workflow.
 
+### Recovering a paid order held past its sell-through date
+
+Migrations `20261210004400`, `20261210004410`, and `20261210004420` record verified lot dates, hide stock past the approved cutoff, and pause picking and handoff for orders that contain the affected lot. Use **Receive stock lot** to copy the printed date and record the approved sell-through date and its evidence reference. At cutoff, record the units set aside separately from the ledger quantity.
+
+Migration `20261210004500_held_order_safety_cancellation.sql` adds a separate staff approval policy for held orders already packed or out for delivery. Obtain Finance and Operations approval for the refund and physical stock handling before activating a revision in the designated paid-pilot project. Leave the web and Edge switches off on staging. The migration creates no active policy.
+
+Under **Pilot cancellations**, a city-center admin with verified MFA can review an eligible order and confirm the original amount with an incident reference. Cancellation removes the delivery PIN and records the packed or dispatched units as withheld. ZooGet retains the accepted payment and lot history. Use **Check refund status** to read provider evidence. If the refund remains pending, select **Retry pending refund** and **Confirm refund retry** to continue the same attempt. The provider request retains the original receipt and amount. [Razorpay normal refunds](https://razorpay.com/docs/api/refunds/create-normal)
+
+Enable `NEXT_PUBLIC_ENABLE_PILOT_SAFETY_ORDER_CANCELLATIONS=true` on the approved web build. Deploy `pilot-safety-order-cancellation` and set `ZOOGET_ENABLE_RAZORPAY_PILOT_SAFETY_ORDER_CANCELLATIONS=1` only on the exact approved paid project after the cancellation, stock disposition, and settlement rehearsal passes.
+
 ### Paid pilot customer notices and item refunds
 
 The customer’s **Receipt & support** screen shows a stock review while a shortage is open, a recall hold on an active affected order, or a recall notice after delivery. Resolving a stock shortage clears its notice. A recall hold on an order out for delivery closes access to its delivery PIN. Refund amounts and support cases appear separately.

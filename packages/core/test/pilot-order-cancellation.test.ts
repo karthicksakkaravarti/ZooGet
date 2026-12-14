@@ -111,18 +111,21 @@ test("transport and inconsistent refund outcomes cannot appear as a verified can
 
 test("pilot staff review shows the pending stock decision with the verified cancellation refund", async context => {
   const expiredProductId = "50000000-0000-4000-8000-000000000005";
+  const safetyWithheldProductId = "60000000-0000-4000-8000-000000000006";
   const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json([{
     order_id: orderId, cancelled_at: cancelledAt, refund_status: "needs_review", refund_amount_paise: 13_600,
     withheld_items: [
       { product_id: productId, quantity: 1, reason: "lot_recalled" },
-      { product_id: expiredProductId, quantity: 2, reason: "lot_date_hold" }
+      { product_id: expiredProductId, quantity: 2, reason: "lot_date_hold" },
+      { product_id: safetyWithheldProductId, quantity: 3, reason: "safety_withheld" }
     ]
   }]));
   assert.deepEqual(await client.getHubPilotCancellationRefunds(accessToken), [{
     orderId, cancelledAt, status: "needs_review", amountPaise: 13_600,
     withheldItems: [
       { productId, quantity: 1, reason: "lot_recalled" },
-      { productId: expiredProductId, quantity: 2, reason: "lot_date_hold" }
+      { productId: expiredProductId, quantity: 2, reason: "lot_date_hold" },
+      { productId: safetyWithheldProductId, quantity: 3, reason: "safety_withheld" }
     ]
   }]);
   const [endpoint, options] = fetchMock.mock.calls[0].arguments as unknown as [string, RequestInit];
