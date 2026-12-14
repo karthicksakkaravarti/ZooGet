@@ -250,6 +250,8 @@ For **ZooGet Expo**, use Node 24 and run `pnpm install --frozen-lockfile` from t
 
 In Organizer, choose **TestFlight Internal Only**. Use the separate **ZooGet Expo** App Store Connect record and verify that the processed build belongs to its intended internal group. [Apple distribution documentation](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases) · [Internal tester setup](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers)
 
+Check the archived Expo app's `Info.plist` for `NSPhotoLibraryUsageDescription` and `NSPhotoLibraryAddUsageDescription`. The Expo file system and Razorpay frameworks link Photos APIs. The descriptions cover the optional payment-image save in Razorpay checkout. [Apple Photos purpose strings](https://developer.apple.com/documentation/bundleresources/information-property-list/nsphotolibraryusagedescription)
+
 Distribute Android pilot builds through the Google Play internal testing track once the ZooGet developer account and app signing are available. Use the emulator for local debug APK checks. [Google Play internal testing](https://support.google.com/googleplay/android-developer/answer/9845334)
 
 Keep Supabase service-role keys and distribution credentials out of the app and repository. Use the sample catalog when staging configuration is absent. For a configured app, treat errors or empty results as staging responses so testers can distinguish them from sample data.

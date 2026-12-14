@@ -10,9 +10,13 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.zooget.customer.expo",
-      "buildNumber": "2",
+      "buildNumber": "4",
       "config": {
         "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Razorpay checks photo library access when you choose to save a payment image from checkout.",
+        "NSPhotoLibraryAddUsageDescription": "Save a payment image from Razorpay checkout to your photo library when you choose to keep it."
       },
       "privacyManifests": {
         "NSPrivacyTracking": false,
