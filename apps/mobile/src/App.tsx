@@ -3,7 +3,7 @@ import { type CatalogProduct, type DeliveryAddress, type Language, formatPrice, 
 import * as Location from 'expo-location';
 import { Location as AndroidLocation, LocationProfile } from 'expo-location/next';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -24,6 +24,7 @@ import { BasketSheet } from './BasketSheet';
 import { OrdersSheet } from './OrdersSheet';
 import { copy } from './copy';
 import { checkoutCopy } from './checkoutCopy';
+import { stagingDeletionOwner } from './customerAuth';
 import { useCustomerSession } from './customerSession';
 import { removePurchasedItems, type PendingTestPayment } from './paymentJournal';
 import { services } from './services';
@@ -73,9 +74,15 @@ async function checkCoordinates(verifiedAddress: boolean): Promise<VerifiedLocat
   return coords;
 }
 
-type StorefrontProps = { language: Language; session: Session | null; onChangeLanguage: () => void };
+type StorefrontProps = {
+  language: Language;
+  session: Session | null;
+  onChangeLanguage: () => void;
+  onDeleteAccount?: () => Promise<boolean>;
+  accountRecovery: ReactNode;
+};
 
-function Storefront({ language, session, onChangeLanguage }: StorefrontProps) {
+function Storefront({ language, session, onChangeLanguage, onDeleteAccount, accountRecovery }: StorefrontProps) {
   const [category, setCategory] = useState<Category>('all');
   const [search, setSearch] = useState('');
   const [location, setLocation] = useState<LocationStatus>('idle');
@@ -255,6 +262,8 @@ function Storefront({ language, session, onChangeLanguage }: StorefrontProps) {
     );
   }
 
+  if (accountRecovery) return accountRecovery;
+
   return (
     <SafeAreaView style={styles.screen}>
       <StatusBar style="dark" />
@@ -407,6 +416,7 @@ function Storefront({ language, session, onChangeLanguage }: StorefrontProps) {
           language={language}
           signedInAs={session.user.email || session.user.phone || t.account}
           onClose={() => setAccountOpen(false)}
+          onDeleteAccount={onDeleteAccount}
         />
       )}
     </SafeAreaView>
@@ -416,18 +426,43 @@ function Storefront({ language, session, onChangeLanguage }: StorefrontProps) {
 function CustomerApp() {
   const [language, setLanguage] = useState<Language>('en');
   const connected = services.kind === 'connected' ? services : null;
-  const { session, restoring } = useCustomerSession(connected?.auth ?? null, connected?.stagingEmailSignIn ?? false);
+  const canRehearseDeletion = connected?.stagingAccountDeletionEnabled ?? false;
+  const { session, retainedSession, restoring, deletionRecovery, openDeletion, retryDeletion } = useCustomerSession(
+    connected?.auth ?? null, connected?.stagingEmailSignIn ?? false, canRehearseDeletion,
+  );
+  const deletionOwner = canRehearseDeletion ? stagingDeletionOwner(session) : null;
+  const deletionCopy = copy[language].accountDeletion;
+  const accountRecovery = deletionRecovery && (
+    <SafeAreaView style={[styles.screen, styles.restoring]}>
+      <View style={styles.recoveryContent}>
+        {deletionRecovery === 'checking'
+          ? <ActivityIndicator color={colors.ink} accessibilityLabel={deletionCopy.checking} />
+          : <>
+              <Text style={common.body} accessibilityRole={deletionRecovery === 'retry' ? 'alert' : undefined}>
+                {deletionCopy[deletionRecovery]}
+              </Text>
+              <Pressable accessibilityRole="button" onPress={retryDeletion} style={common.button}>
+                <Text style={common.buttonText}>{deletionCopy.check}</Text>
+              </Pressable>
+            </>}
+      </View>
+    </SafeAreaView>
+  );
+  const storefrontSession = deletionRecovery ? retainedSession : session;
   const changeLanguage = () => setLanguage((current) => current === 'en' ? 'ta' : 'en');
+  if (accountRecovery && !storefrontSession) return accountRecovery;
   if (connected && restoring) {
     return <SafeAreaView style={[styles.screen, styles.restoring]}>
       <ActivityIndicator color={colors.ink} accessibilityLabel={copy[language].pending} />
     </SafeAreaView>;
   }
-  if (connected && !session) {
+  if (connected && !storefrontSession) {
     return <CustomerSignIn auth={connected.auth} language={language} stagingEmail={connected.stagingEmailSignIn}
       onChangeLanguage={changeLanguage} />;
   }
-  return <Storefront key={session?.user.id ?? services.kind} language={language} session={session} onChangeLanguage={changeLanguage} />;
+  return <Storefront key={storefrontSession?.user.id ?? services.kind} language={language} session={storefrontSession}
+    onChangeLanguage={changeLanguage} accountRecovery={accountRecovery}
+    onDeleteAccount={deletionOwner ? () => openDeletion(deletionOwner, language) : undefined} />;
 }
 
 export default function App() {
@@ -437,6 +472,7 @@ export default function App() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   restoring: { justifyContent: 'center', alignItems: 'center' },
+  recoveryContent: { gap: 16, maxWidth: 420, padding: 24 },
   content: { width: '100%', maxWidth: 680, alignSelf: 'center', padding: 18, gap: 23 },
   topbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 7 },

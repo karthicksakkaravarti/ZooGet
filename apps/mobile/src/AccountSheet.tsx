@@ -188,28 +188,47 @@ export function CustomerSignIn({ auth, language, stagingEmail, onChangeLanguage 
   );
 }
 
-export function AccountSheet({ auth, language, signedInAs, onClose }: {
+export function AccountSheet({ auth, language, signedInAs, onClose, onDeleteAccount }: {
   auth: Auth;
   language: Language;
   signedInAs: string;
   onClose: () => void;
+  onDeleteAccount?: () => Promise<boolean>;
 }) {
   const t = copy[language];
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState<'signOut' | 'delete' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const submitting = useRef(false);
 
   async function signOut() {
-    if (busy) return;
-    setBusy(true);
-    setError(false);
+    if (submitting.current) return;
+    submitting.current = true;
+    setBusy('signOut');
+    setError(null);
     try {
       const result = await auth.signOut({ scope: 'local' });
-      if (result.error) setError(true);
+      if (result.error) setError(t.signOutError);
       else onClose();
     } catch {
-      setError(true);
+      setError(t.signOutError);
     } finally {
-      setBusy(false);
+      setBusy(null);
+      submitting.current = false;
+    }
+  }
+
+  async function deleteAccount() {
+    if (!onDeleteAccount || submitting.current) return;
+    submitting.current = true;
+    setBusy('delete');
+    setError(null);
+    try {
+      if (!await onDeleteAccount()) setError(t.accountDeletion.pageError);
+    } catch {
+      setError(t.accountDeletion.pageError);
+    } finally {
+      setBusy(null);
+      submitting.current = false;
     }
   }
 
@@ -219,15 +238,26 @@ export function AccountSheet({ auth, language, signedInAs, onClose }: {
         <ScrollView contentContainerStyle={common.sheetContent}>
           <View style={common.sheetHeader}>
             <Text accessibilityRole="header" style={common.title}>{t.account}</Text>
-            <Pressable accessibilityRole="button" disabled={busy} onPress={onClose} style={common.quietButton}>
+            <Pressable accessibilityRole="button" disabled={Boolean(busy)} onPress={onClose} style={common.quietButton}>
               <Text style={common.quietButtonText}>{t.close}</Text>
             </Pressable>
           </View>
           <Text style={common.body}>{signedInAs}</Text>
-          {error && <Text accessibilityRole="alert" style={common.error}>{t.signOutError}</Text>}
-          <Pressable accessibilityRole="button" accessibilityState={{ busy }} disabled={busy} onPress={signOut} style={[common.button, busy && common.disabled]}>
-            <Text style={common.buttonText}>{busy ? t.pending : t.signOut}</Text>
+          {error && <Text accessibilityRole="alert" style={common.error}>{error}</Text>}
+          <Pressable accessibilityRole="button" accessibilityState={{ busy: busy === 'signOut' }} disabled={Boolean(busy)} onPress={signOut}
+            style={[common.button, Boolean(busy) && common.disabled]}>
+            <Text style={common.buttonText}>{busy === 'signOut' ? t.pending : t.signOut}</Text>
           </Pressable>
+          {onDeleteAccount && (
+            <>
+              <Pressable testID="open-account-deletion" accessibilityRole="button" accessibilityLabel={t.accountDeletion.action}
+                accessibilityState={{ busy: busy === 'delete' }} disabled={Boolean(busy)} onPress={deleteAccount}
+                style={[common.button, { backgroundColor: colors.pale }, Boolean(busy) && common.disabled]}>
+                <Text style={common.buttonText}>{busy === 'delete' ? t.pending : t.accountDeletion.action}</Text>
+              </Pressable>
+              <Text style={common.muted}>{t.accountDeletion.instructions}</Text>
+            </>
+          )}
         </ScrollView>
       </SafeAreaView>
     </Modal>

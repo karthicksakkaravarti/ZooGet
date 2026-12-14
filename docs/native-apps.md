@@ -100,6 +100,8 @@ Build the iOS or Android customer app with `ZOOGET_ENABLE_STAGING_ACCOUNT_DELETI
 2. Return to the app without submitting deletion. Verify the same account stays signed in. Reopen the page, sign in again with the same disposable account, and confirm deletion. Keep the web receipt until the page reports success.
 3. Return to ZooGet. The app checks its existing session and returns to sign-in after Supabase rejects the deleted account's refresh token. Verify that the old password cannot sign in again. If returning before connectivity is restored, reconnect and reopen ZooGet to retry the session check.
 
+Use the same flow in **ZooGet Expo** with `EXPO_PUBLIC_ENABLE_STAGING_ACCOUNT_DELETION=1`, `EXPO_PUBLIC_ENABLE_STAGING_EMAIL_SIGN_IN=1`, and the exact staging Supabase configuration. Distribute the iPhone build through the separate ZooGet Expo internal TestFlight group. If the connection fails during the return check, select **Check session** after reconnecting. A confirmed deletion closes the storefront and clears the deleted account's active Expo shopping state.
+
 ## Verify native stock reservations
 
 Checkout uses `reserve_checkout_v1` and `release_checkout_v1` from the checkout reservations migration. A new hold requires a signed-in customer, a nonempty basket, and verified city-center delivery coverage. The app displays the prices and expiry returned by Supabase. On an ambiguous failure, retry with the same request identifier and basket. Release or expiry makes the stock available again.
