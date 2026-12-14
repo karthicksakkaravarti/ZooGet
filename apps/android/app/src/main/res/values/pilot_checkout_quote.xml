@@ -1,0 +1,14 @@
+<resources>
+    <string name="pilot_quote_review">Review checkout total</string>
+    <string name="pilot_quote_title">Checkout total</string>
+    <string name="pilot_quote_delivery">Delivery fee</string>
+    <string name="pilot_quote_tax_included">Tax already included</string>
+    <string name="pilot_quote_tax_additional">Additional tax</string>
+    <string name="pilot_quote_payable">Total payable</string>
+    <string name="pilot_quote_accept">Accept quote</string>
+    <string name="pilot_quote_accepted">Quote accepted.</string>
+    <string name="pilot_quote_loading">Getting your checkout total…</string>
+    <string name="pilot_quote_accepting">Accepting quote…</string>
+    <string name="pilot_quote_failed">Could not confirm the quote. Try again.</string>
+    <string name="pilot_quote_payment_unavailable">Payment is currently unavailable.</string>
+</resources>

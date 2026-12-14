@@ -186,17 +186,18 @@ struct CheckoutReservation: Decodable {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         id = try fields.decode(UUID.self, forKey: .id)
         let timestamp = try fields.decode(String.self, forKey: .expiresAt)
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let fractionalDate = formatter.date(from: timestamp)
-        formatter.formatOptions = [.withInternetDateTime]
-        guard let expiry = fractionalDate ?? formatter.date(from: timestamp) else {
+        guard let expiry = Self.parseTimestamp(timestamp) else {
             throw DecodingError.dataCorruptedError(forKey: .expiresAt, in: fields, debugDescription: "Invalid checkout expiry")
         }
         expiresAt = expiry
         subtotalPaise = try fields.decode(Int.self, forKey: .subtotalPaise)
         items = try fields.decode([Item].self, forKey: .items)
         deliveryAddress = try fields.decodeIfPresent(DeliveryAddressDetails.self, forKey: .deliveryAddress)
+    }
+
+    static func parseTimestamp(_ value: String) -> Date? {
+        (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(value)) ??
+            (try? Date.ISO8601FormatStyle().parse(value))
     }
 
     func matches(_ quantities: [UUID: Int]) -> Bool {

@@ -15,7 +15,16 @@ struct BasketView: View {
                 if model.addressEnabled, model.reservation != nil || !model.basket.isEmpty {
                     deliveryAddress
                 }
-                if model.usesRazorpayCheckout {
+                if model.pilotQuoteEnabled {
+                    basketContents
+                    if let scope = model.pilotQuoteScope, let reservation = model.reservation {
+                        PilotCheckoutQuoteView(model: model, scope: scope, reservation: reservation, language: language)
+                            .id(scope)
+                    } else {
+                        checkoutMessage(language.pilotQuoteCopy.unavailable)
+                    }
+                    checkoutActions
+                } else if model.usesRazorpayCheckout {
                     razorpayBasket
                 } else {
                     simulatedBasket
@@ -129,7 +138,7 @@ struct BasketView: View {
                     Text(language.price(item.unitPricePaise * item.quantity)).font(.headline)
                 }
             }
-            subtotal(reservation.subtotalPaise)
+            if model.pilotQuoteScope == nil { subtotal(reservation.subtotalPaise) }
         } else if model.usesRazorpayCheckout, let amount = model.razorpayAmountPaise {
             subtotal(amount)
         } else {

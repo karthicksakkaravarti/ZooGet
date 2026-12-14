@@ -337,7 +337,9 @@ struct StorefrontView: View {
 
     private var basketBar: some View {
         let status: String
-        if model.usesRazorpayCheckout {
+        if model.pilotQuoteEnabled {
+            status = language.pilotQuoteCopy.unavailable
+        } else if model.usesRazorpayCheckout {
             status = language.razorpayCheckoutCopy.label
         } else {
             status = model.stagingTestCheckoutEnabled ? language.stagingTestCheckoutCopy.label : labels.orderingPaused

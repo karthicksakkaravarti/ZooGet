@@ -56,6 +56,20 @@ internal data class CheckoutReservation(
     val deliveryAddress: DeliveryAddressDetails? = null,
 )
 
+internal data class PilotCheckoutQuote(
+    val id: UUID,
+    val reservationId: UUID,
+    val pricingRevision: UUID,
+    val merchandisePaise: Long,
+    val deliveryFeePaise: Long,
+    val includedTaxPaise: Long,
+    val additionalTaxPaise: Long,
+    val payablePaise: Long,
+    val currency: String,
+    val expiresAt: Instant,
+    val acceptedAt: Instant?,
+)
+
 internal enum class CustomerOrderStatus(val backendValue: String, val messageId: Int) {
     Confirmed("confirmed", R.string.order_confirmed),
     Picking("picking", R.string.order_picking),
@@ -161,9 +175,10 @@ internal class CheckoutClient(
     val stagingAftercareEnabled: Boolean = false,
     val deliveryAddressEnabled: Boolean = false,
     private val postSandbox: (suspend (body: JSONObject, accessToken: String) -> StorefrontReply)? = null,
+    val pilotQuoteEnabled: Boolean = false,
     private val post: suspend (name: String, body: JSONObject, accessToken: String) -> StorefrontReply,
 ) {
-    val stagingTestCheckoutEnabled: Boolean get() = deliveryAddressEnabled && postSandbox != null
+    val stagingTestCheckoutEnabled: Boolean get() = !pilotQuoteEnabled && deliveryAddressEnabled && postSandbox != null
 
     suspend fun reserve(request: CheckoutRequest, accessToken: String): CheckoutReservation {
         val (location, quantities, requestId, requestedAddress) = request
@@ -213,6 +228,28 @@ internal class CheckoutClient(
             "false" -> false
             else -> error("Invalid hold release response")
         }
+    }
+
+    suspend fun pilotCheckoutQuote(reservation: CheckoutReservation, accessToken: String): PilotCheckoutQuote {
+        check(pilotQuoteEnabled && deliveryAddressEnabled)
+        require(reservation.deliveryAddress != null)
+        val body = JSONObject().put("p_reservation_id", reservation.id.toString())
+        return parsePilotQuote(JSONObject(call("customer_checkout_quote_v1", body, accessToken)), reservation)
+    }
+
+    suspend fun acceptPilotCheckoutQuote(
+        reservation: CheckoutReservation,
+        quote: PilotCheckoutQuote,
+        accessToken: String,
+    ): PilotCheckoutQuote {
+        check(pilotQuoteEnabled && deliveryAddressEnabled)
+        require(reservation.deliveryAddress != null && quote.reservationId == reservation.id &&
+            quote.merchandisePaise == reservation.subtotalPaise && quote.expiresAt == reservation.expiresAt &&
+            quote.acceptedAt == null)
+        val body = JSONObject().put("p_reservation_id", reservation.id.toString()).put("p_quote_id", quote.id.toString())
+        val accepted = parsePilotQuote(JSONObject(call("accept_checkout_quote_v1", body, accessToken)), reservation)
+        require(accepted.acceptedAt != null && accepted.copy(acceptedAt = null) == quote)
+        return accepted
     }
 
     suspend fun placeStagingTestOrder(reservationId: UUID, subtotalPaise: Long, accessToken: String): SandboxOrder {
@@ -315,6 +352,42 @@ internal class CheckoutClient(
 
 private val uuidPattern = Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 private val quotedDeliveryPin = Regex("\"([0-9]{6})\"")
+private const val MaxQuotePaise = 9_007_199_254_740_991L
+
+private fun parsePilotQuote(row: JSONObject, reservation: CheckoutReservation): PilotCheckoutQuote {
+    val reservationId = row.requiredUUID("reservation_id")
+    val merchandise = row.requiredInteger("merchandise_paise")
+    val deliveryFee = row.requiredInteger("delivery_fee_paise")
+    val includedTax = row.requiredInteger("included_tax_paise")
+    val additionalTax = row.requiredInteger("additional_tax_paise")
+    val payable = row.requiredInteger("payable_paise")
+    val currency = row.requiredText("currency")
+    val expiresAt = OffsetDateTime.parse(row.requiredText("expires_at")).toInstant()
+    require(row.has("accepted_at"))
+    val acceptedAt = if (row.isNull("accepted_at")) null else
+        OffsetDateTime.parse(row.requiredText("accepted_at")).toInstant()
+
+    require(reservationId == reservation.id && expiresAt == reservation.expiresAt && currency == "INR")
+    require(merchandise == reservation.subtotalPaise && merchandise in 1..MaxQuotePaise &&
+        deliveryFee in 0..MaxQuotePaise && additionalTax in 0..MaxQuotePaise)
+    require(includedTax in 0..(merchandise + deliveryFee) && payable in 100..MaxQuotePaise &&
+        payable == merchandise + deliveryFee + additionalTax)
+    require(acceptedAt == null || acceptedAt.isBefore(expiresAt))
+
+    return PilotCheckoutQuote(
+        id = row.requiredUUID("quote_id"),
+        reservationId = reservationId,
+        pricingRevision = row.requiredUUID("pricing_revision"),
+        merchandisePaise = merchandise,
+        deliveryFeePaise = deliveryFee,
+        includedTaxPaise = includedTax,
+        additionalTaxPaise = additionalTax,
+        payablePaise = payable,
+        currency = currency,
+        expiresAt = expiresAt,
+        acceptedAt = acceptedAt,
+    )
+}
 
 private fun parseOrder(row: JSONObject): CustomerOrder {
     val status = CustomerOrderStatus.entries.single { it.backendValue == row.opt("status") }

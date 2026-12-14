@@ -105,6 +105,57 @@ final class BasketReservationTests: XCTestCase {
         XCTAssertEqual(fixture.bodies.count, 1)
     }
 
+    func testPilotQuoteRequiresMatchingNonStagingProject() {
+        let pilot = URL(string: "https://abcdefghijklmnopqrst.supabase.co")!
+        let staging = URL(string: "https://ylmsejecbgavymaqscjt.supabase.co")!
+        for (project, optIn, enabled) in [
+            (pilot, pilot.absoluteString, true), (pilot, nil, false),
+            (pilot, staging.absoluteString, false), (staging, staging.absoluteString, false)
+        ] {
+            let client = StorefrontClient(baseURL: project, key: "sb_publishable_fixture", pilotQuoteProjectURL: optIn)
+            XCTAssertEqual(client.allowsPilotQuote, enabled)
+            XCTAssertEqual(client.allowsDeliveryAddress, enabled)
+            XCTAssertFalse(client.allowsStagingTestCheckout)
+        }
+    }
+
+    func testPilotQuoteReviewsAndAcceptsTheExactAuthoritativeTotal() async throws {
+        let accepted = Self.pilotQuoteJSON.replacingOccurrences(of: "null", with: #""2099-12-10T12:30:45.123455+00:00""#)
+        let modified = accepted.replacingOccurrences(of: "1800", with: "2000").replacingOccurrences(of: "6490", with: "6690")
+        let fixture = CheckoutFixture([
+            .init("customer_checkout_quote_v1", body: Self.pilotQuoteJSON),
+            .init("accept_checkout_quote_v1", body: modified),
+            .init("accept_checkout_quote_v1", body: accepted)
+        ])
+        let reservationResponse = Self.reservationJSON.replacingOccurrences(
+            of: "]}]", with: #"],"delivery_address":{"address_line":"12 South Street","landmark":"Temple"}}]"#
+        )
+        let decoded = try JSONDecoder().decode([CheckoutReservation].self, from: Data(reservationResponse.utf8))
+        let reservation = try XCTUnwrap(decoded.first)
+        let client = fixture.pilotClient
+        let offer = try await client.reviewPilotQuote(for: reservation, accessToken: "test-session")
+        XCTAssertEqual(offer.merchandisePaise, 4600)
+        XCTAssertEqual(offer.includedTaxPaise, 250)
+        XCTAssertEqual(offer.payablePaise, 6490)
+        XCTAssertNil(offer.acceptedAt)
+        XCTAssertFalse(offer.matches(reservation, at: reservation.expiresAt))
+
+        do {
+            _ = try await client.reviewPilotQuote(for: reservation, accepting: offer, accessToken: "test-session")
+            XCTFail("The acceptance changed the amount the customer reviewed")
+        } catch {}
+        let confirmation = try await client.reviewPilotQuote(for: reservation, accepting: offer, accessToken: "test-session")
+        XCTAssertTrue(confirmation.isAcceptance(of: offer))
+        XCTAssertEqual(fixture.bodies[0], ["p_reservation_id": reservation.id.uuidString] as NSDictionary)
+        XCTAssertEqual(fixture.bodies[1], ["p_reservation_id": reservation.id.uuidString, "p_quote_id": offer.id.uuidString] as NSDictionary)
+        XCTAssertEqual(fixture.bodies[1], fixture.bodies[2])
+    }
+
+    func testPilotQuoteRejectsAcceptanceAtExpiry() {
+        let atExpiry = Self.pilotQuoteJSON.replacingOccurrences(of: "null", with: #""2099-12-10T12:30:45.123456+00:00""#)
+        XCTAssertThrowsError(try JSONDecoder().decode(PilotCheckoutQuote.self, from: Data(atExpiry.utf8)))
+    }
+
     private var location: CLLocationCoordinate2D { .init(latitude: 9.37, longitude: 78.83) }
     private var items: [CheckoutAttempt.Item] { [.init(productID: Self.productID, quantity: 2)] }
     private static let productID = "99439f22-5df6-4158-9983-51f596940299"
@@ -112,6 +163,12 @@ final class BasketReservationTests: XCTestCase {
         [{"reservation_id":"4590afda-69d7-4543-b2c2-44e63033cf10","expires_at":"2099-12-10T12:30:45.123456+00:00",
         "subtotal_paise":4600,"items":[{"product_id":"\(productID)","name_en":"Rice","name_ta":"அரிசி",
         "quantity":2,"unit_price_paise":2300}]}]
+        """
+    private static let pilotQuoteJSON = """
+        {"quote_id":"10000000-0000-4000-8000-00000000000a","reservation_id":"4590afda-69d7-4543-b2c2-44e63033cf10",
+        "pricing_revision":"30000000-0000-4000-8000-000000000001","merchandise_paise":4600,"delivery_fee_paise":1800,
+        "included_tax_paise":250,"additional_tax_paise":90,"payable_paise":6490,"currency":"INR",
+        "expires_at":"2099-12-10T12:30:45.123456+00:00","accepted_at":null}
         """
 }
 
@@ -135,6 +192,11 @@ private final class CheckoutFixture {
 
     var client: StorefrontClient {
         StorefrontClient(baseURL: URL(string: "https://checkout.example.invalid")!, key: "sb_publishable_fixture", transport: send)
+    }
+
+    var pilotClient: StorefrontClient {
+        let url = URL(string: "https://abcdefghijklmnopqrst.supabase.co")!
+        return StorefrontClient(baseURL: url, key: "sb_publishable_fixture", pilotQuoteProjectURL: url.absoluteString, transport: send)
     }
 
     func send(_ request: URLRequest) async throws -> (Data, URLResponse) {

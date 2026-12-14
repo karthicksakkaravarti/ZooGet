@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
-import { type CatalogProduct, type DeliveryAddress, type Language, formatPrice, sampleCatalog } from '@zooget/core';
+import { type CatalogProduct, type DeliveryAddress, type Language, formatPrice, pilotCheckoutQuoteCopy, sampleCatalog } from '@zooget/core';
 import * as Location from 'expo-location';
 import { Location as AndroidLocation, LocationProfile } from 'expo-location/next';
 import { StatusBar } from 'expo-status-bar';
@@ -30,6 +30,7 @@ import { removePurchasedItems, type PendingTestPayment } from './paymentJournal'
 import { services } from './services';
 import { colors, common } from './theme';
 import { type VerifiedLocation, useBasketReservation } from './useBasketReservation';
+import { usePilotCheckoutQuote } from './usePilotCheckoutQuote';
 import { useStagingPayment } from './useStagingPayment';
 
 const categories = ['all', 'pantry', 'produce', 'household'] as const;
@@ -95,6 +96,7 @@ function Storefront({ language, session, onChangeLanguage, onDeleteAccount, acco
   const [accountOpen, setAccountOpen] = useState(false);
   const [ordersOwner, setOrdersOwner] = useState<string | null>(null);
   const addressEnabled = services.kind === 'connected' && services.deliveryAddressEnabled;
+  const pilotQuoteEnabled = services.kind === 'connected' && services.pilotCheckoutQuoteEnabled;
 
   const { width, fontScale } = useWindowDimensions();
   const singleColumn = width < 350 || fontScale > 1.35;
@@ -149,6 +151,7 @@ function Storefront({ language, session, onChangeLanguage, onDeleteAccount, acco
     basketLines.map(({ product, quantity }) => ({ productId: product.id, quantity })),
     deliveryAddress,
   );
+  const checkoutQuote = usePilotCheckoutQuote(session, checkout.state.kind === 'held' ? checkout.state.reservation : null);
   const restoreBasket = useCallback((quantities: PendingTestPayment['quantities']) => setBasket(quantities), []);
   const payment = useStagingPayment(
     session,
@@ -365,7 +368,8 @@ function Storefront({ language, session, onChangeLanguage, onDeleteAccount, acco
 
       <View style={styles.basketBar}>
         <Text style={[common.muted, styles.basketNotice]}>
-          {payment.configured ? checkoutCopy[language].testMode : t.orderingPaused}
+          {pilotQuoteEnabled ? pilotCheckoutQuoteCopy[language].unavailable :
+            payment.configured ? checkoutCopy[language].testMode : t.orderingPaused}
         </Text>
         <Pressable
           accessibilityRole="button"
@@ -383,6 +387,7 @@ function Storefront({ language, session, onChangeLanguage, onDeleteAccount, acco
         subtotal={subtotal}
         signedIn={Boolean(session)}
         checkout={checkout}
+        checkoutQuote={checkoutQuote}
         payment={payment}
         addressEnabled={addressEnabled}
         address={deliveryAddress}

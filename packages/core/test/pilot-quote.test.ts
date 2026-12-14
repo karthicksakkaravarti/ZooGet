@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CheckoutQuoteError, createStorefrontClient, type CheckoutQuote } from "../src/index.ts";
+import {
+  CheckoutQuoteError, createStorefrontClient, isPilotCheckoutQuoteEnabled,
+  quoteAcceptanceMatchesOffer, quoteMatchesActiveReservation, type CheckoutQuote
+} from "../src/index.ts";
 
 const storefront = createStorefrontClient({ url: "https://example.invalid/", publishableKey: "sb_publishable_test" });
 const accessToken = "test-authenticated-token";
@@ -24,6 +27,40 @@ const displayed: CheckoutQuote = {
   payablePaise: 26_090, currency: "INR", expiresAt: quote.expires_at, acceptedAt: null
 };
 const acceptedAt = "2026-12-14T10:08:00Z";
+
+test("pilot quote UI requires the connected non-staging project to match the configured origin", () => {
+  const pilot = "https://abcdefghijklmnopqrst.supabase.co";
+  const staging = "https://ylmsejecbgavymaqscjt.supabase.co";
+  assert.equal(isPilotCheckoutQuoteEnabled(pilot, pilot), true);
+  assert.equal(isPilotCheckoutQuoteEnabled(pilot), false);
+  assert.equal(isPilotCheckoutQuoteEnabled(staging, pilot), false);
+  assert.equal(isPilotCheckoutQuoteEnabled(staging, staging), false);
+  for (const invalidOrigin of [
+    `http://${pilot.slice(8)}`, `${pilot}/`, `${pilot}:443`, `${pilot}.invalid`, `${pilot}?pilot=1`,
+    `https://user@${pilot.slice(8)}`, "https://short.supabase.co"
+  ]) {
+    assert.equal(isPilotCheckoutQuoteEnabled(invalidOrigin, invalidOrigin), false);
+  }
+});
+
+test("review and consent stay attached to the active hold and its original terms", () => {
+  const reservation = { id: displayed.reservationId, subtotalPaise: 24_200, expiresAt: displayed.expiresAt };
+  const now = Date.parse(acceptedAt);
+  assert.equal(quoteMatchesActiveReservation(displayed, reservation, now), true);
+  assert.equal(quoteMatchesActiveReservation(displayed, { ...reservation, id: otherId }, now), false);
+  assert.equal(quoteMatchesActiveReservation(displayed, { ...reservation, subtotalPaise: 24_201 }, now), false);
+  assert.equal(quoteMatchesActiveReservation(displayed, { ...reservation, expiresAt: acceptedAt }, now - 1), false);
+  assert.equal(quoteMatchesActiveReservation(displayed, { ...reservation, expiresAt: "2026-12-14T10:10:00.123457Z" }, now), false);
+  assert.equal(quoteMatchesActiveReservation(displayed, reservation, Date.parse(reservation.expiresAt)), false);
+
+  const accepted = { ...displayed, acceptedAt };
+  assert.equal(quoteAcceptanceMatchesOffer(displayed, accepted), true);
+  assert.equal(quoteAcceptanceMatchesOffer(displayed, displayed), false);
+  assert.equal(quoteAcceptanceMatchesOffer(displayed, { ...accepted, pricingRevision: otherId }), false);
+  assert.equal(quoteAcceptanceMatchesOffer(displayed, {
+    ...accepted, deliveryFeePaise: 2_000, payablePaise: 26_290
+  }), false);
+});
 
 test("checkout retrieves the exact authoritative quote through the authenticated reservation RPC", async (context) => {
   const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json(quote));
@@ -68,6 +105,12 @@ test("quote totals permit integer-paise boundaries and include tax only as infor
   assert.equal(result.includedTaxPaise, Number.MAX_SAFE_INTEGER - 1);
 });
 
+test("valid acceptance in the last millisecond is retained at database precision", async (context) => {
+  const timestamp = "2026-12-14T15:40:00.123455+05:30";
+  context.mock.method(globalThis, "fetch", async () => Response.json({ ...quote, accepted_at: timestamp }));
+  assert.equal((await storefront.getCheckoutQuote(quote.reservation_id, accessToken)).acceptedAt, timestamp);
+});
+
 test("checkout rejects inconsistent or malformed quote responses", async (context) => {
   const cases = [
     { label: "supplied subtotal instead of payable", response: { ...quote, payable_paise: quote.merchandise_paise } },
@@ -89,6 +132,8 @@ test("checkout rejects inconsistent or malformed quote responses", async (contex
     { label: "date without time", response: { ...quote, expires_at: "2026-12-14" } },
     { label: "rolled calendar date", response: { ...quote, expires_at: "2026-02-31T10:10:00Z" } },
     { label: "acceptance after expiration", response: { ...quote, accepted_at: "2026-12-14T10:11:00Z" } },
+    { label: "acceptance at expiration", response: { ...quote, accepted_at: quote.expires_at } },
+    { label: "acceptance a microsecond after expiration", response: { ...quote, accepted_at: "2026-12-14T10:10:00.123457Z" } },
     { label: "array instead of exact object", response: [quote] }
   ];
   for (const { label, response } of cases) {

@@ -1,7 +1,7 @@
 import 'react-native-url-polyfill/auto';
 
 import { createClient, processLock, type SupabaseClient } from '@supabase/supabase-js';
-import { createStorefrontClient } from '@zooget/core';
+import { createStorefrontClient, isPilotCheckoutQuoteEnabled } from '@zooget/core';
 
 import { isStagingAccountDeletionEnabled, isStagingEmailSignInEnabled, isStagingSupabaseProject, stagingAuthStorageKey } from './customerAuth';
 import { customerAuthStorage } from './customerAuthStorage';
@@ -17,6 +17,7 @@ type Services =
       stagingEmailSignIn: boolean;
       stagingAccountDeletionEnabled: boolean;
       deliveryAddressEnabled: boolean;
+      pilotCheckoutQuoteEnabled: boolean;
       stagingRazorpayCheckoutEnabled: boolean;
     };
 
@@ -33,7 +34,8 @@ function configureServices(): Services {
     const stagingAccountDeletionEnabled = isStagingAccountDeletionEnabled(
       url, Boolean(customerAuthStorage), stagingEmailSignIn, process.env.EXPO_PUBLIC_ENABLE_STAGING_ACCOUNT_DELETION === '1',
     );
-    const deliveryAddressEnabled = isStaging && process.env.EXPO_PUBLIC_ENABLE_DELIVERY_ADDRESS === '1';
+    const stagingAddressEnabled = isStaging && process.env.EXPO_PUBLIC_ENABLE_DELIVERY_ADDRESS === '1';
+    const pilotCheckoutQuoteEnabled = isPilotCheckoutQuoteEnabled(url, process.env.EXPO_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL);
     const storefront = createStorefrontClient({ url, publishableKey });
     const { auth } = createClient(url, publishableKey, {
       auth: {
@@ -46,8 +48,9 @@ function configureServices(): Services {
     });
 
     return {
-      kind: 'connected', auth, storefront, isStaging, stagingEmailSignIn, stagingAccountDeletionEnabled, deliveryAddressEnabled,
-      stagingRazorpayCheckoutEnabled: deliveryAddressEnabled && stagingEmailSignIn &&
+      kind: 'connected', auth, storefront, isStaging, stagingEmailSignIn, stagingAccountDeletionEnabled, pilotCheckoutQuoteEnabled,
+      deliveryAddressEnabled: stagingAddressEnabled || pilotCheckoutQuoteEnabled,
+      stagingRazorpayCheckoutEnabled: stagingAddressEnabled && stagingEmailSignIn &&
         process.env.EXPO_PUBLIC_ENABLE_STAGING_RAZORPAY_CHECKOUT === '1',
     };
   } catch {

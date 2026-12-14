@@ -31,6 +31,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
+internal data class PilotQuoteReview(
+    val quote: PilotCheckoutQuote? = null,
+    val loading: Boolean = false,
+    val message: Int? = null,
+)
+
 class StorefrontViewModel(application: Application) : AndroidViewModel(application) {
     private val storefront = Storefront.fromConfig(
         BuildConfig.SUPABASE_URL,
@@ -102,6 +108,8 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         private set
     internal var sandboxOrderMessage by mutableStateOf<Int?>(null)
         private set
+    private data class PilotQuoteRecord(val owner: String, val hold: CheckoutReservation, val review: PilotQuoteReview)
+    private var pilotQuoteRecord by mutableStateOf<PilotQuoteRecord?>(null)
 
     val isPreview: Boolean get() = storefront == Storefront.Preview
     internal val ordersOwner: String? get() = signedInOwner
@@ -111,6 +119,12 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
         get() = signedInOwner != null && checkoutClient?.stagingAftercareEnabled == true
     internal val access: StorefrontAccess get() = storefront.accessFor(account?.state)
     internal val deliveryAddressEnabled: Boolean get() = checkoutClient?.deliveryAddressEnabled == true
+    internal val pilotQuoteEnabled: Boolean get() = checkoutClient?.pilotQuoteEnabled == true
+    internal val pilotQuoteReview: PilotQuoteReview
+        get() = pilotQuoteRecord?.takeIf(::isCurrentPilotHold)?.review ?: PilotQuoteReview()
+    internal val canReviewPilotQuote: Boolean
+        get() = pilotQuoteEnabled && paymentAccountReady && payableHold?.expiresAt?.isAfter(Instant.now()) == true &&
+            !pilotQuoteReview.loading
     internal val sandboxCheckoutEnabled: Boolean get() = checkoutClient?.stagingTestCheckoutEnabled == true
     internal val sandboxRecoveryPending: Boolean get() = hasCurrentShop && sandboxAttempt != null
     internal val razorpayTestCheckoutEnabled: Boolean get() = razorpayCheckout != null
@@ -169,6 +183,7 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
                     })
                     sandboxOrderId = null
                     sandboxOrderMessage = null
+                    pilotQuoteRecord = null
                     if (owner != null) loadCatalog()
                 }
             }
@@ -212,7 +227,53 @@ class StorefrontViewModel(application: Application) : AndroidViewModel(applicati
 
     fun releaseCheckout() {
         if (!canReleaseCheckout) return
+        pilotQuoteRecord = null
         checkout?.release()
+    }
+
+    internal fun reviewPilotQuote() = requestPilotQuote()
+
+    internal fun acceptPilotQuote(shownQuote: PilotCheckoutQuote) {
+        if (shownQuote.acceptedAt == null && pilotQuoteReview.quote == shownQuote) requestPilotQuote(shownQuote)
+    }
+
+    private fun isCurrentPilotHold(record: PilotQuoteRecord): Boolean =
+        hasCurrentShop && signedInOwner == record.owner && payableHold == record.hold &&
+            record.hold.expiresAt.isAfter(Instant.now())
+
+    private fun requestPilotQuote(accepting: PilotCheckoutQuote? = null) {
+        if (!canReviewPilotQuote) return
+        val client = checkoutClient ?: return
+        val owner = signedInOwner ?: return
+        val hold = payableHold ?: return
+        val pending = PilotQuoteRecord(owner, hold, PilotQuoteReview(quote = accepting, loading = true))
+        pilotQuoteRecord = pending
+        viewModelScope.launch {
+            try {
+                val credential = account?.activeCredential()?.takeIf { it.ownerId == owner }
+                if (pilotQuoteRecord !== pending || !isCurrentPilotHold(pending)) return@launch
+                if (credential == null) {
+                    updatePilotReview(pending, PilotQuoteReview(accepting, message = R.string.hold_sign_in))
+                    return@launch
+                }
+                val quote = if (accepting == null) client.pilotCheckoutQuote(hold, credential.accessToken) else
+                    client.acceptPilotCheckoutQuote(hold, accepting, credential.accessToken)
+                updatePilotReview(pending, PilotQuoteReview(quote))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (rejected: CheckoutRejected) {
+                updatePilotReview(pending, PilotQuoteReview(accepting, message = rejected.failure.messageId))
+            } catch (_: Exception) {
+                // Consent can commit before its response arrives. Retry the same offered quote.
+                updatePilotReview(pending, PilotQuoteReview(accepting, message = R.string.pilot_quote_failed))
+            }
+        }
+    }
+
+    private fun updatePilotReview(pending: PilotQuoteRecord, review: PilotQuoteReview) {
+        if (pilotQuoteRecord === pending && isCurrentPilotHold(pending)) {
+            pilotQuoteRecord = pending.copy(review = review)
+        }
     }
 
     internal fun startRazorpayCheckout() {

@@ -72,7 +72,9 @@ Migration `20261210002700_production_pilot_checkout_quotes.sql` adds the approve
 
 `customer_checkout_quote_v1` gives the signed-in buyer the INR breakdown for their addressed reservation. `accept_checkout_quote_v1` records consent to the exact quote ID. The quote holds the merchandise subtotal, delivery fee, included tax, additional tax and payable total until the reservation expires. Included tax is part of the listed prices. Charges use the merchandise subtotal plus the delivery fee and additional tax. Payment preparation and first binding require consent to the saved amount. A confirmed order keeps the item subtotal, with the payable amount and pricing evidence linked through its payment.
 
-Rehearse with synthetic approved amounts and capture IDs. Production pricing, customer display of the full quote, live provider configuration, and refund and settlement rules require approval and verification before paid intake opens.
+The customer web, Expo, native iOS and native Android Basket screens can show the breakdown and record consent. The web build reads `NEXT_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL`, Expo reads `EXPO_PUBLIC_ZOOGET_PILOT_QUOTE_SUPABASE_URL`, and both native builds read `ZOOGET_PILOT_QUOTE_SUPABASE_URL`. For an approved pilot build this value must match the connected Supabase project origin exactly. Leave it unset on staging. The quote screens show payment as unavailable until the provider flow is wired.
+
+Rehearse with synthetic approved amounts and capture IDs. Production pricing, the customer quote on signed pilot builds, live provider configuration, and refund and settlement rules require approval and verification before paid intake opens.
 
 ### Sandbox checkout and orders
 

@@ -1,0 +1,128 @@
+import SwiftUI
+
+struct PilotCheckoutQuoteView: View {
+    let model: StorefrontModel
+    let scope: PilotCheckoutQuoteScope
+    let reservation: CheckoutReservation
+    let language: Language
+
+    @State private var state: ReviewState = .ready
+
+    private enum ReviewState {
+        case ready
+        case working(PilotCheckoutQuote?)
+        case offered(PilotCheckoutQuote)
+        case failed(PilotCheckoutQuote?)
+        case expired
+
+        var quote: PilotCheckoutQuote? {
+            switch self {
+            case let .offered(quote): quote
+            case let .working(quote), let .failed(quote): quote
+            case .ready, .expired: nil
+            }
+        }
+    }
+
+    private var copy: PilotQuoteCopy { language.pilotQuoteCopy }
+
+    var body: some View {
+        Section(copy.title) {
+            if let quote = state.quote {
+                LabeledContent(language.copy.subtotal, value: language.price(quote.merchandisePaise))
+                LabeledContent(copy.delivery, value: language.price(quote.deliveryFeePaise))
+                LabeledContent(copy.additionalTax, value: language.price(quote.additionalTaxPaise))
+                if quote.includedTaxPaise > 0 {
+                    LabeledContent(copy.includedTax, value: language.price(quote.includedTaxPaise))
+                        .font(.footnote)
+                        .foregroundStyle(Brand.muted)
+                }
+                LabeledContent(copy.total, value: language.price(quote.payablePaise))
+                    .font(.headline)
+                    .accessibilityIdentifier("pilot-quote-payable")
+            } else {
+                LabeledContent(language.copy.subtotal, value: language.price(reservation.subtotalPaise))
+            }
+
+            switch state {
+            case .ready:
+                action(copy.review, identifier: "review-pilot-quote")
+            case let .working(quote):
+                ProgressView(quote == nil ? copy.loading : copy.accepting)
+            case let .offered(quote):
+                if quote.acceptedAt == nil {
+                    action(copy.accept, accepting: quote, identifier: "accept-pilot-quote")
+                } else {
+                    Label(copy.accepted, systemImage: "checkmark.circle")
+                        .accessibilityIdentifier("pilot-quote-accepted")
+                }
+            case let .failed(quote):
+                Text(copy.failed).foregroundStyle(Brand.muted)
+                action(language.copy.retry, accepting: quote, identifier: "retry-pilot-quote")
+            case .expired:
+                Text(language.checkoutNotice(.reservationExpired)).foregroundStyle(Brand.muted)
+            }
+            Text(copy.unavailable).font(.footnote).foregroundStyle(Brand.muted)
+        }
+    }
+
+    private func action(_ title: String, accepting quote: PilotCheckoutQuote? = nil, identifier: String) -> some View {
+        Button(title) {
+            guard model.pilotQuoteScope == scope else { return }
+            if case .working = state { return }
+            state = .working(quote)
+            Task { await review(accepting: quote) }
+        }
+        .buttonStyle(Brand.Action())
+        .disabled(model.account?.isBusy == true)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func review(accepting quote: PilotCheckoutQuote?) async {
+        do {
+            let result = try await model.reviewPilotQuote(for: scope, accepting: quote)
+            guard model.pilotQuoteScope == scope else { return }
+            state = .offered(result)
+        } catch {
+            guard model.pilotQuoteScope == scope else { return }
+            if case .expired? = error as? PilotCheckoutQuoteError { state = .expired }
+            else { state = .failed(quote) }
+        }
+    }
+}
+
+extension Language {
+    var pilotQuoteCopy: PilotQuoteCopy { self == .english ? .english : .tamil }
+}
+
+struct PilotQuoteCopy {
+    let title: String
+    let delivery: String
+    let additionalTax: String
+    let includedTax: String
+    let total: String
+    let review: String
+    let loading: String
+    let accept: String
+    let accepting: String
+    let accepted: String
+    let failed: String
+    let unavailable: String
+
+    static let english = Self(
+        title: "Review your total", delivery: "Delivery fee", additionalTax: "Additional tax",
+        includedTax: "Tax included in prices", total: "Amount to pay", review: "Review total",
+        loading: "Checking your total…", accept: "Accept total", accepting: "Confirming your total…",
+        accepted: "Total accepted", failed: "We couldn’t confirm your total. Try again.",
+        unavailable: "Payment is currently unavailable."
+    )
+
+    static let tamil = Self(
+        title: "செலுத்த வேண்டிய தொகையைச் சரிபாருங்கள்", delivery: "விநியோகக் கட்டணம்", additionalTax: "கூடுதல் வரி",
+        includedTax: "விலையில் உள்ள வரி", total: "செலுத்த வேண்டிய தொகை", review: "மொத்தத் தொகையைப் பார்க்க",
+        loading: "மொத்தத் தொகையைச் சரிபார்க்கிறோம்…", accept: "மொத்தத் தொகையை ஏற்க",
+        accepting: "மொத்தத் தொகையை உறுதிசெய்கிறோம்…", accepted: "மொத்தத் தொகை ஏற்கப்பட்டது",
+        failed: "உங்கள் மொத்தத் தொகையை உறுதிசெய்ய முடியவில்லை. மீண்டும் முயலுங்கள்.",
+        unavailable: "தற்போது பணம் செலுத்தும் வசதி இல்லை."
+    )
+}

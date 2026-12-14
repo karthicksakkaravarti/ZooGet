@@ -54,6 +54,49 @@ export type CheckoutQuote = {
   acceptedAt: string | null;
 };
 
+export function isPilotCheckoutQuoteEnabled(databaseUrl?: string, pilotQuoteProjectUrl?: string) {
+  const project = pilotQuoteProjectUrl?.trim();
+  return Boolean(project && project !== stagingProjectUrl && databaseUrl?.trim() === project &&
+    /^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(project));
+}
+
+export function quoteMatchesActiveReservation(
+  quote: CheckoutQuote, reservation: Pick<CheckoutReservation, "id" | "subtotalPaise" | "expiresAt">, now = Date.now()
+) {
+  const expires = Date.parse(reservation.expiresAt);
+  return quote.reservationId === reservation.id.toLowerCase() && quote.merchandisePaise === reservation.subtotalPaise &&
+    compareCheckoutQuoteTimestamps(quote.expiresAt, reservation.expiresAt) === 0 && now < expires;
+}
+
+export function quoteAcceptanceMatchesOffer(offer: CheckoutQuote, accepted: CheckoutQuote) {
+  return accepted.acceptedAt !== null && accepted.quoteId === offer.quoteId &&
+    accepted.reservationId === offer.reservationId && accepted.pricingRevision === offer.pricingRevision &&
+    accepted.merchandisePaise === offer.merchandisePaise && accepted.deliveryFeePaise === offer.deliveryFeePaise &&
+    accepted.includedTaxPaise === offer.includedTaxPaise && accepted.additionalTaxPaise === offer.additionalTaxPaise &&
+    accepted.payablePaise === offer.payablePaise && accepted.currency === offer.currency &&
+    compareCheckoutQuoteTimestamps(accepted.expiresAt, offer.expiresAt) === 0;
+}
+
+export const pilotCheckoutQuoteCopy = {
+  en: {
+    title: "Review your total", merchandise: "Item subtotal", deliveryFee: "Delivery fee",
+    additionalTax: "Additional tax", includedTax: "Tax included in prices", total: "Amount to pay",
+    load: "Review total", loading: "Checking your total…", accept: "Accept total", accepting: "Confirming your total…",
+    accepted: "Total accepted", unavailable: "Payment is currently unavailable.",
+    expired: "This total has expired. Hold your items again to get a new total.",
+    error: "We couldn’t confirm your total. Try again.", retry: "Try again"
+  },
+  ta: {
+    title: "செலுத்த வேண்டிய தொகையைச் சரிபாருங்கள்", merchandise: "பொருட்களின் மொத்தம்", deliveryFee: "விநியோகக் கட்டணம்",
+    additionalTax: "கூடுதல் வரி", includedTax: "விலையில் உள்ள வரி", total: "செலுத்த வேண்டிய தொகை",
+    load: "மொத்தத் தொகையைப் பார்க்க", loading: "மொத்தத் தொகையைச் சரிபார்க்கிறோம்…", accept: "மொத்தத் தொகையை ஏற்க",
+    accepting: "மொத்தத் தொகையை உறுதிசெய்கிறோம்…", accepted: "மொத்தத் தொகை ஏற்கப்பட்டது",
+    unavailable: "தற்போது பணம் செலுத்தும் வசதி இல்லை.",
+    expired: "இந்தத் தொகை காலாவதியானது. புதிய தொகையைப் பெற பொருட்களை மீண்டும் ஒதுக்குங்கள்.",
+    error: "உங்கள் மொத்தத் தொகையை உறுதிசெய்ய முடியவில்லை. மீண்டும் முயலுங்கள்.", retry: "மீண்டும் முயலுங்கள்"
+  }
+} as const satisfies Record<Language, Record<string, string>>;
+
 export type CheckoutPayment = {
   reservationId: string;
   status: "pending" | "confirmed" | "refund_required";
@@ -660,7 +703,7 @@ function parseCheckoutQuote(data: unknown, reservationId: string, quoteId?: stri
   const merchandiseWithDeliveryPaise = merchandise_paise + delivery_fee_paise;
   if (included_tax_paise > merchandiseWithDeliveryPaise || payable_paise !== merchandiseWithDeliveryPaise + additional_tax_paise ||
       (quoteId !== undefined && accepted_at === null) ||
-      (accepted_at !== null && Date.parse(accepted_at) > Date.parse(expires_at))) {
+      (accepted_at !== null && compareCheckoutQuoteTimestamps(accepted_at, expires_at) >= 0)) {
     throw new CheckoutQuoteError("unknown");
   }
   return {
@@ -859,7 +902,17 @@ function isCheckoutQuoteUuid(value: unknown): value is string {
 
 function isCheckoutQuoteTimestamp(value: unknown): value is string {
   return isTimestamp(value) && value === value.trim() && isServiceDate(value.slice(0, 10)) &&
-    /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value);
+    /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(value);
+}
+
+function compareCheckoutQuoteTimestamps(first: string, second: string) {
+  const milliseconds = Date.parse(first) - Date.parse(second);
+  if (milliseconds !== 0) return milliseconds;
+  const remainingMicroseconds = (value: string) => {
+    const fraction = /\.(\d{1,6})(?:Z|[+-]\d{2}:\d{2})$/.exec(value)?.[1] ?? "";
+    return Number(fraction.padEnd(6, "0").slice(3));
+  };
+  return remainingMicroseconds(first) - remainingMicroseconds(second);
 }
 
 function isMissingRpc(status: number, data: unknown) {

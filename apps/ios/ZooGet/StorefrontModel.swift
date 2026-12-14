@@ -159,6 +159,30 @@ final class StorefrontModel {
 
     var checkoutState: BasketReservation.State { checkout?.state(for: account?.activeSession?.ownerID) ?? .idle() }
     var reservation: CheckoutReservation? { checkoutState.reservation }
+    var pilotQuoteEnabled: Bool {
+        if case let .connected(client) = configuration { return client.allowsPilotQuote }
+        return false
+    }
+
+    var pilotQuoteScope: PilotCheckoutQuoteScope? {
+        guard pilotQuoteEnabled, let sessionID = activeSessionID,
+              case let .held(reservation, _) = checkoutState, reservation.deliveryAddress != nil else { return nil }
+        return PilotCheckoutQuoteScope(sessionID: sessionID, reservationID: reservation.id)
+    }
+
+    func reviewPilotQuote(for scope: PilotCheckoutQuoteScope, accepting offer: PilotCheckoutQuote? = nil) async throws -> PilotCheckoutQuote {
+        guard pilotQuoteScope == scope, let account, case let .connected(client) = configuration else {
+            throw PilotCheckoutQuoteError.unavailable
+        }
+        await account.restoreSession()
+        guard !Task.isCancelled, pilotQuoteScope == scope, let reservation, let session = account.activeSession else {
+            throw CancellationError()
+        }
+        let quote = try await client.reviewPilotQuote(for: reservation, accepting: offer, accessToken: session.accessToken)
+        guard !Task.isCancelled, pilotQuoteScope == scope else { throw CancellationError() }
+        return quote
+    }
+
     var checkoutLocked: Bool {
         checkoutState.locked || checkout?.inFlight == true || pendingTestOrder != nil ||
             pendingRazorpayPayment != nil || razorpayPaymentBusy

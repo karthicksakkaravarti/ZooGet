@@ -44,6 +44,7 @@ targets:
         ZooGetStagingItemRefunds: $(ZOOGET_ENABLE_STAGING_ITEM_REFUNDS)
         ZooGetStagingOrderAftercare: $(ZOOGET_ENABLE_STAGING_ORDER_AFTERCARE)
         ZooGetDeliveryAddress: $(ZOOGET_ENABLE_DELIVERY_ADDRESS)
+        ZooGetPilotQuoteProjectURL: $(ZOOGET_PILOT_QUOTE_SUPABASE_URL)
         UILaunchScreen:
           UIColorName: LaunchBackground
           UIImageName: StorePin

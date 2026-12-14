@@ -1,13 +1,15 @@
-import { formatPrice, type CatalogProduct, type DeliveryAddress, type Language } from '@zooget/core';
+import { formatPrice, pilotCheckoutQuoteCopy, type CatalogProduct, type DeliveryAddress, type Language } from '@zooget/core';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { copy } from './copy';
 import { checkoutCopy } from './checkoutCopy';
 import { DeliveryAddressPanel } from './DeliveryAddressPanel';
+import { PilotCheckoutQuotePanel } from './PilotCheckoutQuotePanel';
 import { services } from './services';
 import { colors, common } from './theme';
 import type { useBasketReservation } from './useBasketReservation';
+import type { usePilotCheckoutQuote } from './usePilotCheckoutQuote';
 import type { useStagingPayment } from './useStagingPayment';
 
 type Props = {
@@ -17,6 +19,7 @@ type Props = {
   subtotal: number;
   signedIn: boolean;
   checkout: ReturnType<typeof useBasketReservation>;
+  checkoutQuote: ReturnType<typeof usePilotCheckoutQuote>;
   payment: ReturnType<typeof useStagingPayment>;
   addressEnabled: boolean;
   address: DeliveryAddress | null;
@@ -36,7 +39,7 @@ const timeFormats = {
   ta: new Intl.DateTimeFormat('ta-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }),
 };
 
-export function BasketSheet({ language, visible, lines, subtotal, signedIn, checkout, payment, addressEnabled, address,
+export function BasketSheet({ language, visible, lines, subtotal, signedIn, checkout, checkoutQuote, payment, addressEnabled, address,
   locationReady, checkingLocation, locationMessage, onCheckLocation, onEditAddress, onConfirmAddress, onClose, onRemove, onOpenOrders,
 }: Props) {
   const t = copy[language];
@@ -45,6 +48,8 @@ export function BasketSheet({ language, visible, lines, subtotal, signedIn, chec
   const locked = checkout.locked || payment.locked;
   const reserving = state.kind === 'reserving';
   const releasing = state.kind === 'releasing';
+  const showingQuoteAmounts = checkoutQuote !== null && 'quote' in checkoutQuote.state;
+  const pilotQuoteEnabled = services.kind === 'connected' && services.pilotCheckoutQuoteEnabled;
   const recovering = payment.pending !== null && !reservation;
   const displayLines = reservation ? reservation.items.map((item) => ({
     id: item.productId,
@@ -91,7 +96,7 @@ export function BasketSheet({ language, visible, lines, subtotal, signedIn, chec
               )}
             </View>
           ))}
-          {(displayLines.length > 0 || recovering) && (
+          {!showingQuoteAmounts && (displayLines.length > 0 || recovering) && (
             <View style={styles.subtotal}>
               <Text style={common.body}>{t.subtotal}</Text>
               <Text style={styles.price}>{formatPrice(reservation?.subtotalPaise ?? payment.pending?.subtotalPaise ?? subtotal, language)}</Text>
@@ -112,7 +117,11 @@ export function BasketSheet({ language, visible, lines, subtotal, signedIn, chec
                 accessibilityRole="button"
                 accessibilityState={{ busy: releasing }}
                 disabled={releasing || payment.locked}
-                onPress={() => { if (payment.mayRelease()) void release(); }}
+                onPress={() => {
+                  if (!payment.mayRelease()) return;
+                  if (checkoutQuote) void checkoutQuote.releaseHold(release);
+                  else void release();
+                }}
                 style={[common.quietButton, (releasing || payment.locked) && common.disabled]}
               >
                 <Text style={common.quietButtonText}>{releasing ? t.pending : t.release}</Text>
@@ -142,7 +151,11 @@ export function BasketSheet({ language, visible, lines, subtotal, signedIn, chec
               {t.holdNotice[state.notice]}
             </Text>
           )}
-          {payment.configured ? (
+          {pilotQuoteEnabled ? (
+            checkoutQuote
+              ? <PilotCheckoutQuotePanel checkoutQuote={checkoutQuote} language={language} />
+              : <Text style={common.muted}>{pilotCheckoutQuoteCopy[language].unavailable}</Text>
+          ) : payment.configured ? (
             <TestPaymentActions payment={payment} language={language} holdAmount={reservation?.subtotalPaise} onOpenOrders={onOpenOrders} />
           ) : <Text style={common.muted}>{t.orderingPaused}</Text>}
         </ScrollView>

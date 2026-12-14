@@ -10,6 +10,7 @@ plugins {
 
 val supabaseUrl = providers.environmentVariable("ZOOGET_SUPABASE_URL").orElse("").get().trim()
 val supabaseKey = providers.environmentVariable("ZOOGET_SUPABASE_PUBLISHABLE_KEY").orElse("").get().trim()
+val pilotQuoteSupabaseUrl = providers.environmentVariable("ZOOGET_PILOT_QUOTE_SUPABASE_URL").orElse("").get().trim()
 val stagingEmailSignIn = providers.environmentVariable("ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN").orNull == "1"
 val stagingAccountDeletion = providers.environmentVariable("ZOOGET_ENABLE_STAGING_ACCOUNT_DELETION").orNull == "1"
 val deliveryAddress = providers.environmentVariable("ZOOGET_ENABLE_DELIVERY_ADDRESS").orNull == "1"
@@ -43,6 +44,7 @@ android {
 
         buildConfigField("String", "SUPABASE_URL", JsonOutput.toJson(supabaseUrl))
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", JsonOutput.toJson(supabaseKey))
+        buildConfigField("String", "PILOT_QUOTE_SUPABASE_URL", JsonOutput.toJson(pilotQuoteSupabaseUrl))
         buildConfigField("boolean", "ENABLE_STAGING_EMAIL_SIGN_IN", stagingEmailSignIn.toString())
         buildConfigField("boolean", "ENABLE_STAGING_ACCOUNT_DELETION", stagingAccountDeletion.toString())
         buildConfigField("boolean", "ENABLE_DELIVERY_ADDRESS", deliveryAddress.toString())

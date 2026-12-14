@@ -37,6 +37,7 @@
 		8A6FDE396B3E3E0E63BD74D8 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 07D2CCC87245D265D4E5E0B7 /* Localizable.strings */; };
 		8EA84346D9576968B79D88EC /* StorefrontView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47593A2D0001B79CE4EA4F6F /* StorefrontView.swift */; };
 		90D6057B161E02894C7ABBEB /* StorefrontTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 090211A35C4165149C0FB3AF /* StorefrontTests.swift */; };
+		91EF87A3EB1AD2B055FA685A /* PilotCheckoutQuote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03A73E3D9F0554927987F4E0 /* PilotCheckoutQuote.swift */; };
 		97CDB1AB00C8BA2CD521E4A3 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = DA06AC2D8452271149F7867F /* PrivacyInfo.xcprivacy */; };
 		9A01F683B6BDD0AD77DD6AB9 /* StagingTestOrder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 078105E5D281C47CF02234CB /* StagingTestOrder.swift */; };
 		A479403E4B2464FD2468A8CB /* PhoneAccountModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11A065F9BB9F86ECC90C5792 /* PhoneAccountModel.swift */; };
@@ -45,6 +46,7 @@
 		B338E8FB70605BE8D851E0A5 /* DeliveryAddressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72B92F7F9EAEE011F2BEA387 /* DeliveryAddressView.swift */; };
 		B60C3F3469A781BCE3B0E0D7 /* RazorpayCheckoutCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = D93A0D2EF5B3081A729C2093 /* RazorpayCheckoutCopy.swift */; };
 		B723BD07D7B751C1B633F43E /* PhoneWelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31AF9601B6D7286471A3F997 /* PhoneWelcomeView.swift */; };
+		BBEE4C53E73D8DFA523BF84B /* PilotCheckoutQuoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 348613B030555FD153B088D9 /* PilotCheckoutQuoteView.swift */; };
 		C5D6E102375151ACD8D2DC61 /* CheckoutReservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09F521CAA960793C81BD5A77 /* CheckoutReservation.swift */; };
 		CB77C3C791F199FEB3C1BD75 /* PhoneAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65D37F444D76ADE78C52F94D /* PhoneAuth.swift */; };
 		CB838C5427B9AB4B99CF65C7 /* CustomerOrderAftercareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96E62B1937B88634BEE891F1 /* CustomerOrderAftercareView.swift */; };
@@ -85,6 +87,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		03A73E3D9F0554927987F4E0 /* PilotCheckoutQuote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotCheckoutQuote.swift; sourceTree = "<group>"; };
 		078105E5D281C47CF02234CB /* StagingTestOrder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StagingTestOrder.swift; sourceTree = "<group>"; };
 		07D2CCC87245D265D4E5E0B7 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Localizable.strings; path = ta.lproj/Localizable.strings; sourceTree = "<group>"; };
 		090211A35C4165149C0FB3AF /* StorefrontTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontTests.swift; sourceTree = "<group>"; };
@@ -98,6 +101,7 @@
 		30A7AA1BE1E96C2D159E0ACC /* DeliveryClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryClientTests.swift; sourceTree = "<group>"; };
 		312D7ACF00EA14227C87C6C4 /* Brand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Brand.swift; sourceTree = "<group>"; };
 		31AF9601B6D7286471A3F997 /* PhoneWelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWelcomeView.swift; sourceTree = "<group>"; };
+		348613B030555FD153B088D9 /* PilotCheckoutQuoteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotCheckoutQuoteView.swift; sourceTree = "<group>"; };
 		36E10C7FFB89368E98D0A190 /* CustomerOrdersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomerOrdersTests.swift; sourceTree = "<group>"; };
 		47593A2D0001B79CE4EA4F6F /* StorefrontView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontView.swift; sourceTree = "<group>"; };
 		4E041589BDCDBF800D25E33C /* StorefrontFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontFixture.swift; sourceTree = "<group>"; };
@@ -182,6 +186,8 @@
 				65D37F444D76ADE78C52F94D /* PhoneAuth.swift */,
 				D6B412E81BF288155884FE48 /* PhoneSessionStore.swift */,
 				31AF9601B6D7286471A3F997 /* PhoneWelcomeView.swift */,
+				03A73E3D9F0554927987F4E0 /* PilotCheckoutQuote.swift */,
+				348613B030555FD153B088D9 /* PilotCheckoutQuoteView.swift */,
 				DA06AC2D8452271149F7867F /* PrivacyInfo.xcprivacy */,
 				D93A0D2EF5B3081A729C2093 /* RazorpayCheckoutCopy.swift */,
 				B5F2426DE07180D6FC9439BB /* RazorpayTestPayment.swift */,
@@ -553,6 +559,8 @@
 				CB77C3C791F199FEB3C1BD75 /* PhoneAuth.swift in Sources */,
 				80F9A7B4A05468EF2D4310EA /* PhoneSessionStore.swift in Sources */,
 				B723BD07D7B751C1B633F43E /* PhoneWelcomeView.swift in Sources */,
+				91EF87A3EB1AD2B055FA685A /* PilotCheckoutQuote.swift in Sources */,
+				BBEE4C53E73D8DFA523BF84B /* PilotCheckoutQuoteView.swift in Sources */,
 				B60C3F3469A781BCE3B0E0D7 /* RazorpayCheckoutCopy.swift in Sources */,
 				5FB7295673FE823E61DD7457 /* RazorpayTestPayment.swift in Sources */,
 				9A01F683B6BDD0AD77DD6AB9 /* StagingTestOrder.swift in Sources */,

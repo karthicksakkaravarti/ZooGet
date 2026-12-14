@@ -32,6 +32,13 @@ export const copy = {
     subtotal: "Subtotal",
     reserve: "Hold basket for 10 minutes",
     reserveHint: "Sign in and check your location to hold stock.",
+    pilotAddress: {
+      title: "Delivery address",
+      addressLine: "House number and street",
+      landmark: "Nearby landmark",
+      invalid: "Enter a house number and street (up to 160 characters) and a landmark (up to 120).",
+      preciseLocation: "Enable precise location in your browser and check your location again."
+    },
     checkoutPaused: "New orders are paused.",
     checkoutOpens: "Ordering opens", checkoutAtCapacity: "This ordering window has reached its limit.",
     checkoutWindowClosed: "Ordering is currently closed.", checkoutAreaUnavailable: "Ordering is unavailable in the delivery area.",
@@ -161,6 +168,13 @@ export const copy = {
     subtotal: "பொருட்களின் மொத்தம்",
     reserve: "கூடையை 10 நிமிடங்கள் ஒதுக்கவும்",
     reserveHint: "பொருட்களை ஒதுக்க உள்நுழைந்து இருப்பிடத்தைச் சரிபார்க்கவும்.",
+    pilotAddress: {
+      title: "விநியோக முகவரி",
+      addressLine: "வீட்டு எண் மற்றும் தெரு",
+      landmark: "அருகிலுள்ள அடையாளம்",
+      invalid: "வீட்டு எண் மற்றும் தெருவை 160 எழுத்துகளுக்குள்ளும், அருகிலுள்ள அடையாளத்தை 120 எழுத்துகளுக்குள்ளும் உள்ளிடுங்கள்.",
+      preciseLocation: "உலாவியில் துல்லிய இருப்பிடத்தை இயக்கி, உங்கள் இருப்பிடத்தை மீண்டும் சரிபார்க்கவும்."
+    },
     checkoutPaused: "புதிய ஆர்டர்கள் தற்காலிகமாக நிறுத்தப்பட்டுள்ளன.",
     checkoutOpens: "ஆர்டர்கள் தொடங்கும் நேரம்", checkoutAtCapacity: "இந்த ஆர்டர் நேரத்தின் வரம்பு எட்டப்பட்டது.",
     checkoutWindowClosed: "தற்போது ஆர்டர்கள் ஏற்கப்படவில்லை.", checkoutAreaUnavailable: "விநியோகப் பகுதியில் ஆர்டர்கள் கிடைக்கவில்லை.",

@@ -555,6 +555,11 @@ private fun CheckoutActions(
                 }
             }
         }
+        if (store.pilotQuoteEnabled) {
+            if (state is CheckoutState.Held && !state.releasing) PilotQuoteActions(store, strings)
+            CheckoutNotice(strings, R.string.pilot_quote_payment_unavailable)
+            return@Column
+        }
         val showSandbox = store.sandboxCheckoutEnabled && (store.sandboxRecoveryPending || store.sandboxSubmitting ||
             store.sandboxOrderId != null || store.sandboxOrderMessage != null ||
             (!store.razorpayTestCheckoutEnabled && state is CheckoutState.Held))
@@ -577,8 +582,59 @@ private fun CheckoutActions(
     }
 }
 
+@Composable
+private fun PilotQuoteActions(store: StorefrontViewModel, strings: Resources) {
+    val review = store.pilotQuoteReview
+    val quote = review.quote
+    review.message?.let { CheckoutNotice(strings, it) }
+    if (quote == null) {
+        if (review.loading) {
+            CheckoutNotice(strings, R.string.pilot_quote_loading)
+        } else {
+            Button(onClick = store::reviewPilotQuote, enabled = store.canReviewPilotQuote) {
+                Text(strings.getString(if (review.message == null) R.string.pilot_quote_review else R.string.try_again))
+            }
+        }
+        return
+    }
+
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                strings.getString(R.string.pilot_quote_title),
+                Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            val amounts = listOf(
+                R.string.subtotal to quote.merchandisePaise,
+                R.string.pilot_quote_delivery to quote.deliveryFeePaise,
+                R.string.pilot_quote_tax_included to quote.includedTaxPaise,
+                R.string.pilot_quote_tax_additional to quote.additionalTaxPaise,
+                R.string.pilot_quote_payable to quote.payablePaise,
+            )
+            for ((label, amount) in amounts) {
+                val total = label == R.string.pilot_quote_payable
+                if (total) HorizontalDivider(color = Border)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(strings.getString(label), Modifier.weight(1f), fontWeight = if (total) FontWeight.Bold else null)
+                    Text(formatPrice(amount, store.language), fontWeight = if (total) FontWeight.Bold else null)
+                }
+            }
+        }
+    }
+    if (quote.acceptedAt != null) {
+        CheckoutNotice(strings, R.string.pilot_quote_accepted)
+    } else {
+        Button(onClick = { store.acceptPilotQuote(quote) }, enabled = store.canReviewPilotQuote) {
+            Text(strings.getString(if (review.loading) R.string.pilot_quote_accepting else R.string.pilot_quote_accept))
+        }
+    }
+}
+
 private fun checkoutLabel(store: StorefrontViewModel): Int = when {
     store.account == null -> R.string.ordering_closed
+    store.pilotQuoteEnabled -> R.string.pilot_quote_payment_unavailable
     store.razorpayTestCheckoutEnabled -> R.string.razorpay_test_no_charge
     store.sandboxCheckoutEnabled -> R.string.sandbox_order_no_charge
     else -> R.string.hold_only

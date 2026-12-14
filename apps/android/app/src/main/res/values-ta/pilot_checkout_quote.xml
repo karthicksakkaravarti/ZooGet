@@ -1,0 +1,14 @@
+<resources>
+    <string name="pilot_quote_review">செலுத்த வேண்டிய தொகையைப் பார்க்கவும்</string>
+    <string name="pilot_quote_title">செலுத்த வேண்டிய தொகை</string>
+    <string name="pilot_quote_delivery">விநியோகக் கட்டணம்</string>
+    <string name="pilot_quote_tax_included">ஏற்கெனவே சேர்க்கப்பட்ட வரி</string>
+    <string name="pilot_quote_tax_additional">கூடுதல் வரி</string>
+    <string name="pilot_quote_payable">செலுத்த வேண்டிய மொத்தம்</string>
+    <string name="pilot_quote_accept">விலை விவரத்தை ஏற்கவும்</string>
+    <string name="pilot_quote_accepted">விலை விவரம் ஏற்கப்பட்டது.</string>
+    <string name="pilot_quote_loading">செலுத்த வேண்டிய தொகை கணக்கிடப்படுகிறது…</string>
+    <string name="pilot_quote_accepting">விலை விவரம் ஏற்கப்படுகிறது…</string>
+    <string name="pilot_quote_failed">விலை விவரத்தை உறுதிப்படுத்த முடியவில்லை. மீண்டும் முயலுங்கள்.</string>
+    <string name="pilot_quote_payment_unavailable">தற்போது பணம் செலுத்த இயலாது.</string>
+</resources>

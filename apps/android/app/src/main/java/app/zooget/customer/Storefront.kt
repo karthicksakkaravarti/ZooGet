@@ -76,6 +76,11 @@ fun formatPrice(paise: Long, language: Language): String =
 
 internal enum class StorefrontAccess { Shop, SignIn, Restoring, Retry, Unavailable }
 
+private val hostedSupabaseOrigin = Regex("https://[a-z0-9]{20}\\.supabase\\.co")
+
+internal fun pilotQuoteAllowed(base: URI, approvedOrigin: String): Boolean =
+    hostedSupabaseOrigin.matches(approvedOrigin) && base.toString() == approvedOrigin && !isZooGetStagingOrigin(base)
+
 internal fun Storefront.accessFor(account: PhoneAccountState?): StorefrontAccess = when (this) {
     Storefront.Preview -> StorefrontAccess.Shop
     Storefront.Unavailable -> StorefrontAccess.Unavailable
@@ -98,10 +103,12 @@ sealed interface Storefront {
         internal fun checkout(): CheckoutClient {
             val staging = isZooGetStagingOrigin(base)
             val addresses = staging && BuildConfig.ENABLE_DELIVERY_ADDRESS
+            val pilotQuote = pilotQuoteAllowed(base, BuildConfig.PILOT_QUOTE_SUPABASE_URL)
             return CheckoutClient(
                 stagingAftercareEnabled = staging,
-                deliveryAddressEnabled = addresses,
+                deliveryAddressEnabled = addresses || pilotQuote,
                 postSandbox = if (addresses && BuildConfig.ENABLE_STAGING_TEST_CHECKOUT) ::postSandboxOrder else null,
+                pilotQuoteEnabled = pilotQuote,
                 post = ::postRpc,
             )
         }

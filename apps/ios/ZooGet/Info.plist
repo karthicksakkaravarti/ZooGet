@@ -46,6 +46,8 @@
 	</array>
 	<key>ZooGetDeliveryAddress</key>
 	<string>$(ZOOGET_ENABLE_DELIVERY_ADDRESS)</string>
+	<key>ZooGetPilotQuoteProjectURL</key>
+	<string>$(ZOOGET_PILOT_QUOTE_SUPABASE_URL)</string>
 	<key>ZooGetStagingAccountDeletion</key>
 	<string>$(ZOOGET_ENABLE_STAGING_ACCOUNT_DELETION)</string>
 	<key>ZooGetStagingEmailSignIn</key>

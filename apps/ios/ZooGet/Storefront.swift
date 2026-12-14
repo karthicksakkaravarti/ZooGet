@@ -65,6 +65,7 @@ enum StorefrontConfiguration {
         let allowsTestCheckout = bundle.object(forInfoDictionaryKey: "ZooGetStagingTestCheckout") as? String == "1"
         let allowsRazorpayCheckout = bundle.object(forInfoDictionaryKey: "ZooGetStagingRazorpayCheckout") as? String == "1"
         let deliveryAddressOptIn = bundle.object(forInfoDictionaryKey: "ZooGetDeliveryAddress") as? String == "1"
+        let pilotQuoteProjectURL = bundle.object(forInfoDictionaryKey: "ZooGetPilotQuoteProjectURL") as? String
         let stagingOrderCancellationOptIn = bundle.object(forInfoDictionaryKey: "ZooGetStagingOrderCancellation") as? String == "1"
         let stagingItemRefundsOptIn = bundle.object(forInfoDictionaryKey: "ZooGetStagingItemRefunds") as? String == "1"
         let stagingOrderAftercareOptIn = bundle.object(forInfoDictionaryKey: "ZooGetStagingOrderAftercare") as? String == "1"
@@ -72,7 +73,7 @@ enum StorefrontConfiguration {
             baseURL: baseURL, key: key, stagingTestCheckoutOptIn: allowsTestCheckout,
             stagingRazorpayCheckoutOptIn: allowsRazorpayCheckout, deliveryAddressOptIn: deliveryAddressOptIn,
             stagingOrderCancellationOptIn: stagingOrderCancellationOptIn, stagingItemRefundsOptIn: stagingItemRefundsOptIn,
-            stagingOrderAftercareOptIn: stagingOrderAftercareOptIn
+            stagingOrderAftercareOptIn: stagingOrderAftercareOptIn, pilotQuoteProjectURL: pilotQuoteProjectURL
         ))
     }
 }
@@ -82,6 +83,7 @@ struct StorefrontClient {
     let key: String
     let allowsStagingTestCheckout: Bool
     let allowsDeliveryAddress: Bool
+    let allowsPilotQuote: Bool
     let allowsStagingOrderCancellation: Bool
     let allowsStagingItemRefunds: Bool
     let allowsStagingOrderAftercare: Bool
@@ -97,13 +99,17 @@ struct StorefrontClient {
         stagingOrderCancellationOptIn: Bool = false,
         stagingItemRefundsOptIn: Bool = false,
         stagingOrderAftercareOptIn: Bool = false,
+        pilotQuoteProjectURL: String? = nil,
         transport: @escaping (URLRequest) async throws -> (Data, URLResponse) = { try await ZooGetHTTPTransport.session.data(for: $0) }
     ) {
         self.baseURL = baseURL
         self.key = key
         let isZooGetStaging = baseURL.absoluteString == "https://ylmsejecbgavymaqscjt.supabase.co"
         allowsStagingTestCheckout = stagingTestCheckoutOptIn && isZooGetStaging
-        allowsDeliveryAddress = deliveryAddressOptIn && isZooGetStaging
+        allowsPilotQuote = !isZooGetStaging &&
+            pilotQuoteProjectURL?.trimmingCharacters(in: .whitespacesAndNewlines) == baseURL.absoluteString &&
+            baseURL.absoluteString.range(of: #"\Ahttps://[a-z0-9]{20}\.supabase\.co\z"#, options: .regularExpression) != nil
+        allowsDeliveryAddress = (deliveryAddressOptIn && isZooGetStaging) || allowsPilotQuote
         let usesStagingPublishableKey = isZooGetStaging &&
             key.hasPrefix("sb_publishable_") && key.count > "sb_publishable_".count
         allowsStagingOrderCancellation = stagingOrderCancellationOptIn && usesStagingPublishableKey
@@ -156,6 +162,28 @@ struct StorefrontClient {
     func release(_ reservationID: UUID, accessToken: String) async throws -> Bool {
         guard !accessToken.isEmpty else { throw StorefrontError.requestFailed }
         return try await rpc("release_checkout_v1", ["p_reservation_id": reservationID], accessToken: accessToken)
+    }
+
+    func reviewPilotQuote(
+        for reservation: CheckoutReservation, accepting offer: PilotCheckoutQuote? = nil, accessToken: String
+    ) async throws -> PilotCheckoutQuote {
+        guard allowsPilotQuote, !accessToken.isEmpty, reservation.deliveryAddress != nil else {
+            throw PilotCheckoutQuoteError.unavailable
+        }
+        guard reservation.expiresAt > .now else { throw PilotCheckoutQuoteError.expired }
+        var parameters = ["p_reservation_id": reservation.id]
+        if let offer {
+            guard offer.acceptedAt == nil, offer.matches(reservation) else { throw PilotCheckoutQuoteError.unavailable }
+            parameters["p_quote_id"] = offer.id
+        }
+        let quote: PilotCheckoutQuote = try await rpc(
+            offer == nil ? "customer_checkout_quote_v1" : "accept_checkout_quote_v1", parameters, accessToken: accessToken
+        )
+        guard quote.expiresAt > .now, reservation.expiresAt > .now else { throw PilotCheckoutQuoteError.expired }
+        guard quote.matches(reservation), offer.map({ quote.isAcceptance(of: $0) }) ?? true else {
+            throw StorefrontError.invalidResponse
+        }
+        return quote
     }
 
     func placeStagingTestOrder(_ attempt: StagingTestOrderAttempt, accessToken: String) async throws -> StagingTestOrder {
@@ -284,6 +312,11 @@ struct StorefrontClient {
         let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse else { throw StorefrontError.requestFailed }
         if !(200..<300).contains(http.statusCode) {
+            if ["customer_checkout_quote_v1", "accept_checkout_quote_v1"].contains(function),
+               let issue = try? JSONDecoder().decode(RPCError.self, from: data),
+               issue.code == "P0001", issue.message == "reservation_expired" {
+                throw PilotCheckoutQuoteError.expired
+            }
             if ["customer_order_receipt_v1", "customer_open_order_support_v1"].contains(function) {
                 if http.statusCode == 401 || http.statusCode == 403 { throw CustomerOrderAftercareError.forbidden }
                 if let issue = try? JSONDecoder().decode(RPCError.self, from: data) {
