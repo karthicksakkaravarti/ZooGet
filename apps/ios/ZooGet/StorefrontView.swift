@@ -4,7 +4,11 @@ private enum StoreTab: Hashable { case home, categories, search, orders, account
 
 struct StorefrontView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if ZOOGET_WINTER_PREVIEW && DEBUG && targetEnvironment(simulator)
+    @State private var tab = StoreTab.categories
+    #else
     @State private var tab = StoreTab.home
+    #endif
     @State private var ordersEntry = UUID()
     @State private var reviewProduct: Product?
     @State private var reorder: CustomerOrder?
@@ -24,6 +28,15 @@ struct StorefrontView: View {
     @State private var packDetailsProduct: Product?
     #if ZOOGET_CATALOG_PILOT
     @State private var useNativeCatalog = false
+    #endif
+    #if ZOOGET_WINTER_CATALOG
+    @State private var winterShown = true
+    private var canPreviewWinter: Bool {
+        guard case let .connected(client) = model.configuration else { return false }
+        return client.baseURL.absoluteString == "https://ylmsejecbgavymaqscjt.supabase.co" &&
+            model.account?.activeSession != nil && !model.checkoutLocked &&
+            model.previousPilotPayments.isEmpty && !typeSize.isAccessibilitySize && !useNativeCatalog
+    }
     #endif
 
     private var labels: StorefrontCopy { language.copy }
@@ -254,10 +267,54 @@ struct StorefrontView: View {
 
     @ViewBuilder
     private var categoryDestination: some View {
+        #if ZOOGET_WINTER_CATALOG
+        if tab == .categories, canPreviewWinter, winterShown {
+            WinterReview(language: language, profile: { tab = .account },
+                         shop: { winterShown = false }, fallback: { useNativeCatalog = true })
+        } else {
+            shoppingCategories.safeAreaInset(edge: .top, spacing: 0) {
+                if tab == .categories, canPreviewWinter {
+                    Button { winterShown = true } label: {
+                        Label(english ? "Winter preview" : "குளிர்கால முன்னோட்டம்", systemImage: "snowflake")
+                            .font(.subheadline.bold()).foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(Color(red: 0.03, green: 0.30, blue: 0.58))
+                    }
+                    .accessibilityIdentifier("winter-open-preview")
+                }
+            }
+        }
+        #else
+        shoppingCategories
+        #endif
+    }
+
+    @ViewBuilder
+    private var shoppingCategories: some View {
         #if ZOOGET_CATALOG_PILOT
         if tab == .categories, !useNativeCatalog, !model.products.isEmpty,
            !model.catalogRefreshFailed, !typeSize.isAccessibilitySize,
            model.products.count <= EmbeddedCatalog.maxCatalogSize {
+            #if ZOOGET_WINTER_PREVIEW && DEBUG && targetEnvironment(simulator)
+            VStack(spacing: 0) {
+                WinterPreview(language: language, hasFavourites: !model.favouriteIDs.isEmpty,
+                              location: { deliveryAddressPresented = true },
+                              favourites: { favouritesPresented = true }, profile: { tab = .account })
+                EmbeddedCatalog(model: model, language: language, category: .all,
+                                active: scenePhase == .active && !basketPresented && !favouritesPresented
+                                    && packDetailsProduct == nil && !deliveryAddressPresented,
+                                onDetails: { packDetailsProduct = $0 },
+                                fallback: { useNativeCatalog = true })
+            }
+            .background(Color.white.ignoresSafeArea())
+            .ignoresSafeArea(.container, edges: showBasket ? [] : .bottom)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if showBasket { basketBar }
+            }
+            .preferredColorScheme(.dark)
+            .environment(\.colorScheme, .light)
+            .toolbarColorScheme(.light, for: .tabBar)
+            #else
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     pageHeading(categoriesTitle)
@@ -278,6 +335,7 @@ struct StorefrontView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if showBasket { basketBar }
             }
+            #endif
         } else {
             categories
         }
@@ -509,7 +567,12 @@ struct StorefrontView: View {
                     let selected = !onHome && category == option
                     Button {
                         category = option
-                        if onHome { tab = .categories }
+                        if onHome {
+                            #if ZOOGET_WINTER_CATALOG
+                            winterShown = false
+                            #endif
+                            tab = .categories
+                        }
                         searchFocused = false
                     } label: {
                         VStack(spacing: 0) {

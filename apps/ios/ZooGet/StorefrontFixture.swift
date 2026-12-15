@@ -188,6 +188,9 @@ enum StorefrontFixture {
     }
 
     @MainActor private static func catalogResponse(version: String) -> String {
+        #if ZOOGET_WINTER_PREVIEW && targetEnvironment(simulator)
+        return WinterPreview.catalog
+        #else
         if checkoutFixture || process.arguments.contains("--uitest-item-refunds") {
             return tomatoCatalogRow(id: checkoutProductID, version: version)
         }
@@ -196,6 +199,7 @@ enum StorefrontFixture {
             return "[]"
         }
         return tomatoCatalogRow(id: "tomatoes", version: version)
+        #endif
     }
 
     private static func tomatoCatalogRow(id: String, version: String) -> String {

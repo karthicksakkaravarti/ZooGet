@@ -7,13 +7,13 @@ Customers use one ZooGet app on their platform. Delivery partners use ZooGet Del
 | iOS customer | SwiftUI in `apps/ios` | iPhone simulator and internal TestFlight |
 | iOS delivery partner | SwiftUI in `apps/ios` | iPhone simulator and internal TestFlight |
 | Android customer | Kotlin and Jetpack Compose in `apps/android` | Emulator QA only. Google Play is on hold. |
-| Embedded shopping UI | React Native components in `apps/mobile` | Categories in ZooGet Internal customer Build 22. Uses the existing customer installer. |
+| Embedded shopping UI | React Native components in `apps/mobile` | Categories in ZooGet Internal customer Build 23. Uses the existing customer installer. |
 | Web storefront and staff dashboard | Next.js in `apps/web` | Vercel, with staff operations at `/operations` |
 
 ## Pilot phases
 
 1. Verify the native storefronts with the sample catalog. Check English and Tamil, search and categories, basket quantities, and persistence after relaunch.
-2. Install the customer and rider iPhone betas from their respective internal TestFlight groups. On customer Build 22, compare the embedded **Categories** cards with **Home**. Follow the [hybrid test steps](customer-ui-architecture.md#testing-build-22). Use the Android emulator while Google Play is on hold.
+2. Install the customer and rider iPhone betas from their respective internal TestFlight groups. On customer Build 23, compare **Categories → Winter preview** and **Shop catalog**. Follow the [hybrid test steps](customer-ui-architecture.md#testing-build-23). Use the Android emulator while Google Play is on hold.
 3. Configure the native apps with the existing Supabase staging project's URL and publishable key. Verify catalog permissions and delivery coverage for the approved city-center polygon.
 4. Verify native sign-in and checkout stock reservations on both platforms, including retry, release, and expiry.
 5. Verify order history, delivery tracking, and the delivery partner handoff with a no-charge iPhone order. Then complete a Razorpay Test Mode payment on the staging web storefront and verify that the same test order appears in the customer app and Hub Operations. [Sandbox checkout setup](../README.md#sandbox-checkout-and-orders)
@@ -277,7 +277,7 @@ For each customer beta, upload the verified archive using **TestFlight Internal 
 For the customer app, set `ZOOGET_ASC_KEY_ID` and `ZOOGET_ASC_KEY_PATH` to use an Apple API key with ZooGet build management access. Keep the private `.p8` file outside the repository. A team key also requires `ZOOGET_ASC_ISSUER_ID`. After Apple finishes processing, run the assignment command with the uploaded version and build number. It adds the customer build and reads back the group membership.
 
 ```sh
-node scripts/assign-testflight-build.mjs 0.1.0 22
+node scripts/assign-testflight-build.mjs 0.1.0 23
 ```
 
 For manual assignment, open **ZooGet Internal → Builds**, select **+**, choose the processed build, and verify it appears in the group. [ZooGet Internal builds](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6845697701/testflight/groups/b68207ee-9090-4933-9f4d-60ff77764e45/builds)

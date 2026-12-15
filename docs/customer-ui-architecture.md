@@ -10,7 +10,7 @@ ZooGet keeps its SwiftUI and Kotlin customer apps. The internal iOS customer bui
 
 | Surface | Today | Share first | Keep with the existing owner |
 | --- | --- | --- | --- |
-| Customer iPhone | SwiftUI, five tabs | React Native grid in Categories on internal Build 22 | Account, Keychain, navigation, location, payment, order recovery |
+| Customer iPhone | SwiftUI, five tabs | React Native grid with an isolated seasonal preview on internal Build 23 | Account, Keychain, navigation, location, payment, order recovery |
 | Customer Android | Kotlin and Compose | Same catalog states and touch targets | Session, permissions, payment callback and lifecycle |
 | Shared shopping code | React Native, TypeScript | Embedded product section and reusable cards | The host passes catalog, language, counts and basket lock |
 | Web and Hub Operations | Next.js | Shared TypeScript catalog rules, colors and price formatting | Staff authorization, order queue and deployment configuration |
@@ -53,6 +53,13 @@ python3 scripts/prepare-catalog-pilot.py "$work" --internal
 ```
 
 Archive the ZooGet scheme from `$work/ZooGet.xcodeproj` with the existing customer signing team, unique build number and approved staging settings. Verify the bundle identifier, bundled JS, images, ARM64 executables, framework privacy manifests, native Razorpay SDK, disabled paid pilot flags and deep code signature. Export as **TestFlight Internal Only** with the original build number. Verify the [customer group](native-apps.md#distribution) after processing.
+
+### Testing Build 23
+
+1. Update **ZooGet** through **ZooGet Internal** and sign in as usual. Select the **Categories** tab in the bottom bar. A category shortcut on Home always opens the ordinary shopping catalog.
+2. On the blue **Preview** screen, try the horizontal category row, search for rice, sort, open the tea special and add an item. The 15-minute estimate, address example, discounts and 17 sample products are illustrative. A separate memory-only model powers the sample basket, details and favourites. Checkout is disabled there. Leaving the preview discards sample changes.
+3. Tap **Shop catalog** for staging. The existing Supabase catalog and basket should be unchanged. Tap **Winter preview** to return to the seasonal screen. An active checkout, pending recovery, accessibility text sizes or an unavailable embedded surface keep the shopper on the ordinary flow.
+4. For the combined staging build, follow the archive steps above with `catalog-internal.tsx` and `--internal --winter-catalog`. For the matching simulator test, use the same entry with `--winter-catalog` alone. The standalone `catalog-winter-preview.tsx` and `--winter-preview` are restricted to a separate simulator ID. Never archive that simulator app. The standard Build 22 entry remains independent of the winter artwork.
 
 ### Testing Build 22
 

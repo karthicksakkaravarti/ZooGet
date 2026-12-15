@@ -36,6 +36,7 @@ final class StorefrontModel {
     private var placingTestOrderFor: UUID?
     private var testOrderResult: (sessionID: UUID, state: StagingTestCheckoutState)?
     private let defaults: UserDefaults
+    private var shoppingDefaults: UserDefaults?
     private let locationRequest = LocationRequest()
     private let locationProvider: (() async throws -> CLLocationCoordinate2D)?
     private static let basketKey = "zooget.basket.v1"
@@ -46,6 +47,7 @@ final class StorefrontModel {
     ) {
         self.locationProvider = locationProvider
         self.defaults = defaults
+        self.shoppingDefaults = defaults
         self.configuration = configuration
         switch configuration {
         case .preview:
@@ -78,6 +80,15 @@ final class StorefrontModel {
         }
         observePlaceSession()
     }
+
+    #if ZOOGET_WINTER_CATALOG
+    /// UI review only. No account, payment client, reservation client or saved shopping state.
+    convenience init(winterSamples products: [Product]) {
+        self.init(configuration: .preview)
+        shoppingDefaults = nil
+        catalog = .ready(products)
+    }
+    #endif
 
     // Sign-out can remove the entire storefront before the address views read their
     // next value. Release the in-memory copy even when no view is observing it.
@@ -142,7 +153,7 @@ final class StorefrontModel {
     // Only IDs persist on this device. Prices and availability always come from the catalog.
     var favouriteIDs: Set<String> {
         guard let basketKey else { return [] }
-        return savedFavourites[basketKey] ?? Set(defaults.stringArray(forKey: "\(basketKey).favourites") ?? [])
+        return savedFavourites[basketKey] ?? Set(shoppingDefaults?.stringArray(forKey: "\(basketKey).favourites") ?? [])
     }
 
     func toggleFavourite(_ product: Product) {
@@ -150,7 +161,7 @@ final class StorefrontModel {
         var favourites = favouriteIDs
         if !favourites.insert(product.id).inserted { favourites.remove(product.id) }
         savedFavourites[basketKey] = favourites
-        defaults.set(favourites.sorted(), forKey: "\(basketKey).favourites")
+        shoppingDefaults?.set(favourites.sorted(), forKey: "\(basketKey).favourites")
     }
 
     // Only opaque fingerprints for the current set of updates are persisted, never message content.
@@ -169,7 +180,7 @@ final class StorefrontModel {
 
     var quantities: [String: Int] {
         guard let basketKey else { return [:] }
-        return savedBaskets[basketKey] ?? defaults.dictionary(forKey: basketKey)?
+        return savedBaskets[basketKey] ?? shoppingDefaults?.dictionary(forKey: basketKey)?
             .compactMapValues { $0 as? Int }
             .filter { (1...99).contains($0.value) } ?? [:]
     }
@@ -491,7 +502,7 @@ final class StorefrontModel {
         let quantity = min(99, max(0, (quantities[product.id] ?? 0) + delta))
         quantities[product.id] = quantity > 0 ? quantity : nil
         savedBaskets[basketKey] = quantities
-        defaults.set(quantities, forKey: basketKey)
+        shoppingDefaults?.set(quantities, forKey: basketKey)
     }
 
     func checkLocation() async {

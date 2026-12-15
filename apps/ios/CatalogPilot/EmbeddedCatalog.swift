@@ -11,6 +11,7 @@ struct EmbeddedCatalog: View {
     let active: Bool
     let onDetails: (Product) -> Void
     let fallback: () -> Void
+    var winterPreview = false
 
     @State private var surfaceID = UUID().uuidString
     @State private var ready = false
@@ -25,7 +26,8 @@ struct EmbeddedCatalog: View {
     }
 
     var body: some View {
-        let snapshot = CatalogSnapshot(model: model, language: language, category: category, active: active)
+        let snapshot = CatalogSnapshot(model: model, language: language, category: category, active: active,
+                                       winterPreview: winterPreview)
         ZStack {
             CatalogSurface(snapshot: snapshot, surfaceID: surfaceID, onReady: { ready = true },
                            onFailure: fallback, details: { id in
@@ -81,12 +83,15 @@ private struct CatalogSnapshot: Equatable {
     let rows: [CatalogRow]
     let language: String
     let locked, allowSampleArt: Bool
+    let winterPreview: Bool
     let quantities: [String: Int]
     let favouriteIDs: [String]
 
     @MainActor
-    init(model: StorefrontModel, language: Language, category: Category, active: Bool) {
+    init(model: StorefrontModel, language: Language, category: Category, active: Bool, winterPreview: Bool) {
         session = model.account?.sessionID
+        if case .preview = model.configuration { self.winterPreview = winterPreview }
+        else { self.winterPreview = false }
         rows = Product.filtered(model.products, category: category, search: "").map(CatalogRow.init)
         self.language = language.rawValue
         locked = !active || model.checkoutLocked || model.catalogRefreshFailed
@@ -121,7 +126,7 @@ private struct CatalogSurface: UIViewRepresentable {
         // Retain the revision on quantity and favourite updates so rapid taps reach the native model.
         if let old = coordinator.previous,
            old.rows != snapshot.rows || old.locked != snapshot.locked || old.language != snapshot.language ||
-           old.session != snapshot.session {
+           old.session != snapshot.session || old.winterPreview != snapshot.winterPreview {
             coordinator.revision = UUID().uuidString
         }
         coordinator.previous = snapshot
@@ -152,6 +157,7 @@ private struct CatalogSurface: UIViewRepresentable {
             "surfaceID": surfaceID, "revision": revision, "language": snapshot.language,
             "products": rows, "quantities": snapshot.quantities,
             "favouriteIDs": snapshot.favouriteIDs,
+            "winterPreview": snapshot.winterPreview,
             "locked": snapshot.locked, "allowSampleArt": snapshot.allowSampleArt
         ])
     }

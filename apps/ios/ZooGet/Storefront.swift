@@ -592,6 +592,12 @@ struct StorefrontClient {
         }
     }
 
+    #if ZOOGET_WINTER_CATALOG
+    static func winterProducts(from json: String) -> [Product] {
+        (try? JSONDecoder().decode([DatedCatalogProduct].self, from: Data(json.utf8)).map(\.product)) ?? []
+    }
+    #endif
+
     private struct DatedCatalogProduct: Decodable {
         let product: Product
 

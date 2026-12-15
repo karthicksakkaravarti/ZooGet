@@ -9,11 +9,19 @@ import subprocess
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('directory', type=Path)
-parser.add_argument('--internal', action='store_true', help='Enable an iPhoneOS archive for staging only.')
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument('--internal', action='store_true', help='Enable an iPhoneOS archive for staging only.')
+mode.add_argument('--winter-preview', action='store_true', help='Use the simulator-only seasonal Categories demo.')
+parser.add_argument('--winter-catalog', action='store_true', help='Add a separate winter review to signed-in Categories.')
 args = parser.parse_args()
 work = args.directory.resolve()
 if work == root or root in work.parents or not (work / 'main.jsbundle').is_file():
     raise SystemExit('Pass an isolated build directory with a local catalog bundle.')
+bundle = (work / 'main.jsbundle').read_bytes()
+if (args.winter_preview and args.winter_catalog or
+        args.winter_catalog != (b'ZooGetInternalCatalog' in bundle) or
+        (args.winter_preview or args.winter_catalog) != (b'ZooGetWinterPreview' in bundle)):
+    raise SystemExit('Select the mode that matches the bundled catalog entry point.')
 ios = root / 'apps/ios'
 pods = root / 'apps/mobile/ios/Pods'
 frameworks = [
@@ -80,10 +88,22 @@ app['sources'] += [
     {'path': 'assets', 'type': 'folder', 'buildPhase': 'resources'}
 ]
 tests['sources'] = ['CatalogPilotUITests']
+conditions = '$(inherited) ZOOGET_CATALOG_PILOT'
+if args.winter_preview or args.winter_catalog:
+    for name in ('WinterPreview', 'WinterPreviewUITests'):
+        shutil.copytree(ios / name, work / name, dirs_exist_ok=True)
+    app['sources'].append({'path': 'WinterPreview'})
+    tests['sources'] = ['WinterPreviewUITests']
+if args.winter_catalog:
+    conditions += ' ZOOGET_WINTER_CATALOG'
+if args.winter_preview:
+    app['settings']['base']['PRODUCT_BUNDLE_IDENTIFIER'] = 'app.zooget.customer.winterpreview'
+    app['info']['properties']['CFBundleDisplayName'] = 'ZooGet Preview'
+    conditions += ' ZOOGET_WINTER_PREVIEW'
 app['dependencies'] += [{'framework': str(f), 'embed': True} for f in frameworks]
 app['settings']['base'].update({
     'GCC_PREPROCESSOR_DEFINITIONS': ['$(inherited)', 'ZOOGET_CATALOG_PILOT=1'],
-    'SWIFT_ACTIVE_COMPILATION_CONDITIONS': '$(inherited) ZOOGET_CATALOG_PILOT',
+    'SWIFT_ACTIVE_COMPILATION_CONDITIONS': conditions,
     'SWIFT_OBJC_BRIDGING_HEADER': 'CatalogPilot/CatalogPilot-Bridging-Header.h',
     'HEADER_SEARCH_PATHS': ['$(inherited)', str(pods / 'React-Core-prebuilt/Headers')],
     'OTHER_LDFLAGS': ['$(inherited)', '-ObjC']
