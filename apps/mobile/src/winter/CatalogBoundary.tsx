@@ -32,6 +32,7 @@ export function useCatalogBinding(props: NativeCatalogProps) {
   }
 
   return {
+    refresh: binding.refresh && send(binding.refresh),
     change: send(binding.change),
     favourite: binding.favourite && send(binding.favourite),
     details: binding.details && send(binding.details),

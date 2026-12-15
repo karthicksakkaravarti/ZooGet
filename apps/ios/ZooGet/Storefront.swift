@@ -288,6 +288,12 @@ struct StorefrontClient {
         self.transport = transport
     }
 
+    #if ZOOGET_HOME_LAYOUT
+    func publishedHome(accessToken: String) async throws -> PublishedHome {
+        try await rpc("storefront_home_v1", ["p_hub_slug": "ramanathapuram-city-center"], accessToken: accessToken)
+    }
+    #endif
+
     func catalog(accessToken: String? = nil) async throws -> [Product] {
         let parameters = ["p_hub_slug": "ramanathapuram-city-center"]
         let products: [Product]

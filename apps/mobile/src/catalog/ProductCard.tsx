@@ -31,28 +31,32 @@ export type ProductCardProps = {
   allowSampleArt?: boolean;
 };
 
-function ProductArtwork({ product, language, allowSampleArt }: Pick<ProductCardProps, 'product' | 'language' | 'allowSampleArt'>) {
+export function ProductPhoto({ product, allowSampleArt, fullSize }: Pick<ProductCardProps, 'product' | 'allowSampleArt'> & { fullSize?: boolean }) {
   const [failedUri, setFailedUri] = useState<string>();
   const source = productArtwork(product, allowSampleArt, failedUri);
+  return source.kind === 'photo' ? (
+    <Image
+      source={{ uri: source.uri }}
+      resizeMode="contain"
+      style={styles.photo}
+      accessible={false}
+      onError={() => setFailedUri(source.uri)}
+    />
+  ) : (
+    <Image
+      source={artwork[source.asset]}
+      resizeMode="contain"
+      style={source.kind === 'category' && !fullSize ? styles.categoryArt : styles.photo}
+      accessible={false}
+    />
+  );
+}
+
+function ProductArtwork({ product, language, allowSampleArt }: Pick<ProductCardProps, 'product' | 'language' | 'allowSampleArt'>) {
   return (
     <View style={styles.media}>
       <View style={styles.imageFrame}>
-        {source.kind === 'photo' ? (
-          <Image
-            source={{ uri: source.uri }}
-            resizeMode="contain"
-            style={styles.photo}
-            accessible={false}
-            onError={() => setFailedUri(source.uri)}
-          />
-        ) : (
-          <Image
-            source={artwork[source.asset]}
-            resizeMode="contain"
-            style={source.kind === 'category' ? styles.categoryArt : styles.photo}
-            accessible={false}
-          />
-        )}
+        <ProductPhoto product={product} allowSampleArt={allowSampleArt} />
       </View>
       <Text style={styles.category} accessibilityLanguage={language}>{copy[language].category[product.category]}</Text>
     </View>

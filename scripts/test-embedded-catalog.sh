@@ -10,13 +10,23 @@ xcrun simctl list devices available | grep -F "($device) (Booted)" > /dev/null |
 }
 work=$(mktemp -d "${TMPDIR:-/tmp}/ZooGetCatalog.XXXXXXXX")
 echo "Catalog simulator project and results in $work"
+entry=catalog-native.tsx
+mode=()
+if [[ "${2:-}" == "--home" ]]; then
+  entry=catalog-home.tsx
+  mode=(--home)
+  export EXPO_UNSTABLE_TREE_SHAKING=1 EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1
+elif [[ -n "${2:-}" ]]; then
+  echo 'Expected a simulator UDID and optional --home' >&2
+  exit 1
+fi
 export CI=1 EXPO_OFFLINE=1 EXPO_NO_DOTENV=1 EXPO_NO_TELEMETRY=1
 (
   cd apps/mobile
-  corepack pnpm exec expo export:embed --platform ios --entry-file catalog-native.tsx --dev false \
+  corepack pnpm exec expo export:embed --platform ios --entry-file "$entry" --dev false \
     --max-workers 2 --bundle-output "$work/main.jsbundle" --assets-dest "$work"
 )
-python3 scripts/prepare-catalog-pilot.py "$work"
+python3 scripts/prepare-catalog-pilot.py "$work" "${mode[@]}"
 args=()
 if [[ -n "${ZOOGET_SWIFT_PACKAGES:-}" ]]; then
   args+=(-clonedSourcePackagesDirPath "$ZOOGET_SWIFT_PACKAGES" -disableAutomaticPackageResolution -skipPackageUpdates)

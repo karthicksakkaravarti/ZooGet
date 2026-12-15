@@ -93,6 +93,10 @@ enum StorefrontFixture {
             result = (200, session)
         case ("/auth/v1/logout", "scope=local") where authenticated:
             result = (204, "")
+        #if ZOOGET_HOME_LAYOUT && targetEnvironment(simulator)
+        case ("/rest/v1/rpc/storefront_home_v1", nil) where authenticated && body?["p_hub_slug"] as? String == "ramanathapuram-city-center":
+            result = (200, await homeResponse())
+        #endif
         case ("/rest/v1/rpc/storefront_catalog_v1", nil) where authenticated,
              ("/rest/v1/rpc/storefront_catalog_v2", nil) where authenticated,
              ("/rest/v1/rpc/storefront_catalog_v3", nil) where authenticated,
@@ -187,10 +191,23 @@ enum StorefrontFixture {
         return (Data(result.1.utf8), response)
     }
 
+    #if ZOOGET_HOME_LAYOUT && targetEnvironment(simulator)
+    @MainActor private static var homeReads = 0
+    @MainActor private static func homeResponse() -> String {
+        homeReads += 1
+        let sequence = process.environment["ZOOGET_TEST_PUBLICATIONS"]?.components(separatedBy: "\n") ?? []
+        guard !sequence.isEmpty else { return "{}" }
+        return sequence[min(homeReads - 1, sequence.count - 1)]
+    }
+    #endif
+
     @MainActor private static func catalogResponse(version: String) -> String {
         #if ZOOGET_WINTER_PREVIEW && targetEnvironment(simulator)
         return WinterPreview.catalog
         #else
+        #if ZOOGET_HOME_LAYOUT && targetEnvironment(simulator)
+        if let catalog = process.environment["ZOOGET_TEST_CATALOG"] { return catalog }
+        #endif
         if checkoutFixture || process.arguments.contains("--uitest-item-refunds") {
             return tomatoCatalogRow(id: checkoutProductID, version: version)
         }

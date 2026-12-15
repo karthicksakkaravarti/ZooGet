@@ -18,6 +18,7 @@ export type NativeCatalogEvents = {
   change: (surfaceID: string, revision: string, productID: string, delta: QuantityDelta) => void;
   details?: (surfaceID: string, revision: string, productID: string) => void;
   favourite?: (surfaceID: string, revision: string, productID: string) => void;
+  refresh?: (surfaceID: string, revision: string) => void;
   failed: (surfaceID: string) => void;
 };
 
@@ -53,5 +54,8 @@ export function bindNativeCatalog(
   const favourite = props.favouriteIDs !== undefined && typeof events.favourite === 'function' ? (productID: string) => {
     if (canAct(productID)) events.favourite?.(surfaceID, revision, productID);
   } : undefined;
-  return { ready: () => events.ready(surfaceID, revision), change, details, favourite };
+  const refresh = typeof events.refresh === 'function' ? () => {
+    if (!locked && isCurrent()) events.refresh?.(surfaceID, revision);
+  } : undefined;
+  return { ready: () => events.ready(surfaceID, revision), change, details, favourite, refresh };
 }

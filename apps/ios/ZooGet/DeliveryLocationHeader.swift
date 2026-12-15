@@ -5,6 +5,7 @@ struct DeliveryLocationHeader: View {
     let model: StorefrontModel
     let language: Language
     let outside: Bool
+    var onColor = false
     let open: () -> Void
 
     private var english: Bool { language == .english }
@@ -22,7 +23,7 @@ struct DeliveryLocationHeader: View {
                 HStack(spacing: 5) {
                     Image("StorePin").resizable().scaledToFit()
                         .frame(width: 13, height: 17)
-                    Image("Wordmark").resizable().scaledToFit().frame(width: 54)
+                    Image("Wordmark").renderingMode(onColor ? .template : .original).resizable().scaledToFit().frame(width: 54)
                     if model.locationStatus == .inside {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.caption)

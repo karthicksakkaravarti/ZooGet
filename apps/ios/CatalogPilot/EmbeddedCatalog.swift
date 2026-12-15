@@ -30,7 +30,11 @@ struct EmbeddedCatalog: View {
                                        winterPreview: winterPreview)
         ZStack {
             CatalogSurface(snapshot: snapshot, surfaceID: surfaceID, onReady: { ready = true },
-                           onFailure: fallback, details: { id in
+                           onFailure: fallback, refresh: {
+                guard active, !model.isRefreshingCatalog, !model.checkoutLocked,
+                      snapshot.session == model.account?.sessionID else { return }
+                Task { await model.loadCatalog() }
+            }, details: { id in
                 guard let product = currentProduct(id, in: snapshot) else { return }
                 onDetails(product)
             }, favourite: { id in
@@ -56,6 +60,7 @@ struct EmbeddedCatalog: View {
 // An allowlist keeps private fields, order data and credentials out of JavaScript props.
 private struct CatalogRow: Codable, Equatable {
     let id, slug, nameEn, nameTa, packSize, category: String
+    let aliasesEn, aliasesTa: [String]
     let pricePaise: Int
     let printedMrpPaise: Int?
     let imageUrl, labelEn, labelTa, printedExpiry, printedBestBefore, expiryKind: String?
@@ -65,6 +70,8 @@ private struct CatalogRow: Codable, Equatable {
         slug = p.slug ?? p.id
         nameEn = p.nameEn
         nameTa = p.nameTa
+        aliasesEn = p.aliasesEn
+        aliasesTa = p.aliasesTa
         packSize = p.packSize
         category = p.category.rawValue
         pricePaise = p.pricePaise
@@ -86,10 +93,18 @@ private struct CatalogSnapshot: Equatable {
     let winterPreview: Bool
     let quantities: [String: Int]
     let favouriteIDs: [String]
+    #if ZOOGET_HOME_LAYOUT
+    let publication: PublishedHome
+    let refreshing: Bool
+    #endif
 
     @MainActor
     init(model: StorefrontModel, language: Language, category: Category, active: Bool, winterPreview: Bool) {
         session = model.account?.sessionID
+        #if ZOOGET_HOME_LAYOUT
+        publication = model.publishedHome
+        refreshing = model.isRefreshingCatalog
+        #endif
         if case .preview = model.configuration { self.winterPreview = winterPreview }
         else { self.winterPreview = false }
         rows = Product.filtered(model.products, category: category, search: "").map(CatalogRow.init)
@@ -108,6 +123,7 @@ private struct CatalogSurface: UIViewRepresentable {
     let surfaceID: String
     let onReady: () -> Void
     let onFailure: () -> Void
+    let refresh: () -> Void
     let details: (String) -> Void
     let favourite: (String) -> Void
     let change: (String, Int) -> Void
@@ -129,6 +145,9 @@ private struct CatalogSurface: UIViewRepresentable {
            old.session != snapshot.session || old.winterPreview != snapshot.winterPreview {
             coordinator.revision = UUID().uuidString
         }
+        #if ZOOGET_HOME_LAYOUT
+        if coordinator.previous?.publication != snapshot.publication { coordinator.revision = UUID().uuidString }
+        #endif
         coordinator.previous = snapshot
         let revision = coordinator.revision
         view.onReady = { surface, version in
@@ -136,6 +155,12 @@ private struct CatalogSurface: UIViewRepresentable {
             onReady()
         }
         view.onFailure = { surface in if surface == surfaceID { onFailure() } }
+        #if ZOOGET_HOME_LAYOUT
+        view.onRefresh = { surface, version in
+            guard surface == surfaceID, version == revision, !snapshot.locked else { return }
+            refresh()
+        }
+        #endif
         view.onDetails = { surface, version, id in
             guard surface == surfaceID, version == revision, !snapshot.locked else { return }
             details(id)
@@ -153,13 +178,21 @@ private struct CatalogSurface: UIViewRepresentable {
             DispatchQueue.main.async { onFailure() }
             return
         }
-        view.apply(properties: [
+        var properties: [String: Any] = [
             "surfaceID": surfaceID, "revision": revision, "language": snapshot.language,
             "products": rows, "quantities": snapshot.quantities,
             "favouriteIDs": snapshot.favouriteIDs,
             "winterPreview": snapshot.winterPreview,
             "locked": snapshot.locked, "allowSampleArt": snapshot.allowSampleArt
-        ])
+        ]
+        #if ZOOGET_HOME_LAYOUT
+        if let data = try? JSONEncoder().encode(snapshot.publication.layout),
+           let layout = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            properties["homeLayout"] = layout
+        }
+        properties["homeRefreshing"] = snapshot.refreshing
+        #endif
+        view.apply(properties: properties)
     }
 
     static func dismantleUIView(_ view: ZGCatalogView, coordinator: Coordinator) {

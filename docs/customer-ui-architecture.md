@@ -2,7 +2,7 @@
 
 ## One customer app on each platform
 
-ZooGet keeps its SwiftUI and Kotlin customer apps. The internal iOS customer build embeds React Native product cards in Categories. This incremental approach is called brownfield integration. Expo remains a local component and regression test tool. Customers install ZooGet. Riders install ZooGet Delivery. Both retain their existing TestFlight groups and bundle identifiers.
+ZooGet keeps its SwiftUI and Kotlin customer apps. Starting with internal Build 25, iPhone Home embeds the React Native storefront and category filters. This incremental approach is called brownfield integration. Expo remains a local component and regression test tool. Customers install ZooGet. Riders install ZooGet Delivery. Both retain their existing TestFlight groups and bundle identifiers.
 
 [Requested design reference](https://blinkit.com/blog/building-blinkits-own-react-native-design-library/) describes a reusable component library, documented variants and checks on each platform. Blinkit's [June 2021 report](https://lambda.blinkit.com/the-final-call-the-good-and-the-bad-of-react-native-eaea62395319) described about 80% React Native at that time. For ZooGet the useful measure is how reliably a customer can find, add and order the right item on each device.
 
@@ -10,15 +10,33 @@ ZooGet keeps its SwiftUI and Kotlin customer apps. The internal iOS customer bui
 
 | Surface | Today | Share first | Keep with the existing owner |
 | --- | --- | --- | --- |
-| Customer iPhone | SwiftUI, five tabs | React Native grid with an isolated seasonal preview on internal Build 24 | Account, Keychain, navigation, location, payment, order recovery |
+| Customer iPhone | SwiftUI, four tabs | Published Home with the existing basket on internal Build 25 | Account, Keychain, navigation, location, payment, order recovery |
 | Customer Android | Kotlin and Compose | Same catalog states and touch targets | Session, permissions, payment callback and lifecycle |
 | Shared shopping code | React Native, TypeScript | Embedded product section and reusable cards | The host passes catalog, language, counts and basket lock |
 | Web and Hub Operations | Next.js | Shared TypeScript catalog rules, colors and price formatting | Staff authorization, order queue and deployment configuration |
 | Delivery iPhone | SwiftUI, five tabs | Typography, spacing, bilingual interaction patterns | Rider access, assignment, navigation, handoff and incident data |
 
-The clients read the same Supabase contracts. Categories, catalog facts, address coverage, inventory holds, final prices and order transitions remain server decisions. Product, price, photo, stock and coverage changes from [Hub Operations](https://zoo-get.vercel.app/operations) appear when the app refreshes that data. Screen layouts remain packaged with the app. A server-driven layout editor is deferred. Executable iPhone changes continue to go through internal TestFlight. No over-the-air update channel was introduced.
+The clients read the same Supabase contracts. Categories, catalog facts, address coverage, inventory holds, final prices and order transitions remain server decisions. Product, price, photo, stock and coverage changes from [Hub Operations](https://zoo-get.vercel.app/operations) appear when the app refreshes that data. Admins can publish a Home layout using the components and fields supported by the installed build. Executable iPhone changes continue to go through internal TestFlight. No over-the-air update channel was introduced.
 
-## What to review in React Native
+## Phase 1 on internal Build 25
+
+Sign into [Hub Operations](https://zoo-get.vercel.app/operations) as the Ramanathapuram city-center staging admin. Open **Storefront** next to **Catalog**. Draft changes are local to this tab. The phone preview approximates availability using the admin catalog. The shopping app uses the customer catalog after stock and safety checks.
+
+1. Begin on **Home** with **All** selected, an empty search field and no sort filter. Add an item, note its price and return to **All**.
+2. In **Storefront**, choose Leaf, edit both banner titles, add a listed product under **Featured products** and move **Handpicked for you** above **Campaign banner**. Check the English and Tamil previews.
+3. Choose **Publish layout** and confirm. Check the published version increased. Other staging customers for this hub can see it on their next refresh.
+4. Pull down on the scrolling products area, return from Search or bring the app to the foreground. Check the new banner, order and leading product. Check the same basket and price, native address picker, language switch and Orders tab. A search or category filter temporarily shows just the matching grid.
+5. Choose **Undo last publish**, confirm and refresh. The previous layout returns as a higher revision. If another admin has already published, refresh in the portal and review their changes before you edit again.
+
+The [migration](../supabase/migrations/20261210004590_storefront_home.sql) seeds Winter. It validates English and Tamil titles, palettes, section keys and up to 12 unique product IDs. Product listings are required. Unavailable picks drop out automatically. The first available pick leads the banner, otherwise the first available catalog product leads it. Missing or incompatible configuration keeps the last good layout in memory or the bundled Winter default on cold launch. An inaccessible embedded view, accessibility text sizes, catalog failures and out-of-area recovery use native screens.
+
+Only the [bundled renderer](../apps/mobile/catalog-home.tsx) interprets the layout. It receives display data through the native bridge. Supabase remains authoritative for the catalog. Swift handles credentials, saved addresses, the basket, checkout and recovery. New component types, actions, tabs and schemas still require an app build. The Android, delivery and web shopping clients do not render this configuration.
+
+### Reproducing the Home build
+
+Use the simulator prerequisites below. Run `scripts/test-embedded-catalog.sh <simulator-udid> --home` for the isolated Home UI suite. The simulator fixtures use a frozen catalog response and three published states. For the internal archive follow the signing steps below, using `catalog-home.tsx` with `EXPO_UNSTABLE_TREE_SHAKING=1 EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1` and `python3 scripts/prepare-catalog-pilot.py "$work" --internal --home`. Keep the staging guard and internal-only export. Confirm the new build is Testing in **ZooGet Internal**.
+
+## Earlier embedded Categories builds
 
 [Tokens](../apps/mobile/src/tokens.ts) take ZooGet's palette from the shared core and define spacing, typography, 48-point controls, card widths and large-text behavior. The [product section](../apps/mobile/src/catalog/ProductSection.tsx) takes a list, locale, quantity map, lock state and a quantity callback. It has no sign-in, payment or navigation dependency. The [card](../apps/mobile/src/catalog/ProductCard.tsx) displays supplied names, pack, prices, dates and label details. The [quantity control](../apps/mobile/src/catalog/QuantityControl.tsx) uses the same constraints as its host. A photo failure falls back to known sample artwork for test products or category imagery.
 

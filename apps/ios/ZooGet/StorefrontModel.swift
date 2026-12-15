@@ -18,6 +18,9 @@ final class StorefrontModel {
     private let checkout: BasketReservation?
     private let razorpayCheckout: RazorpayPaymentFlow?
     private(set) var catalog: Catalog
+    #if ZOOGET_HOME_LAYOUT
+    private(set) var publishedHome = PublishedHome.bundled
+    #endif
     private var catalogSessionID: UUID?
     private var catalogRequestID: UUID?
     private(set) var catalogRefreshFailed = false
@@ -469,6 +472,10 @@ final class StorefrontModel {
               let account, let session = account.activeSession else { return }
         let sessionID = account.sessionID
         let requestID = UUID()
+        #if ZOOGET_HOME_LAYOUT
+        // A slow or incompatible publication must never block the catalog or replace a good layout.
+        async let publication = try? client.publishedHome(accessToken: session.accessToken)
+        #endif
         let hasProducts = !products.isEmpty
         if catalogSessionID != sessionID {
             catalog = .loading
@@ -492,6 +499,12 @@ final class StorefrontModel {
                 catalog = .failed
             }
         }
+        #if ZOOGET_HOME_LAYOUT
+        if let next = await publication, !Task.isCancelled, catalogRequestID == requestID,
+           activeSessionID == sessionID, next.valid, next.revision > publishedHome.revision {
+            publishedHome = next
+        }
+        #endif
     }
 
     func changeQuantity(for product: Product, by delta: Int) {

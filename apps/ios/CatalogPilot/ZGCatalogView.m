@@ -140,6 +140,7 @@ static NSMapTable<NSString *, ZGCatalogView *> *CatalogViews(void) {
     self.invalidated = YES;
     self.onReady = nil;
     self.onDelta = nil;
+    self.onRefresh = nil;
     self.onDetails = nil;
     self.onFavourite = nil;
     self.onFailure = nil;
@@ -187,6 +188,13 @@ RCT_EXPORT_METHOD(ready:(NSString *)surfaceID revision:(NSString *)revision) {
     dispatch_async(dispatch_get_main_queue(), ^{
         ZGCatalogView *view = CurrentView(surfaceID, revision);
         if (view.onReady) view.onReady(surfaceID, revision);
+    });
+}
+
+RCT_EXPORT_METHOD(refresh:(NSString *)surfaceID revision:(NSString *)revision) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        ZGCatalogView *view = CurrentView(surfaceID, revision);
+        if (view.onRefresh && [view.snapshot[@"locked"] isEqual:@NO]) view.onRefresh(surfaceID, revision);
     });
 }
 

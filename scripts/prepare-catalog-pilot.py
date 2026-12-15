@@ -1,4 +1,4 @@
-"""Generate an isolated simulator or internal staging customer target with embedded Categories."""
+"""Generate an isolated simulator or internal staging customer target with embedded shopping."""
 import argparse
 import json
 from pathlib import Path
@@ -13,12 +13,14 @@ mode = parser.add_mutually_exclusive_group()
 mode.add_argument('--internal', action='store_true', help='Enable an iPhoneOS archive for staging only.')
 mode.add_argument('--winter-preview', action='store_true', help='Use the simulator-only seasonal Categories demo.')
 parser.add_argument('--winter-catalog', action='store_true', help='Add a separate winter review to signed-in Categories.')
+parser.add_argument('--home', action='store_true', help='Render the published hub layout with shopping products on Home.')
 args = parser.parse_args()
 work = args.directory.resolve()
 if work == root or root in work.parents or not (work / 'main.jsbundle').is_file():
     raise SystemExit('Pass an isolated build directory with a local catalog bundle.')
 bundle = (work / 'main.jsbundle').read_bytes()
-if (args.winter_preview and args.winter_catalog or
+if (sum((args.winter_preview, args.winter_catalog, args.home)) > 1 or
+        args.home != (b'ZooGetHomeCatalog' in bundle) or
         args.winter_catalog != (b'ZooGetInternalCatalog' in bundle) or
         (args.winter_preview or args.winter_catalog) != (b'ZooGetWinterPreview' in bundle)):
     raise SystemExit('Select the mode that matches the bundled catalog entry point.')
@@ -94,6 +96,10 @@ if args.winter_preview or args.winter_catalog:
         shutil.copytree(ios / name, work / name, dirs_exist_ok=True)
     app['sources'].append({'path': 'WinterPreview'})
     tests['sources'] = ['WinterPreviewUITests']
+if args.home:
+    shutil.copytree(ios / 'HomeUITests', work / 'HomeUITests', dirs_exist_ok=True)
+    tests['sources'] = ['HomeUITests']
+    conditions += ' ZOOGET_HOME_LAYOUT'
 if args.winter_catalog:
     conditions += ' ZOOGET_WINTER_CATALOG'
 if args.winter_preview:

@@ -54,9 +54,11 @@ struct StorefrontView: View {
             home
                 .tabItem { Label(english ? "Home" : "முகப்பு", systemImage: "house.fill") }
                 .tag(StoreTab.home)
+            #if !ZOOGET_HOME_LAYOUT
             categoryDestination
                 .tabItem { Label(categoriesTitle, systemImage: "square.grid.2x2.fill") }
                 .tag(StoreTab.categories)
+            #endif
             searchPage
                 .tabItem { Label(english ? "Search" : "தேடல்", systemImage: "magnifyingglass") }
                 .tag(StoreTab.search)
@@ -85,6 +87,12 @@ struct StorefrontView: View {
         .onChange(of: tab) { previous, _ in
             // A Home shortcut opens its matching shop aisle for this visit only.
             if previous == .categories { winterShown = true }
+        }
+        #endif
+        #if ZOOGET_HOME_LAYOUT
+        .onChange(of: tab) { _, next in
+            guard next == .home, scenePhase == .active, !model.isRefreshingCatalog else { return }
+            Task { await model.loadCatalog() }
         }
         #endif
         .onChange(of: model.locationStatus, initial: true) { _, status in
@@ -182,7 +190,74 @@ struct StorefrontView: View {
         }
     }
 
-    private var home: some View {
+    @ViewBuilder private var home: some View {
+        #if ZOOGET_HOME_LAYOUT
+        if model.account?.activeSession != nil, model.addressEnabled, !outsideDeliveryArea,
+           !model.products.isEmpty, !model.catalogRefreshFailed, !useNativeCatalog, !typeSize.isAccessibilitySize {
+            publishedStore
+        } else {
+            nativeHome
+        }
+        #else
+        nativeHome
+        #endif
+    }
+
+    #if ZOOGET_HOME_LAYOUT
+    private var homeGradient: LinearGradient {
+        let colors: [Color]
+        switch model.publishedHome.layout.theme {
+        case .winter: colors = [Color(red: 33/255, green: 95/255, blue: 175/255),
+                                Color(red: 57/255, green: 133/255, blue: 211/255)]
+        case .sunrise: colors = [Color(red: 160/255, green: 56/255, blue: 34/255),
+                                 Color(red: 195/255, green: 76/255, blue: 36/255)]
+        case .leaf: colors = [Color(red: 9/255, green: 83/255, blue: 61/255),
+                              Color(red: 24/255, green: 116/255, blue: 86/255)]
+        }
+        return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+    }
+
+    private var publishedStore: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                let layout = typeSize >= .xxLarge || !english
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(alignment: .center, spacing: 6))
+                layout {
+                    DeliveryLocationHeader(model: model, language: language, outside: false, onColor: true) {
+                        deliveryAddressPresented = true
+                    }
+                    .redacted(reason: scenePhase == .active ? [] : .privacy)
+                    .accessibilityHidden(scenePhase != .active)
+                    headerActions.fixedSize(horizontal: true, vertical: false)
+                }
+                if model.locationStatus == .checking {
+                    ProgressView(language.deliveryAddressCopy.checking).font(.footnote).tint(.white)
+                } else if let status = model.locationStatus, status == .permissionDenied || status == .failed {
+                    Label(status == .permissionDenied ? language.deliveryAddressCopy.moveMap :
+                            language.deliveryAddressCopy.failed, systemImage: "info.circle")
+                        .font(.footnote.weight(.medium)).accessibilityIdentifier("delivery-result")
+                }
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: 560, alignment: .leading)
+            .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .background { homeGradient.ignoresSafeArea(edges: .top) }
+
+            EmbeddedCatalog(model: model, language: language, category: .all,
+                            active: scenePhase == .active && tab == .home && !basketPresented && !favouritesPresented
+                                && !deliveryAddressPresented && packDetailsProduct == nil && reorder == nil,
+                            onDetails: { packDetailsProduct = $0 },
+                            fallback: { useNativeCatalog = true })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if showBasket { basketBar }
+        }
+        .background(.white)
+    }
+    #endif
+
+    private var nativeHome: some View {
         shop {
             if model.addressEnabled {
                 let layout = typeSize >= .xxLarge || !english
@@ -234,12 +309,18 @@ struct StorefrontView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("open-search")
+            #if ZOOGET_HOME_LAYOUT
+            if !model.products.isEmpty { categoryTiles(onHome: false) }
+            catalogHeading
+            catalogResults(Product.filtered(model.products, category: category, search: ""))
+            #else
             if !model.products.isEmpty {
                 if !outsideDeliveryArea { promotion }
                 categoryTiles(onHome: true)
             }
             catalogHeading
             catalogResults(model.products)
+            #endif
             if !showBasket { Text(checkoutCaption).font(.footnote).foregroundStyle(Brand.muted) }
         }
     }
@@ -459,6 +540,7 @@ struct StorefrontView: View {
             language = language.other
         } label: {
             Text(language.alternateTitle)
+                .foregroundStyle(Brand.navy)
                 .font(.footnote.weight(.bold))
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)

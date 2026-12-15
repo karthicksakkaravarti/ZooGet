@@ -10,6 +10,8 @@ import {
 } from "@zooget/core";
 import { Account } from "./account";
 import { HubAdmin } from "./admin-workspace";
+import { StorefrontEditor } from "./storefront-editor";
+import { storefrontEditorCopy } from "./storefront-editor-copy";
 import { Brand } from "./brand";
 import { copy } from "./copy";
 import { CancellationLedger, cancellationCopy, pilotCancellationReportCopy } from "./operation-cancellations";
@@ -422,8 +424,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   storefront: NonNullable<typeof client>; authClient: SupabaseClient; session: Session; language: Language;
 }) {
   const [access, setAccess] = useState<"loading" | "admin" | "staff" | "error">("loading");
-  const [section, setSection] = useState<
-    "overview" | "catalog" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview" |
+  const [section, selectSection] = useState<
+    "overview" | "catalog" | "storefront" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview" |
     "paymentReconciliation" | "pilotPaymentExceptions" | "pilotSettlements" | "stockDiscrepancies" | "productRecalls" |
     "orderSupport" | "checkoutControls" | "pilotScorecard" | "inventoryCycleCounts" | "privacyReview"
   >("catalog");
@@ -434,6 +436,7 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   const [privacyAccess, setPrivacyAccess] = useState<PrivacyReviewAccess | null>(null);
   const [privacyRevoked, setPrivacyRevoked] = useState(false);
   const [privacyAttempt, setPrivacyAttempt] = useState(0);
+  const [editingHome, setEditingHome] = useState(false);
   const labels = workspaceCopy[language];
   const privacy = privacyReviewCopy[language];
 
@@ -476,7 +479,7 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   const removePrivacyAccess = useCallback(() => {
     setPrivacyAccess(null);
     setPrivacyRevoked(true);
-    setSection("catalog");
+    selectSection("catalog");
   }, []);
 
   if (access === "loading") return <p role="status">{labels.checking}</p>;
@@ -508,6 +511,8 @@ function HubWorkspace({ storefront, authClient, session, language }: {
       ] : []} />;
   } else if (access === "admin" && (section === "catalog" || section === "delivery")) {
     content = <HubAdmin client={authClient} language={language} section={section} hubSlug={hubSlug} />;
+  } else if (access === "admin" && section === "storefront") {
+    content = <StorefrontEditor client={authClient} language={language} hubSlug={hubSlug} onEditing={setEditingHome} />;
   } else if (access === "admin" && (isStaging || pilotCheckoutControlEnabled) && section === "checkoutControls") {
     content = <CheckoutControls storefront={storefront} accessToken={session.access_token} language={language}
       paidPilot={pilotCheckoutControlEnabled} />;
@@ -552,6 +557,12 @@ function HubWorkspace({ storefront, authClient, session, language }: {
       onAccessLost={removePrivacyAccess} />;
   }
 
+  function setSection(view: typeof section) {
+    if (section === "storefront" && view !== section && editingHome &&
+        !window.confirm(storefrontEditorCopy[language].discardConfirm)) return;
+    selectSection(view);
+  }
+
   function openStaffSection(view: typeof section) {
     setSection(view);
     document.getElementById(`staff-section-${view}`)?.focus();
@@ -565,9 +576,9 @@ function HubWorkspace({ storefront, authClient, session, language }: {
         aria-pressed={section === "pilotScorecard"} onClick={() => setSection("pilotScorecard")}>
         {pilotOperationsScorecardCopy[language].title}
       </button>}
-      {(["catalog", "delivery", "orders"] as const).map(view =>
+      {(["catalog", "storefront", "delivery", "orders"] as const).map(view =>
         <button key={view} id={`staff-section-${view}`} type="button" className="quiet" aria-pressed={section === view}
-          onClick={() => setSection(view)}>{labels[view]}</button>)}
+          onClick={() => setSection(view)}>{view === "storefront" ? storefrontEditorCopy[language].title : labels[view]}</button>)}
       {(isStaging || pilotCheckoutControlEnabled) && <button id="staff-section-checkoutControls" type="button" className="quiet"
         aria-pressed={section === "checkoutControls"} onClick={() => setSection("checkoutControls")}>
         {(pilotCheckoutControlEnabled ? pilotCheckoutControlCopy : checkoutControlCopy)[language].title}
