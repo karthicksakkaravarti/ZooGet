@@ -7,8 +7,10 @@ struct WinterReview: View {
     let language: Language
     let profile: () -> Void
     let shop: () -> Void
-    let fallback: () -> Void
+    let returnToCheckout: (() -> Void)?
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var nativePreview = false
     @State private var sample = StorefrontModel(winterSamples: StorefrontClient.winterProducts(from: WinterPreview.catalog))
     @State private var details: Product?
     @State private var favourites = false
@@ -20,8 +22,25 @@ struct WinterReview: View {
         VStack(spacing: 0) {
             WinterPreview(language: language, hasFavourites: !sample.favouriteIDs.isEmpty,
                           location: shop, favourites: { favourites = true }, profile: profile)
-            EmbeddedCatalog(model: sample, language: language, category: .all, active: active,
-                            onDetails: { details = $0 }, fallback: fallback, winterPreview: true)
+            if let returnToCheckout {
+                Button(action: returnToCheckout) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "basket.fill")
+                        Text(english ? "Return to test checkout" : "சோதனைக் கட்டணத்திற்குத் திரும்பு")
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                    }
+                    .font(.subheadline.bold()).foregroundStyle(Brand.navy)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(Brand.goldWash)
+                }
+                .accessibilityIdentifier("winter-return-checkout")
+            }
+            if nativePreview || typeSize.isAccessibilitySize {
+                WinterNativeFallback(model: sample, language: language, details: { details = $0 })
+            } else {
+                EmbeddedCatalog(model: sample, language: language, category: .all, active: active,
+                                onDetails: { details = $0 }, fallback: { nativePreview = true }, winterPreview: true)
+            }
         }
         .background(Color.white.ignoresSafeArea())
         .ignoresSafeArea(.container, edges: sample.itemCount == 0 ? .bottom : [])
@@ -61,7 +80,6 @@ struct WinterReview: View {
                 }
             }
         }
-        .onAppear { if sample.products.isEmpty { fallback() } }
     }
 
     private var previewNotice: some View {

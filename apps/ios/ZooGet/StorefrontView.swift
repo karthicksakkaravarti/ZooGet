@@ -33,9 +33,10 @@ struct StorefrontView: View {
     @State private var winterShown = true
     private var canPreviewWinter: Bool {
         guard case let .connected(client) = model.configuration else { return false }
+        // The preview has its own in-memory basket. Only the shopping model owns a
+        // reservation or a pending payment, so neither should hide the preview.
         return client.baseURL.absoluteString == "https://ylmsejecbgavymaqscjt.supabase.co" &&
-            model.account?.activeSession != nil && !model.checkoutLocked &&
-            model.previousPilotPayments.isEmpty && !typeSize.isAccessibilitySize && !useNativeCatalog
+            model.account?.activeSession != nil && !model.pilotPaymentConfigured
     }
     #endif
 
@@ -80,6 +81,12 @@ struct StorefrontView: View {
         }
         .tint(Brand.navy)
         .foregroundStyle(Brand.navy)
+        #if ZOOGET_WINTER_CATALOG
+        .onChange(of: tab) { previous, _ in
+            // A Home shortcut opens its matching shop aisle for this visit only.
+            if previous == .categories { winterShown = true }
+        }
+        #endif
         .onChange(of: model.locationStatus, initial: true) { _, status in
             // Keep the current screen stable while the next pin is being checked.
             guard model.addressEnabled, status != .checking else { return }
@@ -270,18 +277,23 @@ struct StorefrontView: View {
         #if ZOOGET_WINTER_CATALOG
         if tab == .categories, canPreviewWinter, winterShown {
             WinterReview(language: language, profile: { tab = .account },
-                         shop: { winterShown = false }, fallback: { useNativeCatalog = true })
+                         shop: { winterShown = false },
+                         returnToCheckout: model.checkoutLocked || !model.previousPilotPayments.isEmpty ? {
+                             winterShown = false
+                             basketPresented = true
+                         } : nil)
         } else {
-            shoppingCategories.safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
                 if tab == .categories, canPreviewWinter {
                     Button { winterShown = true } label: {
                         Label(english ? "Winter preview" : "குளிர்கால முன்னோட்டம்", systemImage: "snowflake")
                             .font(.subheadline.bold()).foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(Color(red: 0.03, green: 0.30, blue: 0.58))
+                            .background(Color(red: 0.03, green: 0.30, blue: 0.58).ignoresSafeArea(edges: .top))
                     }
                     .accessibilityIdentifier("winter-open-preview")
                 }
+                shoppingCategories
             }
         }
         #else

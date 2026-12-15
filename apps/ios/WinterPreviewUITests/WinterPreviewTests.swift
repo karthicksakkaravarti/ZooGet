@@ -50,6 +50,100 @@ final class WinterPreviewTests: XCTestCase {
     }
 
     @MainActor
+    func testCategoryTabResetsAfterHomeShortcutAndKeepsThreeItems() {
+        let app = signedInHome(fixture: "--uitest-delivery-address")
+        defer { app.terminate() }
+        let home = app.tabBars.buttons["Home"]
+        tap(app.buttons["category-all"], scrolling: app.scrollViews.firstMatch)
+        let preview = app.buttons["winter-open-preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 6))
+        let product = app.buttons["add-FCDE58FE-BB86-4E1C-A30C-C2C23FCA4873"]
+        let basket = app.buttons["open-basket"]
+        for count in 1...3 {
+            tap(product, scrolling: app.descendants(matching: .any)["embedded-catalog"])
+            expectation(for: NSPredicate(format: "label CONTAINS %@", "(\(count))"), evaluatedWith: basket)
+            waitForExpectations(timeout: 6)
+        }
+        let original = basket.label
+        home.tap()
+        app.tabBars.buttons["Categories"].tap()
+        XCTAssertTrue(app.buttons["winter-feature-tea"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["winter-return-checkout"].exists)
+        XCTAssertFalse(basket.exists)
+        app.buttons["winter-shop-catalog"].tap()
+        XCTAssertTrue(preview.waitForExistence(timeout: 6))
+        XCTAssertTrue(basket.waitForExistence(timeout: 6))
+        XCTAssertEqual(basket.label, original)
+    }
+
+    @MainActor
+    func testWinterWithoutEmbeddedRuntime() {
+        let app = signedInHome(fixture: "--uitest-delivery-address", arguments: ["--catalog-no-bundle"])
+        defer { app.terminate() }
+        app.tabBars.buttons["Categories"].tap()
+        XCTAssertTrue(app.buttons["winter-feature-tea"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.scrollViews["winter-store"].exists)
+        capture("ZooGet Winter native fallback", app)
+        addSampleTomatoesAndInspectBasket(app)
+        app.buttons["winter-shop-catalog"].tap()
+        XCTAssertTrue(app.buttons["winter-open-preview"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["add-FCDE58FE-BB86-4E1C-A30C-C2C23FCA4873"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["open-basket"].exists)
+    }
+
+    @MainActor
+    func testWinterRemainsAvailableDuringCheckout() {
+        let app = signedInHome(fixture: "--uitest-razorpay-checkout")
+        defer { app.terminate() }
+        let scroll = app.scrollViews.firstMatch
+        tap(app.buttons["delivery-check"], scrolling: scroll)
+        expectation(for: NSPredicate(format: "label == %@", "You are in the configured delivery area."),
+                    evaluatedWith: app.staticTexts["delivery-result"])
+        waitForExpectations(timeout: 6)
+
+        let add = app.buttons["add-FCDE58FE-BB86-4E1C-A30C-C2C23FCA4873"]
+        tap(add, scrolling: scroll)
+        let basket = app.buttons["open-basket"]
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "(1)"), evaluatedWith: basket)
+        waitForExpectations(timeout: 6)
+        let originalBasket = basket.label
+        basket.tap()
+        tap(app.buttons["reserve-basket"], scrolling: scroll)
+        let pay = app.buttons["pay-razorpay-test-order"]
+        XCTAssertTrue(pay.waitForExistence(timeout: 6))
+        let originalPayment = pay.label
+        let close = app.buttons["close-basket"]
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 6))
+
+        app.tabBars.buttons["Categories"].tap()
+        let tea = app.buttons["winter-feature-tea"]
+        let opened = tea.waitForExistence(timeout: 10)
+        capture("ZooGet Categories with an active hold", app)
+        XCTAssertTrue(opened)
+        let resume = app.buttons["winter-return-checkout"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        addSampleTomatoesAndInspectBasket(app)
+
+        app.buttons["winter-shop-catalog"].tap()
+        let preview = app.buttons["winter-open-preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        XCTAssertFalse(add.isEnabled)
+        XCTAssertEqual(basket.label, originalBasket)
+        capture("ZooGet Locked catalog after sample basket", app)
+
+        preview.tap()
+        XCTAssertTrue(tea.waitForExistence(timeout: 10))
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        resume.tap()
+        XCTAssertTrue(pay.waitForExistence(timeout: 6))
+        XCTAssertEqual(pay.label, originalPayment)
+        XCTAssertTrue(app.buttons["release-basket"].exists)
+        XCTAssertFalse(app.buttons["reserve-basket"].exists)
+    }
+
+    @MainActor
     private func addSampleTomatoesAndInspectBasket(_ app: XCUIApplication, captureFlow: Bool = false) {
         let store = app.descendants(matching: .any)["winter-store"]
         tap(app.buttons["winter-deal-produce"], scrolling: store)
@@ -94,10 +188,11 @@ final class WinterPreviewTests: XCTestCase {
     }
 
     @MainActor
-    private func signedInPreview(suite: String = "zooget.winter-preview.\(UUID().uuidString)") -> XCUIApplication {
+    private func signedInHome(fixture: String, suite: String = "zooget.winter-preview.\(UUID().uuidString)",
+                              arguments: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--uitest-delivery-address"]
+        app.launchArguments = [fixture] + arguments
         app.launchEnvironment["ZOOGET_TEST_DEFAULTS"] = suite
         app.launch()
         let categories = app.tabBars.buttons["Categories"]
@@ -112,6 +207,13 @@ final class WinterPreviewTests: XCTestCase {
             tap(app.buttons["staging-sign-in"], scrolling: app.scrollViews.firstMatch)
         }
         XCTAssertTrue(categories.waitForExistence(timeout: 10))
+        return app
+    }
+
+    @MainActor
+    private func signedInPreview(suite: String = "zooget.winter-preview.\(UUID().uuidString)") -> XCUIApplication {
+        let app = signedInHome(fixture: "--uitest-delivery-address", suite: suite)
+        let categories = app.tabBars.buttons["Categories"]
         if !categories.isSelected { categories.tap() }
         let entry = app.buttons.matching(NSPredicate(
             format: "identifier IN %@", ["winter-feature-tea", "winter-open-preview"]
