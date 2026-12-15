@@ -1,131 +1,229 @@
-import Image from "next/image";
-import { useState } from "react";
-import { formatPrice, isProductImageUrl, type Language } from "@zooget/core";
-import carrot from "../../../mobile/assets/catalog/carrot.jpg";
-import rice from "../../../mobile/assets/catalog/ponni-rice.jpg";
-import soap from "../../../mobile/assets/catalog/dishwashing-bar.jpg";
-import tomato from "../../../mobile/assets/catalog/tomato.jpg";
-import produce from "../../../mobile/assets/catalog/produce.jpg";
-import pantry from "../../../mobile/assets/catalog/pantry.jpg";
-import household from "../../../mobile/assets/catalog/household.jpg";
 import fringe from "../../../mobile/assets/winter-preview/fringe.png";
 import sale from "../../../mobile/assets/winter-preview/winter-sale.png";
 import wave from "../../../mobile/assets/winter-preview/wave.png";
 import market from "../../../mobile/assets/winter-preview/market.png";
-import { adminCopy } from "./admin-copy";
-import type { AdminProduct, AdminCategory } from "./admin-model";
+import all from "../../../mobile/assets/winter-preview/icons/all.png";
+import produce from "../../../mobile/assets/winter-preview/icons/produce.png";
+import pantry from "../../../mobile/assets/winter-preview/icons/pantry.png";
+import household from "../../../mobile/assets/winter-preview/icons/household.png";
+import bakery from "../../../mobile/assets/winter-preview/icons/bakery.png";
+import snacks from "../../../mobile/assets/winter-preview/icons/snacks.png";
+import dairy from "../../../mobile/assets/winter-preview/icons/dairy.png";
+import care from "../../../mobile/assets/winter-preview/icons/care.png";
+import filter from "../../../mobile/assets/winter-preview/icons/filter.png";
+import search from "../../../mobile/assets/winter-preview/icons/search.png";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { formatPrice, type CatalogProduct, type Language } from "@zooget/core";
+import { contrastColor, type Block, type Tab, type StoreDesign } from "@zooget/core/store-design";
+import { designPage, type HomeSort, type Shortcut } from "@zooget/core/design-page";
+import { ProductImage } from "./storefront-product-image";
+import { drag, DropRow } from "./design-tools-widgets";
 import { storefrontEditorCopy } from "./storefront-editor-copy";
-import { previewProducts, type HomeLayout } from "./storefront-editor-model";
+import { toolCopy } from "./design-tools-copy";
 
-const fallback = { pantry, household, produce };
-const samplePhotos = new Map([
-  ["tomato", tomato], ["tomatoes", tomato], ["staging-carrot-500g", carrot],
-  ["ponni-rice", rice], ["staging-ponni-rice-1kg", rice],
-  ["dishwashing-bar", soap], ["staging-dishwashing-bar-200g", soap]
-]);
+const icons = { all, produce, pantry, household, bakery, dairy, snacks, care, filter, search };
+const bounds = {
+  produce: [423,69,402,339], pantry: [832,21,373,396], household: [53,445,324,389], snacks: [426,451,383,378],
+  dairy: [841,440,389,394], bakery: [12,876,409,358], care: [448,858,365,378]
+};
 
-export function ProductImage({ product }: { product: AdminProduct }) {
-  const [failed, setFailed] = useState<string>();
-  const url = product.image_url;
-  const photo = samplePhotos.get(product.slug) ?? fallback[product.category];
-  // Never proxy a staff-supplied URL through the Next.js image service.
-  return url && url !== failed && isProductImageUrl(url) ?
-    <img className="home-img" src={url} alt="" referrerPolicy="no-referrer" loading="lazy" onError={() => setFailed(url)} /> :
-    <Image className="home-img" src={photo} alt="" width={88} height={88} />;
+function Icon({ name }: { name: keyof typeof icons }) {
+  return <span className="ph-icon" style={{ maskImage: "url(" + icons[name].src + ")" }} />;
 }
 
-// Same transparent grocery atlas and crops as the app's winter/art.tsx.
-const bounds = { produce: [423, 69, 402, 339], pantry: [832, 21, 373, 396], household: [53, 445, 324, 389] };
-function Artwork({ category }: { category: AdminCategory }) {
-  const [x, y, w, h] = bounds[category];
-  return <span className="home-art" style={{ aspectRatio: w / h }}>
-    <Image src={market} alt="" width={640} height={640} style={{
-      width: 125400 / w + "%", left: -100 * x / w + "%", top: -100 * y / h + "%"
-    }} />
+function Artwork({ tab, media, icon }: { tab: Tab; media: Media; icon?: boolean }) {
+  const url = media(tab.image);
+  const [failed, setFailed] = useState("");
+  if (url && failed !== url) return <img src={url} alt="" className="ph-photo" onError={() => setFailed(url)} />;
+  if (icon || tab.icon === "all") return <Icon name={tab.icon} />;
+  const [x,y,w,h] = bounds[tab.icon];
+  return <span className="ph-art" style={{ aspectRatio: w / h }}>
+    <img src={market.src} alt="" style={{ width: 125400 / w + "%", left: -100 * x / w + "%", top: -100 * y / h + "%" }} />
   </span>;
 }
 
-export function PhonePreview({ language, catalog, layout }: {
-  language: Language; catalog: AdminProduct[]; layout: HomeLayout;
-}) {
-  const [override, setOverride] = useState<Language>();
-  const locale = override ?? language;
-  const t = storefrontEditorCopy[language];
-  const app = storefrontEditorCopy[locale];
-  const categories = adminCopy[locale].categories;
-  const { products, featured, groups, hero } = previewProducts(catalog, layout.featuredIds);
-  const title = (locale === "en" ? layout.bannerEn : layout.bannerTa).trim();
-  const winter = layout.theme === "winter";
-  const name = (product: AdminProduct) => locale === "ta" ? product.name_ta : product.name_en;
+type Media = (id: string) => string;
+type PreviewProps = {
+  language: Language; products: CatalogProduct[]; layout: StoreDesign; media: Media;
+  tabId: string; onTab: (id: string) => void; selected?: string; onSelect?: (id: string) => void;
+  insert?: (id: string, gap: number, fromPalette: boolean) => void;
+};
 
-  return <aside className="home-preview" aria-labelledby="home-preview-title">
-    <div className="home-pair">
-      <h3 id="home-preview-title">{t.preview}</h3>
-      <div className="home-languages" role="group" aria-label={t.previewLanguage}>
-        {(["en", "ta"] as const).map(lang => <button type="button" className="quiet" key={lang} lang={lang}
-          aria-pressed={locale === lang} onClick={() => setOverride(lang)}>{lang === "en" ? "English" : "தமிழ்"}</button>)}
-      </div>
+export function PhonePreview({ language, products, layout, media, tabId, onTab, selected, onSelect, insert }: PreviewProps) {
+  const [override, setOverride] = useState<Language>();
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<HomeSort>("default");
+  const [open, setOpen] = useState(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  const phone = useRef<HTMLDivElement>(null);
+  const lang = override ?? language;
+  const en = lang === "en";
+  const t = storefrontEditorCopy[language];
+  const app = storefrontEditorCopy[lang];
+  const { active, main, theme, pinned, rows, shortcuts, back, hasSearch } =
+    designPage(layout, products, { tabId, query, sort }, 390, 1);
+  const { radius, tile, rail, header, ink, canvas, accent } = theme;
+  const tileInk = contrastColor(tile);
+  const colors = { "--ph-radius": radius / 3.9 + "cqw", "--ph-tile": tile, "--ph-ink": tileInk,
+    "--ph-accent": accent, "--ph-accent-ink": contrastColor(accent), background: canvas, color: ink } as CSSProperties;
+  function reset() {
+    setQuery(""); setSort("default"); setOpen(false);
+    scroller.current?.scrollTo(0,0);
+  }
+  function pick(id: string) { reset(); onTab(id); }
+  useEffect(() => { reset(); }, [tabId, hasSearch]);
+  useEffect(() => {
+    const bar = phone.current?.querySelector<HTMLElement>(".ph-rail");
+    const current = bar?.querySelector<HTMLElement>("[aria-pressed=true]");
+    if (bar && current) bar.scrollLeft = current.offsetLeft + (current.clientWidth - bar.clientWidth) / 2;
+  }, [tabId, layout.tabs, lang]);
+  useEffect(() => {
+    const viewport = scroller.current;
+    if (!selected || !viewport) return;
+    const item = viewport.querySelector<HTMLElement>('[data-block="' + CSS.escape(selected) + '"]');
+    if (!item) return;
+    const rect = item.getBoundingClientRect(), area = viewport.getBoundingClientRect();
+    if (rect.top < area.top || rect.bottom > area.bottom) viewport.scrollTop += rect.top - area.top;
+  }, [selected, tabId, layout.blocks.length]);
+  const name = (p: CatalogProduct) => en ? p.nameEn : p.nameTa;
+  const photo = (p: CatalogProduct) =>
+    <ProductImage product={{ slug: p.slug, category: p.category, image_url: p.imageUrl }} />;
+  const price = (p: CatalogProduct) => formatPrice(p.pricePaise, lang);
+  const mrp = (p: CatalogProduct) => p.printedMrpPaise && p.printedMrpPaise > p.pricePaise ?
+    <s>{formatPrice(p.printedMrpPaise,lang)}</s> : null;
+
+  function shortcut({ tab, saving, count }: Shortcut, deal: boolean) {
+    const badge = saving > 0 ? en ? "Up to " + saving + "% off" : saving + "% வரை" :
+      count + (en ? count === 1 ? " item" : " items" : count === 1 ? " பொருள்" : " பொருட்கள்");
+    return <button key={tab.id} type="button" onClick={() => pick(tab.id)}>
+      {deal && <span><small data-saving={saving > 0}>{badge}</small>{tab[lang]}</span>}
+      <div className="ph-object"><Artwork tab={tab} media={media} /></div>
+      {!deal && tab[lang]}
+    </button>;
+  }
+
+  function blockBody(block: Block, items: CatalogProduct[]) {
+    const bg = block.background || rail;
+    const color = block.foreground || contrastColor(bg);
+    const text = block[lang].trim();
+    const type = { fontSize: Math.max(12, Math.min(40, block.size)) / 3.9 + "cqw", textAlign: block.align };
+    const title = text && <div className="ph-title" style={{ ...type,
+      color: block.foreground || (block.background ? color : ink) }}>{text}</div>;
+    switch (block.kind) {
+      case "text": return title;
+      case "spacer": return <div style={{ height: block.size / 3.9 + "cqw" }} />;
+      case "search": return <div className="ph-search" style={{ background: bg, color: block.foreground || tileInk }}>
+        <div><Icon name="search" /><input type="search" style={type} value={query} aria-label={text || app.search}
+          placeholder={text || app.search} onChange={e => { setQuery(e.target.value); setOpen(false); scroller.current?.scrollTo(0,0); }} /></div>
+        <button type="button" aria-label={en ? "Sort and filter" : "வடிகட்டி"} aria-expanded={open}
+          onClick={() => setOpen(!open)} data-active={open || sort !== "default"}><Icon name="filter" /></button>
+        {open && <section>{(["default","offers","price","deals"] as const).map((key,i) => <button key={key}
+          type="button" data-active={sort === key} onClick={() => { setSort(key); setOpen(false); scroller.current?.scrollTo(0,0); }}>
+          {(en ? ["Default","Best offers","Price ↑","Deals"] : ["இயல்பு","சலுகைகள்","விலை ↑","தள்ளுபடி"])[i]}
+        </button>)}</section>}
+      </div>;
+      case "tabs": return <div className="ph-rail" style={{ background: bg, color }}>
+        {layout.tabs.map(tab => <button key={tab.id} type="button" aria-pressed={active.id === tab.id}
+          style={{ minWidth: en ? "19.23cqw" : "26.67cqw" }} onClick={() => pick(tab.id)}>
+          <Artwork tab={tab} icon media={media} />{tab[lang]}
+        </button>)}
+      </div>;
+      case "banner": {
+        const src = media(block.image);
+        const target = layout.tabs.find(tab => tab.id === block.target);
+        const body = <>{src && <img src={src} alt="" />}{text && <span style={{ background: src ? bg + "e6" : undefined }}>{text}</span>}</>;
+        const style = { minHeight: block.size / 3.9 + "cqw", color, background: bg, textAlign: block.align };
+        return <div className="ph-inset">{target ?
+          <button className="ph-banner" style={style} onClick={() => pick(target.id)} type="button" aria-label={text || target[lang]}>{body}</button> :
+          <div className="ph-banner" style={style}>{body}</div>}</div>;
+      }
+      case "collections": return <>{title}<div className="ph-tiles"
+        style={{ gridTemplateColumns: "repeat(" + Math.min(3,shortcuts.length) + ", minmax(0,1fr))" }}>
+        {shortcuts.map(group => shortcut(group,false))}</div></>;
+      case "shelf": return <>{title}<div className="ph-shelf">{items.map(p => <div key={p.id}>{photo(p)}
+        <span><b>{name(p)}</b>{price(p)} · {p.packSize}</span>›</div>)}</div></>;
+      case "grid": return title;
+      case "campaign": {
+        const winter = theme.decoration === "snow" && rail.toUpperCase() === "#3985D3" && !block.background;
+        const background = winter ? "#064992" : bg;
+        const card = winter && tile.toUpperCase() === "#FFFFFF" ? "#346FAF" : tile;
+        const art = winter && !block.foreground && block.align === "center" && block.size === 18 && text === "Winter sale";
+        const overlay = winter && (art || (text && block.align === "center" &&
+          text.length * Math.max(12, Math.min(40, block.size)) < 390 * 0.92));
+        const hero = items[0];
+        return <><div className="ph-campaign" style={{ background, color: block.foreground || contrastColor(background),
+          "--ph-tile": card, "--ph-ink": contrastColor(card) } as CSSProperties}>
+          {!winter && theme.decoration === "snow" && <div className="ph-snow">❄ · ✧ · ❄ · ✧ · ❄</div>}
+          {winter && !overlay && <img src={wave.src} alt="" style={{ width: "100%", height: "15cqw" }} />}
+          {text && <div className="ph-headline" style={{ ...type, backgroundImage: overlay ? "url(" + wave.src + ")" : undefined }}>
+            {art ? <img alt={text} src={sale.src} /> : text}</div>}
+          <div className="ph-specials">
+            <div className="ph-hero"><b>{name(hero)}</b><span>{hero.packSize}</span><div>{mrp(hero)}<strong>{price(hero)}</strong></div>{photo(hero)}</div>
+            {!!shortcuts.length && <div className="ph-deals" data-few={shortcuts.length <= 2}>
+              {shortcuts.slice(0,4).map(group => shortcut(group,true))}</div>}
+          </div>
+        </div>{winter && <img src={fringe.src} className="ph-fringe" alt="" />}</>;
+      }
+    }
+  }
+
+  function wrap(block: Block, node: ReactNode, key: string, first = true) {
+    const index = layout.blocks.indexOf(block);
+    const inner = <div className="ph-block" style={{ background: block.kind === "banner" ? canvas : block.background || canvas }}
+      data-block={block.id} data-chosen={block.id === selected} draggable={!!insert && block.kind !== "search" && first}
+      onDragStart={event => { if (insert) drag(event,"block",block.id); }}
+      onClick={event => {
+        if (!(event.target as HTMLElement).closest("input,button")) onSelect?.(block.id);
+      }}>
+      {node}
+      {first && onSelect && <button type="button" className="ph-edit" onClick={() => onSelect(block.id)}
+        aria-label={toolCopy[language].select + " · " + toolCopy[language].library[block.kind]}>✎</button>}
+    </div>;
+    return insert ? <DropRow key={key} type="block" index={index} insert={insert}>{inner}</DropRow> : <div key={key}>{inner}</div>;
+  }
+
+  return <aside className="phone-preview" aria-label={t.preview}>
+    <div className="ph-toolbar">
+      <h3>{t.preview}</h3>
+      <div role="group" aria-label={t.previewLanguage}>{(["en","ta"] as const).map(id => <button key={id} type="button"
+        lang={id} aria-pressed={lang === id} onClick={() => setOverride(id)}>{id === "en" ? "EN" : "தமிழ்"}</button>)}</div>
     </div>
-    <div className="home-phone" data-theme={layout.theme} lang={locale} tabIndex={0} role="region" aria-label={app.preview}>
-      <div className="home-phone-top">
-        <div className="home-phone-brand"><Image src="/brand/zooget-mark.png" width={17} height={22} alt="" />
-          ZooGet <small>{locale === "en" ? "Ramanathapuram" : "ராமநாதபுரம்"}</small>
-        </div>
-        <div className="home-phone-search">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
-            <circle cx="10" cy="10" r="7" /><path d="m15 15 7 7" />
-          </svg>
-          {app.search}
-        </div>
-        <div className="home-rail"><span>{app.all}</span>{groups.map(key => <span key={key}>{categories[key]}</span>)}</div>
+    <label className="ph-controls">{t.active}<select value={active.id} onChange={event => pick(event.target.value)}>
+      {layout.tabs.map(tab => <option key={tab.id} value={tab.id}>{tab[lang] || toolCopy[lang].untitled}</option>)}
+    </select></label>
+    <div ref={phone} className="ph-screen" lang={lang} style={colors}>
+      <div className="ph-header" style={{ color: contrastColor(header), background: "linear-gradient(" + header + "," + rail + ")" }}>
+        <div><b><img src="/brand/zooget-mark.png" alt="" />ZooGet</b>
+          <strong>{en ? "Set location" : "இடத்தைத் தேர்ந்தெடு"} ﹀</strong>
+          {en ? "Ramanathapuram city center" : "ராமநாதபுரம் நகர மையம்"}</div>
+        <span>{en ? "தமிழ்" : "English"}</span>
+        <svg aria-hidden="true" width="48" height="22" viewBox="0 0 54 22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+          <path d="M10 18 3 11C-1 6 5 1 10 6 15 1 21 6 17 11Z M33 9h19l-3 9H36z M38 9l4-6M47 9l-4-6M40 12v4m5-4v4" />
+        </svg>
       </div>
-      {layout.sections.map(section => {
-        if (section === "campaign") return hero && <div key={section}>
-          <div className="home-campaign">
-            <div className="home-headline">
-              {winter && <Image className="home-wave" src={wave} alt="" width={400} height={88} />}
-              {winter && locale === "en" && title === "Winter sale"
-                ? <Image className="home-sale" src={sale} width={250} height={83} alt={title} />
-                : <strong>{title}</strong>}
-            </div>
-            <div className="home-deals">
-              <div className="home-lead">
-                <strong>{name(hero)}</strong><small>{hero.pack_size}</small>
-                <b>{formatPrice(hero.price_paise, locale)}</b><ProductImage product={hero} />
-              </div>
-              <div className="home-groups">
-                {groups.map((key, i) => {
-                  const count = products.filter(product => product.category === key).length;
-                  const amount = locale === "ta" ? (count === 1 ? "பொருள்" : "பொருட்கள்") : (count === 1 ? "item" : "items");
-                  return <div key={key} className={groups.length < 3 || i === 2 ? "home-wide" : ""}>
-                    <div><small>{count} {amount}</small>{categories[key]}</div><Artwork category={key} />
-                  </div>;
-                })}
-              </div>
-            </div>
-          </div>
-          {winter && <Image className="home-fringe" src={fringe} width={400} height={38} alt="" />}
-        </div>;
-        if (section === "collections") return groups.length > 0 && <div className="home-block" key={section}>
-          <strong>{app.sections.collections}</strong>
-          <div className="home-collections">{groups.map(key =>
-            <div key={key}><Artwork category={key} />{categories[key]}</div>)}
-          </div>
-        </div>;
-        if (section === "featured" && !featured.length) return null;
-        return <div className="home-block" key={section}>
-          <strong>{app.sections[section]}</strong>
-          <div className={section === "featured" ? "home-featured" : "home-grid"}>
-            {(section === "featured" ? featured : products).map(row =>
-              <div key={row.id}>
-                <ProductImage product={row} />
-                <div><b>{name(row)}</b><small>{row.pack_size}</small><b>{formatPrice(row.price_paise, locale)}</b></div>
-              </div>)}
-          </div>
-          {!products.length && <p>{app.empty}</p>}
-        </div>;
-      })}
+      {back && <button type="button" className="ph-link" onClick={() => pick(main.id)}>‹ {main[lang]}</button>}
+      {pinned.map(block => wrap(block,blockBody(block,[]),block.id))}
+      <div className="ph-scroll" tabIndex={0} ref={scroller} role="region" aria-label={app.preview}>
+        {rows.map(row => {
+          if (row.kind === "block") return wrap(row.block, blockBody(row.block,row.items),row.key);
+          if (row.kind === "empty") return <div className="ph-title" key={row.key}>{app.empty}</div>;
+          if (row.kind === "results") return <button key={row.key} className="ph-link" type="button" onClick={reset}>
+            {en ? "Results · View all" : "முடிவுகள் · அனைத்தும்"}</button>;
+          const cards = <div className="ph-grid" style={{ gridTemplateColumns: "repeat(" + row.columns + ", minmax(0,1fr))" }}>
+            {row.items.map(p => <div key={p.id}>{photo(p)}<i>♡</i><b>{name(p)}</b>
+              <small>{p.packSize}</small><strong>{price(p)} {mrp(p)}</strong><span>{toolCopy[lang].add}</span></div>)}
+          </div>;
+          return row.block ? wrap(row.block,cards,row.key,false) : <div key={row.key}>{cards}</div>;
+        })}
+        {insert && <DropRow type="block" index={layout.blocks.length} insert={insert} end><div style={{ height: 48 }} /></DropRow>}
+      </div>
+      <div className="ph-nav" aria-hidden="true">{(en ? ["Home","Search","Orders","Account"] :
+        ["முகப்பு","தேடல்","ஆர்டர்கள்","கணக்கு"]).map((label,i) =>
+          <div key={label}><svg viewBox="0 0 24 24" width="21" height="21" stroke="currentColor" fill="none" strokeWidth="2" strokeLinejoin="round">
+            <path d={["M2 11 12 2l10 9M5 9v12h5v-7h4v7h5V9","M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l7 7",
+              "M3 7 12 2l9 5v10l-9 5-9-5ZM3 7l9 5 9-5M12 12v10","M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21c0-10 16-10 16 0Z"][i]} />
+          </svg>{label}</div>)}</div>
     </div>
-    <p className="admin-help">{t.previewNote}</p>
+    {insert && <p className="admin-help">{t.previewNote}</p>}
   </aside>;
 }

@@ -10,7 +10,7 @@ ZooGet keeps its SwiftUI and Kotlin customer apps. Starting with internal Build 
 
 | Surface | Today | Share first | Keep with the existing owner |
 | --- | --- | --- | --- |
-| Customer iPhone | SwiftUI, four tabs | Published Home with the existing basket on internal Build 25 | Account, Keychain, navigation, location, payment, order recovery |
+| Customer iPhone | SwiftUI, four tabs | Custom Home with the existing basket on internal Build 26 | Account, Keychain, navigation, location, payment, order recovery |
 | Customer Android | Kotlin and Compose | Same catalog states and touch targets | Session, permissions, payment callback and lifecycle |
 | Shared shopping code | React Native, TypeScript | Embedded product section and reusable cards | The host passes catalog, language, counts and basket lock |
 | Web and Hub Operations | Next.js | Shared TypeScript catalog rules, colors and price formatting | Staff authorization, order queue and deployment configuration |
@@ -18,23 +18,29 @@ ZooGet keeps its SwiftUI and Kotlin customer apps. Starting with internal Build 
 
 The clients read the same Supabase contracts. Categories, catalog facts, address coverage, inventory holds, final prices and order transitions remain server decisions. Product, price, photo, stock and coverage changes from [Hub Operations](https://zoo-get.vercel.app/operations) appear when the app refreshes that data. Admins can publish a Home layout using the components and fields supported by the installed build. Executable iPhone changes continue to go through internal TestFlight. No over-the-air update channel was introduced.
 
-## Phase 1 on internal Build 25
+## Storefront on customer iPhone Build 26
 
-Sign into [Hub Operations](https://zoo-get.vercel.app/operations) as the Ramanathapuram city-center staging admin. Open **Storefront** next to **Catalog**. Draft changes are local to this tab. The phone preview approximates availability using the admin catalog. The shopping app uses the customer catalog after stock and safety checks.
+Open [Hub Operations → Storefront](https://zoo-get.vercel.app/operations#storefront) in a new tab and sign in as the Ramanathapuram city center staging admin. The Store group in the sidebar contains **Catalog** for products and **Storefront** for Home. Reload any old editor tab before making changes. The [V2 migration](../supabase/migrations/20261210004600_store_design.sql) imports the last published Build 25 layout once. Older clients keep reading V1. Each version has its own publication history.
 
-1. Begin on **Home** with **All** selected, an empty search field and no sort filter. Add an item, note its price and return to **All**.
-2. In **Storefront**, choose Leaf, edit both banner titles, add a listed product under **Featured products** and move **Handpicked for you** above **Campaign banner**. Check the English and Tamil previews.
-3. Choose **Publish layout** and confirm. Check the published version increased. Other staging customers for this hub can see it on their next refresh.
-4. Pull down on the scrolling products area, return from Search or bring the app to the foreground. Check the new banner, order and leading product. Check the same basket and price, native address picker, language switch and Orders tab. A search or category filter temporarily shows just the matching grid.
-5. Choose **Undo last publish**, confirm and refresh. The previous layout returns as a higher revision. If another admin has already published, refresh in the portal and review their changes before you edit again.
+1. Under **Themes**, select a design or choose **New theme**. Name it and adjust header, gradient, canvas, text, buttons, tiles, corners and decoration. The selected theme becomes the default when published.
+2. Under **Shop tabs**, name a tab in English and Tamil. Use a category, the full catalog or **Choose products**. Drag listed items into the selection in display order. Assign an icon or image, reorder tabs and choose **Make default** on the starting tab.
+3. Under **Layout**, drag a block onto the page list or phone. The arrow buttons also work for touch and keyboard users. To replace a campaign, hide it or remove it. Add an image banner, set its height and optionally choose a tab to open. Clear both titles for artwork without text. Set **Visible on** to restrict a block to specific tabs.
+4. A tab controls which available items its shelves, campaigns, grids and search can show. A block can narrow that selection. A campaign leads with the first matching product and shows up to four other tab shortcuts. Empty product sections disappear. Include a grid on tabs where customers should see every assigned item. A search or tab bar at the start stays pinned when space allows.
+5. Use the right-hand preview or **Preview** on a narrow screen. Check English and Tamil, banner links, search and the default tab. The [page model](../packages/core/src/design-page.ts) and customer catalog response are shared. Font metrics and device size can vary. Native address, basket and payment interactions require the iPhone app.
+6. Edits and new image previews stay in the current browser tab until confirmation. Undo and redo are local. **Publish layout** opens a second review starting on the default tab. Only confirm a design suitable for everyone using this hub on Build 26. If another admin published first, refresh and review before editing again.
+7. In TestFlight open ZooGet Build 26, sign in and pull down on Home, return from Search or bring the app to the foreground. Check the header and background during a slow pull, switch tabs, compare prices and verify the basket survives refresh. **Undo last publish** restores the prior design at a higher revision. Refresh again to see it.
 
-The [migration](../supabase/migrations/20261210004590_storefront_home.sql) seeds Winter. It validates English and Tamil titles, palettes, section keys and up to 12 unique product IDs. Product listings are required. Unavailable picks drop out automatically. The first available pick leads the banner, otherwise the first available catalog product leads it. Missing or incompatible configuration keeps the last good layout in memory or the bundled Winter default on cold launch. An inaccessible embedded view, accessibility text sizes, catalog failures and out-of-area recovery use native screens.
+### Publication boundaries
 
-Only the [bundled renderer](../apps/mobile/catalog-home.tsx) interprets the layout. It receives display data through the native bridge. Supabase remains authoritative for the catalog. Swift handles credentials, saved addresses, the basket, checkout and recovery. New component types, actions, tabs and schemas still require an app build. The Android, delivery and web shopping clients do not render this configuration.
+A layout supports up to 20 editable themes, 24 shop tabs and 64 blocks. Search and the tab bar are optional singletons. Add multiple campaigns, image banners, text blocks, spaces, tab tiles, shelves and product grids. A manual selection accepts up to 100 unique listings. The full layout must fit 160 KiB. Keep the native app navigation separate from the shop tabs.
+
+The portal accepts JPEG, PNG and WebP files up to 12 MiB and 40 megapixels. It flattens transparent areas onto white, strips metadata and scales the longest side to at most 1920 pixels. Confirmation sends the referenced JPEGs to the public storefront-media bucket with unique immutable names and a 2 MiB limit each. Only use public artwork. Uploads happen before the revision write and may remain if a publish fails. Removing or undoing a banner leaves stored files available to earlier revisions.
+
+The [shared contract](../packages/core/src/store-design.ts) accepts only known display fields and internal tab links. The database checks membership, revision, hub listings and storage metadata. The embedded renderer receives no staff credentials or payment data. Missing or incompatible configuration retains the current valid layout or uses the bundled default on cold launch. The native store handles unavailable embedded views and out-of-area recovery. Supabase controls availability and prices. Swift handles credentials, address, basket, checkout and recovery. New executable features, block types or top-level app destinations require another build. Android, delivery and web shopping clients currently use their own screens.
 
 ### Reproducing the Home build
 
-Use the simulator prerequisites below. Run `scripts/test-embedded-catalog.sh <simulator-udid> --home` for the isolated Home UI suite. The simulator fixtures use a frozen catalog response and three published states. For the internal archive follow the signing steps below, using `catalog-home.tsx` with `EXPO_UNSTABLE_TREE_SHAKING=1 EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1` and `python3 scripts/prepare-catalog-pilot.py "$work" --internal --home`. Keep the staging guard and internal-only export. Confirm the new build is Testing in **ZooGet Internal**.
+Use the simulator prerequisites below. Run `scripts/test-embedded-catalog.sh <simulator-udid> --home` for the isolated Home UI suite. The simulator fixtures use a frozen catalog response, a publication and rollback sequence, and a custom banner with a manually assigned tab. For the internal archive follow the signing steps below, using `catalog-home.tsx` with `EXPO_UNSTABLE_TREE_SHAKING=1 EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1` and `python3 scripts/prepare-catalog-pilot.py "$work" --internal --home`. Keep the staging guard and internal-only export. Confirm the new build is Testing in **ZooGet Internal**.
 
 ## Earlier embedded Categories builds
 

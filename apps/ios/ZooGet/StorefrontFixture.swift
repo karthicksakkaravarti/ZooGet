@@ -94,7 +94,7 @@ enum StorefrontFixture {
         case ("/auth/v1/logout", "scope=local") where authenticated:
             result = (204, "")
         #if ZOOGET_HOME_LAYOUT && targetEnvironment(simulator)
-        case ("/rest/v1/rpc/storefront_home_v1", nil) where authenticated && body?["p_hub_slug"] as? String == "ramanathapuram-city-center":
+        case ("/rest/v1/rpc/storefront_home_v2", nil) where authenticated && body?["p_hub_slug"] as? String == "ramanathapuram-city-center":
             result = (200, await homeResponse())
         #endif
         case ("/rest/v1/rpc/storefront_catalog_v1", nil) where authenticated,

@@ -97,8 +97,16 @@ if args.winter_preview or args.winter_catalog:
     app['sources'].append({'path': 'WinterPreview'})
     tests['sources'] = ['WinterPreviewUITests']
 if args.home:
+    if b'home-design-v2' not in bundle:
+        raise SystemExit('This target requires the Home design v2 renderer.')
+    default = subprocess.check_output([
+        'node', '--input-type=module', '-e',
+        'import { defaultDesign } from "./packages/core/src/store-design.ts"; console.log(JSON.stringify(defaultDesign()))'
+    ], cwd=root)
+    (work / 'home-default.json').write_bytes(default)
+    app['sources'].append({'path': 'home-default.json', 'buildPhase': 'resources'})
     shutil.copytree(ios / 'HomeUITests', work / 'HomeUITests', dirs_exist_ok=True)
-    tests['sources'] = ['HomeUITests']
+    tests['sources'] = ['HomeUITests', {'path': 'home-default.json', 'buildPhase': 'resources'}]
     conditions += ' ZOOGET_HOME_LAYOUT'
 if args.winter_catalog:
     conditions += ' ZOOGET_WINTER_CATALOG'

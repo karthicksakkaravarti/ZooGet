@@ -1,23 +1,32 @@
 "use client";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { formatPrice, type Language } from "@zooget/core";
+import { readStoreCatalog, type Language, type CatalogProduct } from "@zooget/core";
+import { isStoreDesign, readStorePublication, type StoreDesign, type StorePublication } from "@zooget/core/store-design";
 import { useEffect, useRef, useState } from "react";
 import { adminCopy } from "./admin-copy";
 import type { AdminProduct } from "./admin-model";
+import { DesignTools } from "./design-tools";
+import { addBlock, palette, place } from "./design-tools-model";
+import { DraftMedia } from "./storefront-media";
 import { storefrontEditorCopy } from "./storefront-editor-copy";
-import {
-  bannerLimit, homeError, homeSections, homeThemes, maxPicks, move, readAdminProducts, readHome,
-  readWriteResult, sameLayout, toggleSection, validBanner, validLayout, type HomeLayout, type HomeSnapshot
-} from "./storefront-editor-model";
-import { PhonePreview, ProductImage } from "./storefront-phone-preview";
+import { homeError, readAdminProducts } from "./storefront-editor-model";
+import { PhonePreview } from "./storefront-phone-preview";
 import "./admin.css";
 import "./storefront-editor.css";
 
-type EditorState = { snapshot: HomeSnapshot; draft: HomeLayout; catalog: AdminProduct[] };
-type Review = "publish" | "undo" | "refresh" | "discard";
-type Issue = "loadError" | ReturnType<typeof homeError>;
-type Labels = typeof storefrontEditorCopy.en;
+type EditorState = {
+  snapshot: StorePublication; draft: StoreDesign; catalog: AdminProduct[]; products: CatalogProduct[];
+  previous: StoreDesign[]; next: StoreDesign[];
+};
+type Review = "publish" | "undo" | "refresh" | "discard" | "review";
+type Issue = "loadError" | "uploadError" | ReturnType<typeof homeError>;
+
+// jsonb changes key order. Preserve array order, which carries the merchandising decisions.
+function canonical(layout: StoreDesign) {
+  return JSON.stringify(layout, (_, item) => item && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.keys(item).sort().map(k => [k, item[k]])) : item);
+}
 
 export function StorefrontEditor({ client, hubSlug, language, onEditing }: {
   client: SupabaseClient; hubSlug: string; language: Language; onEditing: (dirty: boolean) => void;
@@ -28,13 +37,17 @@ export function StorefrontEditor({ client, hubSlug, language, onEditing }: {
   const [issue, setIssue] = useState<Issue>();
   const [notice, setNotice] = useState<"published" | "restored">();
   const [review, setReview] = useState<Review>();
+  const [decoding, setDecoding] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [selected, setSelected] = useState("");
+  const [tab, setTab] = useState("");
+  const [media] = useState(() => new DraftMedia());
   const controller = useRef<AbortController | null>(null);
   const writing = useRef(false);
-  const dirty = !!editor && !sameLayout(editor.snapshot.layout, editor.draft);
+  const dirty = !!editor && canonical(editor.snapshot.layout) !== canonical(editor.draft);
   const blocked = saving || issue === "stale" || issue === "unknown";
-  const canPublish = editor && dirty && validLayout(editor.draft) &&
-    editor.draft.featuredIds.every(id => editor.catalog.some(row => row.id === id));
+  const valid = editor && isStoreDesign(editor.draft);
+  const tabId = editor?.draft.tabs.find(item => item.id === tab)?.id || editor?.draft.defaultTabId || "";
 
   useEffect(() => {
     if (!dirty) return;
@@ -54,72 +67,114 @@ export function StorefrontEditor({ client, hubSlug, language, onEditing }: {
     void (async () => {
       try {
         const args = { p_hub_slug: hubSlug };
-        const [home, products] = await Promise.all([
-          client.rpc("admin_home_v1", args).abortSignal(signal),
-          client.rpc("admin_catalog_v1", args).abortSignal(signal)
+        const [home, listings, available] = await Promise.all([
+          client.rpc("admin_home_v2", args).abortSignal(signal),
+          client.rpc("admin_catalog_v1", args).abortSignal(signal),
+          client.rpc("storefront_catalog_v5", args).abortSignal(signal)
         ]);
         if (current.signal.aborted) return;
-        if ([home.error, products.error].some(error => error && homeError(error) === "forbidden")) {
-          setIssue("forbidden");
-          return;
-        }
-        const snapshot = !home.error && readHome(home.data);
-        const catalog = !products.error && readAdminProducts(products.data);
-        if (!snapshot || !catalog) return setIssue("loadError");
-        setEditor({ snapshot, draft: snapshot.layout, catalog });
+        if ([home.error, listings.error].some(error => error && homeError(error) === "forbidden"))
+          return setIssue("forbidden");
+        const snapshot = !home.error && readStorePublication(home.data);
+        const catalog = !listings.error && readAdminProducts(listings.data);
+        if (!snapshot || !catalog || available.error) return setIssue("loadError");
+        const products = readStoreCatalog(available.data);
+        setEditor({ snapshot, draft: snapshot.layout, catalog, products, previous: [], next: [] });
       } catch {
         if (!current.signal.aborted) setIssue("loadError");
       }
     })();
-    return () => current.abort();
-  }, [client, hubSlug, refresh]);
+    return () => { current.abort(); media.prune([]); };
+  }, [client, hubSlug, refresh, media]);
 
-  function reload() {
-    setEditor(undefined);
+  function reset() {
     setIssue(undefined);
     setNotice(undefined);
     setReview(undefined);
+    setSelected("");
+    setTab("");
+    media.prune([]);
+  }
+
+  function reload() {
+    reset();
+    setEditor(undefined);
     setRefresh(value => value + 1);
   }
 
-  function change(patch: Partial<HomeLayout>) {
-    if (!editor || blocked) return;
+  function change(draft: StoreDesign, direction?: "previous" | "next") {
+    if (!editor || blocked || writing.current || draft === editor.draft) return;
     setIssue(undefined);
     setNotice(undefined);
-    setEditor({ ...editor, draft: { ...editor.draft, ...patch } });
+    const previous = direction === "previous" ? editor.previous.slice(0, -1) : [...editor.previous.slice(-49), editor.draft];
+    const next = direction === "previous" ? [...editor.next, editor.draft] :
+      direction === "next" ? editor.next.slice(0, -1) : [];
+    media.prune([draft, ...previous, ...next]);
+    setEditor({ ...editor, draft, previous, next });
+  }
+
+  function insert(id: string, gap: number, fromPalette: boolean) {
+    if (!editor || blocked) return;
+    const { draft } = editor;
+    if (fromPalette) {
+      const kind = palette.find(item => item === id);
+      if (!kind) return;
+      const key = crypto.randomUUID();
+      const next = addBlock(draft, kind, key, gap);
+      if (next === draft) return;
+      change(next);
+      setSelected(key);
+    } else {
+      const block = draft.blocks.find(item => item.id === id);
+      if (!block) return;
+      change({ ...draft, blocks: place(draft.blocks, block, gap) });
+      setSelected(id);
+    }
   }
 
   async function confirm() {
     const current = controller.current;
     if (!editor || !review || !current || current.signal.aborted || writing.current) return;
     if (review === "refresh") return reload();
-    const { snapshot, draft, catalog } = editor;
+    const { snapshot, draft } = editor;
     if (review === "discard") {
-      change(snapshot.layout);
-      setReview(undefined);
+      reset();
+      setEditor({ ...editor, draft: snapshot.layout, previous: [], next: [] });
       return;
     }
-    if (blocked || (review === "publish" ? !canPublish : !snapshot.canUndo)) return;
+    if (review === "review" || blocked || (review === "publish" ? !dirty || !valid : !snapshot.canUndo)) return;
     writing.current = true;
     setSaving(true);
     setNotice(undefined);
     setIssue(undefined);
     try {
+      if (review === "publish") {
+        try {
+          await media.publish(client, draft, current.signal);
+        } catch {
+          if (!current.signal.aborted) setIssue("uploadError");
+          return;
+        }
+      }
+      if (current.signal.aborted) return;
       const args = { p_hub_slug: hubSlug, p_expected_revision: snapshot.revision };
       const request = review === "publish"
-        ? client.rpc("admin_publish_home_v1", { ...args, p_layout: draft })
-        : client.rpc("admin_undo_home_v1", args);
+        ? client.rpc("admin_publish_home_v2", { ...args, p_layout: draft })
+        : client.rpc("admin_undo_home_v2", args);
       const { data, error } = await request.abortSignal(AbortSignal.any([current.signal, AbortSignal.timeout(20_000)]));
       if (current.signal.aborted) return;
       if (error) {
         const problem = homeError(error);
-        if (problem === "forbidden") setEditor(undefined);
+        if (problem === "forbidden") { reset(); setEditor(undefined); }
         setIssue(problem);
         return;
       }
-      const next = readWriteResult(data, snapshot, review === "publish" ? draft : undefined);
-      if (!next) return setIssue("unknown");
-      setEditor({ snapshot: next, draft: next.layout, catalog });
+      const next = readStorePublication(data);
+      if (!next || next.revision !== snapshot.revision + 1 ||
+          (review === "publish" && (!next.canUndo || canonical(next.layout) !== canonical(draft))))
+        return setIssue("unknown");
+      reset();
+      setEditor({ ...editor, snapshot: next, draft: next.layout, previous: [], next: [] });
       setNotice(review === "publish" ? "published" : "restored");
     } catch {
       if (!current.signal.aborted) setIssue("unknown");
@@ -132,170 +187,90 @@ export function StorefrontEditor({ client, hubSlug, language, onEditing }: {
     }
   }
 
+  const preview = editor && { language, layout: editor.draft, products: editor.products, media: media.url };
   return <section className="admin-workspace home-editor" aria-labelledby="storefront-title">
     <header className="admin-section-heading">
       <div><h2 id="storefront-title">{t.title}</h2><p className="admin-help">{t.intro}</p></div>
-      {(editor || issue) && <button className="quiet" type="button" disabled={saving}
-        onClick={() => dirty ? setReview("refresh") : reload()}>{t.refresh}</button>}
+      <div className="admin-button-group">
+        {(editor || issue) && <button className="quiet" type="button" disabled={saving}
+          onClick={() => dirty ? setReview("refresh") : reload()}>{t.refresh}</button>}
+        {editor && <><button className="quiet" type="button" disabled={decoding > 0} onClick={() => setReview("review")}>{t.review}</button>
+          <button className="primary" type="button" disabled={!dirty || !valid || blocked || decoding > 0}
+            onClick={() => setReview("publish")}>{t.publish}</button></>}
+      </div>
     </header>
     {!editor && !issue && <p role="status">{adminCopy[language].loading}</p>}
     {issue && <p className="admin-notice error" role="alert">{t[issue]}</p>}
     {notice && <p className="admin-notice" role="status">{t[notice]}</p>}
-    {editor && <>
+    {editor && preview && <>
       <div className="home-publish">
         <div className="admin-button-group">
           <span className="admin-listing admin-listing-on">{t.revision} {editor.snapshot.revision}</span>
           {dirty && <span className="admin-listing">{t.draft}</span>}
         </div>
         <div className="admin-button-group">
+          {(["previous","next"] as const).map(direction => <button key={direction} type="button" className="quiet"
+            disabled={!editor[direction].length || blocked} title={t[direction]} aria-label={t[direction]}
+            onClick={() => change(editor[direction].at(-1)!, direction)}>{direction === "previous" ? "↶" : "↷"}</button>)}
           {dirty && !blocked && <button className="quiet" type="button" onClick={() => setReview("discard")}>{t.discard}</button>}
           <button className="quiet" type="button" disabled={!editor.snapshot.canUndo || blocked}
             onClick={() => setReview("undo")}>{t.undo}</button>
-          <button className="primary" type="button" disabled={!canPublish || blocked}
-            onClick={() => setReview("publish")}>{t.publish}</button>
         </div>
       </div>
-      <div className="home-studio">
+      {!valid && <p className="admin-notice error" role="alert">{t.invalid}</p>}
+      <div className="studio-layout">
         <fieldset className="home-controls" disabled={blocked}>
-          <div className="admin-panel">
-            <h3 id="home-theme">{t.theme}</h3>
-            <div className="home-themes" role="group" aria-labelledby="home-theme">
-              {homeThemes.map(theme => <button className="quiet" data-theme={theme} key={theme} type="button"
-                aria-pressed={editor.draft.theme === theme} onClick={() => change({ theme })}>
-                <span aria-hidden="true" />{t.themes[theme]}
-              </button>)}
-            </div>
-            {(["bannerEn", "bannerTa"] as const).map(key => <label className="admin-field" key={key}>
-              <span className="home-pair">{t[key]}<small>{Array.from(editor.draft[key]).length}/{bannerLimit}</small></span>
-              <input lang={key === "bannerTa" ? "ta" : "en"} required value={editor.draft[key]}
-                aria-invalid={!validBanner(editor.draft[key])}
-                aria-describedby={!validBanner(editor.draft[key]) ? "banner-error" : undefined}
-                onChange={event => change({ [key]: event.target.value })} />
-            </label>)}
-            {(!validBanner(editor.draft.bannerEn) || !validBanner(editor.draft.bannerTa)) &&
-              <p id="banner-error" className="error" role="alert">{t.bannerError}</p>}
-          </div>
-          <div className="admin-panel">
-            <h3>{t.order}</h3>
-            <p className="admin-help">{t.fixed}</p>
-            <ol className="home-rows">
-              {[...editor.draft.sections, ...homeSections.filter(key => !editor.draft.sections.includes(key))].map((key, index) => {
-                const enabled = editor.draft.sections.includes(key);
-                return <li key={key} className="home-row">
-                  <label className="admin-checkbox">
-                    <input type="checkbox" checked={enabled} disabled={key === "products"}
-                      onChange={() => change({ sections: toggleSection(editor.draft.sections, key) })} />
-                    {t.sections[key]}
-                  </label>
-                  {key === "products" && <small className="admin-listing">{t.required}</small>}
-                  {enabled && <OrderButtons labels={t} name={t.sections[key]} index={index}
-                    total={editor.draft.sections.length} shift={step => change({ sections: move(editor.draft.sections, index, step) })} />}
-                </li>;
-              })}
-            </ol>
-          </div>
-          <ProductPicker language={language} catalog={editor.catalog} picks={editor.draft.featuredIds}
-            select={featuredIds => change({ featuredIds })} />
+          <DesignTools design={editor.draft} language={language} catalog={editor.catalog} onChange={change}
+            tabId={tabId} onTab={setTab} selected={selected} onSelect={setSelected} media={media.url}
+            upload={async file => {
+              setDecoding(count => count + 1);
+              try { return await media.add(file); } catch { throw new Error(t.fileError); }
+              finally { setDecoding(count => count - 1); }
+            }} />
         </fieldset>
-        <PhonePreview language={language} catalog={editor.catalog} layout={editor.draft} />
+        <PhonePreview {...preview} tabId={tabId} onTab={setTab} selected={selected} insert={insert}
+          onSelect={id => {
+            if (id === selected) { setSelected(""); requestAnimationFrame(() => setSelected(id)); }
+            else setSelected(id);
+          }} />
       </div>
-      {review && <ReviewDialog action={review} labels={t} editor={editor} saving={saving}
-        cancel={() => setReview(undefined)} confirm={confirm} />}
+      {review && <ReviewDialog action={review} editor={editor} language={language} saving={saving}
+        media={media.url} cancel={() => setReview(undefined)} confirm={confirm} />}
     </>}
   </section>;
 }
 
-function OrderButtons({ labels, name, index, total, shift }: {
-  labels: Labels; name: string; index: number; total: number; shift: (step: -1 | 1) => void;
-}) {
-  return <div className="home-order">
-    <button type="button" className="quiet" disabled={index === 0} aria-label={`${labels.up} · ${name}`}
-      title={labels.up} onClick={() => shift(-1)}>↑</button>
-    <button type="button" className="quiet" disabled={index === total - 1} aria-label={`${labels.down} · ${name}`}
-      title={labels.down} onClick={() => shift(1)}>↓</button>
-  </div>;
-}
-
-function ProductPicker({ catalog, language, picks, select }: {
-  catalog: AdminProduct[]; language: Language; picks: string[]; select: (ids: string[]) => void;
-}) {
-  const [search, setSearch] = useState("");
-  const [count, setCount] = useState(8);
-  const t = storefrontEditorCopy[language];
-  const labels = adminCopy[language];
-  const needle = search.trim().toLowerCase();
-  const listed = catalog.filter(item => item.enabled);
-  const matches = listed.filter(item => !picks.includes(item.id) &&
-    [item.name_en, item.name_ta, item.slug, item.pack_size].some(value => value.toLowerCase().includes(needle)));
-  const name = (item?: AdminProduct) => item ? language === "ta" ? item.name_ta : item.name_en : t.unavailable;
-  function product(item?: AdminProduct) {
-    if (!item) return <strong className="error">{t.unavailable}</strong>;
-    return <>
-      <ProductImage product={item} />
-      <div className="home-product-label"><strong>{name(item)}</strong>
-        <small>{item.pack_size} · {formatPrice(item.price_paise, language)} · {item.slug}</small>
-        {(!item.enabled || !item.available_units) && <small>{item.enabled ? t.noStock : labels.hidden}</small>}
-      </div>
-    </>;
-  }
-
-  return <div className="admin-panel">
-    <div className="home-pair"><h3>{t.picks}</h3><span className="admin-listing">{picks.length}/{maxPicks}</span></div>
-    <p className="admin-help">{t.picksHelp}</p>
-    {!picks.some(id => listed.some(row => row.id === id && row.available_units > 0)) && <p className="admin-help">{t.noPicks}</p>}
-    {picks.length > 0 && <ol className="home-rows home-chosen" aria-label={t.picks}>
-      {picks.map((id, index) => {
-        const item = catalog.find(row => row.id === id);
-        return <li key={id} className="home-row">
-          <span className="home-index">{index + 1}</span>
-          {product(item)}
-          <div className="home-commands">
-            <OrderButtons labels={t} name={name(item)} index={index} total={picks.length} shift={step => select(move(picks, index, step))} />
-            <button type="button" className="quiet" aria-label={`${t.remove} · ${name(item)}`}
-              onClick={() => select(picks.filter(key => key !== id))}>{t.remove}</button>
-          </div>
-        </li>;
-      })}
-    </ol>}
-    <input type="search" aria-label={labels.search} placeholder={labels.search} value={search}
-      onChange={event => { setSearch(event.target.value); setCount(8); }} />
-    {matches.length === 0 ? <p className="admin-help">{listed.length ? labels.noMatches : t.noListings}</p> :
-      <ul className="home-rows home-matches" aria-label={labels.catalog}>
-        {matches.slice(0, count).map(item => <li className="home-row" key={item.id}>
-          {product(item)}
-          <button type="button" className="quiet" disabled={picks.length >= maxPicks}
-            aria-label={`${t.add} · ${name(item)} · ${item.pack_size}`} onClick={() => select([...picks, item.id])}>+ {t.add}</button>
-        </li>)}
-      </ul>}
-    {matches.length > count && <button type="button" className="quiet" onClick={() => setCount(count + 8)}>{t.more}</button>}
-  </div>;
-}
-
-function ReviewDialog({ action, editor, labels: t, saving, confirm, cancel }: {
-  action: Review; editor: EditorState; labels: Labels; saving: boolean; confirm: () => void; cancel: () => void;
+function ReviewDialog({ action, editor, language, saving, confirm, cancel, media }: {
+  action: Review; editor: EditorState; language: Language; saving: boolean; confirm: () => void; cancel: () => void;
+  media: (name: string) => string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
   const { snapshot, draft } = editor;
-  return <dialog className="home-confirm" ref={dialog} aria-labelledby="home-confirm-title" onCancel={event => {
-    event.preventDefault();
-    if (!saving) cancel();
-  }}>
-    <h2 id="home-confirm-title">{action === "publish" ? t.publishConfirm : action === "undo" ? t.undoConfirm : t.discardConfirm}</h2>
-    <p>{t.revision} {snapshot.revision}</p>
-    {action === "publish" && <div className="admin-notice">
-      <strong>{t.themes[draft.theme]}</strong>
-      {draft.sections.includes("campaign") && <><p lang="en">{draft.bannerEn}</p><p lang="ta">{draft.bannerTa}</p></>}
-      <p>{draft.sections.map(key => t.sections[key]).join(" → ")}</p>
-      <p>{t.picks} · {draft.featuredIds.length}</p>
-    </div>}
-    {action === "undo" && <p>{t.undoHelp}</p>}
-    <p>{action === "publish" || action === "undo" ? t.audience : t.discardHelp}</p>
+  const [tabId, setTab] = useState(draft.defaultTabId);
+  const t = storefrontEditorCopy[language];
+  const preview = action === "publish" || action === "review";
+  return <dialog className="home-confirm" ref={dialog} aria-labelledby="home-confirm-title" data-preview={preview}
+    onCancel={event => { event.preventDefault(); if (!saving) cancel(); }}>
+    <div className="home-confirm-info">
+      <h2 id="home-confirm-title">{action === "review" ? t.review : action === "publish" ?
+        t.publishConfirm : action === "undo" ? t.undoConfirm : t.discardConfirm}</h2>
+      <p>{t.revision} {snapshot.revision}</p>
+      {preview && <div className="admin-notice">
+        <strong>{draft.themes.find(item => item.id === draft.themeId)?.name}</strong>
+        <p>{draft.tabs.map(tab => tab[language]).join(" · ")}</p>
+      </div>}
+      {action === "undo" && <p>{t.undoHelp}</p>}
+      <p>{action === "review" ? t.previewNote : action === "publish" || action === "undo" ? t.audience : t.discardHelp}</p>
+      {action === "publish" && [...draft.tabs,...draft.blocks].some(row => row.image) && <p>{t.imageNotice}</p>}
+    </div>
+    {preview && <PhonePreview language={language} layout={draft} products={editor.products} media={media}
+      tabId={tabId} onTab={setTab} />}
     <div className="admin-save-row">
       <button type="button" className="quiet" disabled={saving} onClick={cancel}>{t.cancel}</button>
-      <button type="button" className="primary" disabled={saving} onClick={confirm}>
+      {action !== "review" && <button type="button" className="primary" disabled={saving} onClick={confirm}>
         {saving ? t.publishing : action === "refresh" ? t.confirmRefresh : t[action]}
-      </button>
+      </button>}
     </div>
   </dialog>;
 }

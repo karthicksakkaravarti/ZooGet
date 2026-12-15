@@ -947,6 +947,12 @@ function parsePrintedLotDates(row: Record<string, unknown>): PrintedLotDates | n
   };
 }
 
+// The admin phone preview uses the same eligibility response and decoding as the storefront.
+export function readStoreCatalog(data: unknown): CatalogProduct[] {
+  if (!Array.isArray(data)) throw new Error("Invalid catalog response");
+  return data.map(row => parseProduct(row, 5));
+}
+
 function parseProduct(row: unknown, version: 1 | 2 | 3 | 4 | 5): CatalogProduct {
   if (!isRecord(row)) throw new Error("Invalid catalog response");
 

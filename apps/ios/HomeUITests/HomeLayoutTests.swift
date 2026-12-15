@@ -66,6 +66,22 @@ final class HomeLayoutTests: XCTestCase {
     }
 
     @MainActor
+    func testCustomBannerOpensAssignedProducts() {
+        let app = signedInHome(custom: true)
+        defer { app.terminate() }
+        let banner = app.buttons["home-banner-new"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 10))
+        capture("ZooGet custom theme", app)
+        banner.tap()
+        XCTAssertTrue(app.buttons["add-" + rice].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["add-" + carrot].exists)
+        XCTAssertFalse(banner.exists)
+        capture("ZooGet manual tab", app)
+        app.buttons["home-tab-all"].tap()
+        XCTAssertTrue(banner.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testMissingBundleFallsBackToNativeStore() {
         let app = signedInHome(arguments: ["--catalog-no-bundle"])
         defer { app.terminate() }
@@ -83,16 +99,45 @@ final class HomeLayoutTests: XCTestCase {
     }
 
     @MainActor
-    private func signedInHome(arguments: [String] = []) -> XCUIApplication {
+    private func signedInHome(arguments: [String] = [], custom: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--uitest-delivery-address"] + arguments
         app.launchEnvironment["ZOOGET_TEST_DEFAULTS"] = "zooget.home.\(UUID().uuidString)"
         app.launchEnvironment["ZOOGET_TEST_CATALOG"] = Self.catalog
-        let winter = #"{"schema":1,"theme":"winter","bannerEn":"Winter sale","bannerTa":"குளிர்காலச் சலுகை","sections":["campaign","collections","featured","products"],"featuredIds":[]}"#
-        let leaf = #"{"schema":1,"theme":"leaf","bannerEn":"Fresh arrivals","bannerTa":"புதிய வரவுகள்","sections":["featured","campaign","products"],"featuredIds":["\#(rice)"]}"#
-        app.launchEnvironment["ZOOGET_TEST_PUBLICATIONS"] = [winter, leaf, winter].enumerated().map { index, layout in
-            #"{"revision":\#(index + 1),"layout":\#(layout)}"#
+        typealias Object = [String: Any]
+        let file = Bundle(for: Self.self).url(forResource: "home-default", withExtension: "json")!
+        let winter = try! JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! Object
+        var fresh = winter
+        var themes = winter["themes"] as! [Object]
+        var theme = themes[0]
+        theme.merge(["id": "dusk", "name": "Dusk", "decoration": "plain", "header": "#382175",
+                     "rail": "#5936A8", "accent": "#FFC56E", "canvas": "#F5F0FF"]) { _, new in new }
+        themes.append(theme)
+        fresh["themes"] = themes
+        fresh["themeId"] = "dusk"
+        var blocks = winter["blocks"] as! [Object]
+        blocks[2]["en"] = "Fresh arrivals"
+        blocks[2]["ta"] = "புதிய வரவுகள்"
+        blocks[4]["productIds"] = [rice]
+        blocks[2]["source"] = "manual"
+        blocks[2]["productIds"] = [rice]
+        fresh["blocks"] = [blocks[0], blocks[1], blocks[4], blocks[2], blocks[5]]
+        if custom {
+            var tabs = winter["tabs"] as! [Object]
+            var myTab = tabs[2]
+            myTab.merge(["id": "special", "en": "Our picks", "source": "manual", "productIds": [rice]]) { _, new in new }
+            tabs[1] = myTab
+            fresh["tabs"] = tabs
+            var banner = blocks[2]
+            banner.merge(["kind": "banner", "id": "new", "size": 120, "target": "special",
+                          "background": "#FFC56E", "en": "Shop our picks"]) { _, new in new }
+            fresh["blocks"] = [blocks[0], blocks[1], banner, blocks[5]]
+        }
+        let sequence = custom ? [fresh] : [winter, fresh, winter]
+        app.launchEnvironment["ZOOGET_TEST_PUBLICATIONS"] = sequence.enumerated().map { index, layout in
+            let data = try! JSONSerialization.data(withJSONObject: ["revision": index + 1, "layout": layout])
+            return String(decoding: data, as: UTF8.self)
         }.joined(separator: "\n")
         app.launch()
         let email = app.textFields["staging-email"]

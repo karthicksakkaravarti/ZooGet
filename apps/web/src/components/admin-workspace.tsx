@@ -14,7 +14,7 @@ import { CatalogAliasEditor, catalogAliasCopy } from "./catalog-alias-editor";
 import { CatalogDraftImport, catalogDraftImportCopy } from "./catalog-draft-import";
 import { CatalogPackEditor, catalogPackCopy } from "./catalog-pack-editor";
 import { HubIcon } from "./hub-icon";
-import { ProductImage } from "./storefront-phone-preview";
+import { ProductImage } from "./storefront-product-image";
 import "./admin.css";
 import "./catalog-workspace.css";
 

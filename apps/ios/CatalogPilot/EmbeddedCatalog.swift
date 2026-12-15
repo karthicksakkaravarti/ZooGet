@@ -94,7 +94,7 @@ private struct CatalogSnapshot: Equatable {
     let quantities: [String: Int]
     let favouriteIDs: [String]
     #if ZOOGET_HOME_LAYOUT
-    let publication: PublishedHome
+    let publication: PublishedHome?
     let refreshing: Bool
     #endif
 
@@ -130,6 +130,9 @@ private struct CatalogSurface: UIViewRepresentable {
 
     final class Coordinator {
         var previous: CatalogSnapshot?
+        #if ZOOGET_HOME_LAYOUT
+        var design: [String: Any]?
+        #endif
         var revision = UUID().uuidString
     }
 
@@ -146,7 +149,15 @@ private struct CatalogSurface: UIViewRepresentable {
             coordinator.revision = UUID().uuidString
         }
         #if ZOOGET_HOME_LAYOUT
-        if coordinator.previous?.publication != snapshot.publication { coordinator.revision = UUID().uuidString }
+        if coordinator.previous?.publication != snapshot.publication {
+            coordinator.revision = UUID().uuidString
+            guard let publication = snapshot.publication, let data = try? JSONEncoder().encode(publication.layout),
+                  let layout = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                DispatchQueue.main.async { onFailure() }
+                return
+            }
+            coordinator.design = layout
+        }
         #endif
         coordinator.previous = snapshot
         let revision = coordinator.revision
@@ -186,10 +197,8 @@ private struct CatalogSurface: UIViewRepresentable {
             "locked": snapshot.locked, "allowSampleArt": snapshot.allowSampleArt
         ]
         #if ZOOGET_HOME_LAYOUT
-        if let data = try? JSONEncoder().encode(snapshot.publication.layout),
-           let layout = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            properties["homeLayout"] = layout
-        }
+        properties["homeLayout"] = coordinator.design
+        properties["homeRevision"] = snapshot.publication?.revision
         properties["homeRefreshing"] = snapshot.refreshing
         #endif
         view.apply(properties: properties)

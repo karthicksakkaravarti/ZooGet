@@ -4,7 +4,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./pilot-operations-scorecard": "./src/pilot-operations-scorecard.ts"
+    "./design-page": "./src/design-page.ts",
+    "./pilot-operations-scorecard": "./src/pilot-operations-scorecard.ts",
+    "./store-design": "./src/store-design.ts"
   },
   "scripts": {
     "test": "node --test test/*.test.ts",

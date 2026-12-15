@@ -501,7 +501,7 @@ final class StorefrontModel {
         }
         #if ZOOGET_HOME_LAYOUT
         if let next = await publication, !Task.isCancelled, catalogRequestID == requestID,
-           activeSessionID == sessionID, next.valid, next.revision > publishedHome.revision {
+           activeSessionID == sessionID, next.revision > (publishedHome?.revision ?? 0), next.valid {
             publishedHome = next
         }
         #endif

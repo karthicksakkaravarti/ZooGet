@@ -192,7 +192,7 @@ struct StorefrontView: View {
 
     @ViewBuilder private var home: some View {
         #if ZOOGET_HOME_LAYOUT
-        if model.account?.activeSession != nil, model.addressEnabled, !outsideDeliveryArea,
+        if model.publishedHome != nil, model.account?.activeSession != nil, model.addressEnabled, !outsideDeliveryArea,
            !model.products.isEmpty, !model.catalogRefreshFailed, !useNativeCatalog, !typeSize.isAccessibilitySize {
             publishedStore
         } else {
@@ -204,21 +204,15 @@ struct StorefrontView: View {
     }
 
     #if ZOOGET_HOME_LAYOUT
-    private var homeGradient: LinearGradient {
-        let colors: [Color]
-        switch model.publishedHome.layout.theme {
-        case .winter: colors = [Color(red: 33/255, green: 95/255, blue: 175/255),
-                                Color(red: 57/255, green: 133/255, blue: 211/255)]
-        case .sunrise: colors = [Color(red: 160/255, green: 56/255, blue: 34/255),
-                                 Color(red: 195/255, green: 76/255, blue: 36/255)]
-        case .leaf: colors = [Color(red: 9/255, green: 83/255, blue: 61/255),
-                              Color(red: 24/255, green: 116/255, blue: 86/255)]
-        }
-        return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
-    }
-
     private var publishedStore: some View {
-        VStack(spacing: 0) {
+        let theme = model.publishedHome?.layout.theme
+        let header = HomeColor(theme?.header ?? "")
+        let rail = HomeColor(theme?.rail ?? "")
+        let canvas = HomeColor(theme?.canvas ?? "")?.color ?? Brand.cream
+        let foreground: Color = header?.light == true ? Brand.navy : .white
+        let gradient = LinearGradient(colors: [header?.color ?? Brand.navy, rail?.color ?? Brand.navy],
+                                      startPoint: .top, endPoint: .bottom)
+        return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 let layout = typeSize >= .xxLarge || !english
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
@@ -232,18 +226,18 @@ struct StorefrontView: View {
                     headerActions.fixedSize(horizontal: true, vertical: false)
                 }
                 if model.locationStatus == .checking {
-                    ProgressView(language.deliveryAddressCopy.checking).font(.footnote).tint(.white)
+                    ProgressView(language.deliveryAddressCopy.checking).font(.footnote).tint(foreground)
                 } else if let status = model.locationStatus, status == .permissionDenied || status == .failed {
                     Label(status == .permissionDenied ? language.deliveryAddressCopy.moveMap :
                             language.deliveryAddressCopy.failed, systemImage: "info.circle")
                         .font(.footnote.weight(.medium)).accessibilityIdentifier("delivery-result")
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(foreground)
             .frame(maxWidth: 560, alignment: .leading)
             .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
             .frame(maxWidth: .infinity, alignment: .center)
-            .background { homeGradient.ignoresSafeArea(edges: .top) }
+            .background { gradient.ignoresSafeArea(edges: .top) }
 
             EmbeddedCatalog(model: model, language: language, category: .all,
                             active: scenePhase == .active && tab == .home && !basketPresented && !favouritesPresented
@@ -253,7 +247,7 @@ struct StorefrontView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if showBasket { basketBar }
         }
-        .background(.white)
+        .background(canvas.ignoresSafeArea())
     }
     #endif
 

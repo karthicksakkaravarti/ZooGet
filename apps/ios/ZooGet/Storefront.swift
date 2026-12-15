@@ -290,7 +290,7 @@ struct StorefrontClient {
 
     #if ZOOGET_HOME_LAYOUT
     func publishedHome(accessToken: String) async throws -> PublishedHome {
-        try await rpc("storefront_home_v1", ["p_hub_slug": "ramanathapuram-city-center"], accessToken: accessToken)
+        try await rpc("storefront_home_v2", ["p_hub_slug": "ramanathapuram-city-center"], accessToken: accessToken)
     }
     #endif
 

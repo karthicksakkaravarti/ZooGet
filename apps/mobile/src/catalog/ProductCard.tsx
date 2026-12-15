@@ -5,7 +5,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { copy } from '../copy';
 import { tokens } from '../tokens';
 import { type ChangeQuantity, presentProduct, productArtwork } from './catalogModel';
-import { QuantityControl } from './QuantityControl';
+import { QuantityControl, type QuantityControlProps } from './QuantityControl';
 
 const artwork = {
   pantry: require('../../assets/catalog/pantry.jpg'),
@@ -29,6 +29,7 @@ export type ProductCardProps = {
   expanded: boolean;
   onTogglePack: (id: string) => void;
   allowSampleArt?: boolean;
+  appearance?: QuantityControlProps['appearance'] & { tile: string; ink: string };
 };
 
 export function ProductPhoto({ product, allowSampleArt, fullSize }: Pick<ProductCardProps, 'product' | 'allowSampleArt'> & { fullSize?: boolean }) {
@@ -52,13 +53,13 @@ export function ProductPhoto({ product, allowSampleArt, fullSize }: Pick<Product
   );
 }
 
-function ProductArtwork({ product, language, allowSampleArt }: Pick<ProductCardProps, 'product' | 'language' | 'allowSampleArt'>) {
+function ProductArtwork({ product, language, allowSampleArt, appearance }: Pick<ProductCardProps, 'product' | 'language' | 'allowSampleArt' | 'appearance'>) {
   return (
-    <View style={styles.media}>
-      <View style={styles.imageFrame}>
-        <ProductPhoto product={product} allowSampleArt={allowSampleArt} />
+    <View style={[styles.media, appearance && { borderRadius: Math.max(0, appearance.radius - 5), padding: 0, overflow: 'hidden' }]}>
+      <View style={[styles.imageFrame, appearance && styles.homeImage]}>
+        <ProductPhoto product={product} allowSampleArt={allowSampleArt} fullSize={!!appearance} />
       </View>
-      <Text style={styles.category} accessibilityLanguage={language}>{copy[language].category[product.category]}</Text>
+      {!appearance && <Text style={styles.category} accessibilityLanguage={language}>{copy[language].category[product.category]}</Text>}
     </View>
   );
 }
@@ -66,9 +67,11 @@ function ProductArtwork({ product, language, allowSampleArt }: Pick<ProductCardP
 // The host owns inventory, basket changes and checkout locks. The card only presents supplied catalog facts.
 export function ProductCard({
   product, language, quantity, locked, onQuantityChange, expanded, onTogglePack, allowSampleArt,
-  isFavourite, onFavourite, onDetails,
+  isFavourite, onFavourite, onDetails, appearance,
 }: ProductCardProps) {
   const item = presentProduct(product, language);
+  const ink = appearance && { color: appearance.ink };
+  const compact = appearance?.compact;
   const t = copy[language];
   const summary = [
     item.name, item.packSize, item.price, item.printedMrp,
@@ -77,27 +80,30 @@ export function ProductCard({
   ].filter(Boolean).join(', ');
   const contents = (
     <>
-      <ProductArtwork key={product.imageUrl} product={product} language={language} allowSampleArt={allowSampleArt} />
+      <ProductArtwork key={product.imageUrl} product={product} language={language} allowSampleArt={allowSampleArt} appearance={appearance} />
       <View style={styles.title}>
         <View style={styles.nameRow}>
-          <Text style={styles.name}>{item.name}</Text>
-          {onDetails && <Text style={styles.chevron} allowFontScaling={false} accessible={false}>›</Text>}
+          <Text style={[styles.name, ink, compact && styles.smallName]}>{item.name}</Text>
+          {onDetails && !compact && <Text style={[styles.chevron, ink]} allowFontScaling={false} accessible={false}>›</Text>}
         </View>
-        <Text style={styles.packSize}>{item.packSize}</Text>
+        <Text style={[styles.packSize, ink, compact && styles.smallName]}>{item.packSize}</Text>
       </View>
       {item.printedDates.map(({ label, value }) => (
-        <Text key={label} style={styles.date}>
+        <Text key={label} style={[styles.date, ink]}>
           <Text style={styles.dateLabel}>{label} </Text>{value}
         </Text>
       ))}
       <View style={styles.prices}>
-        <Text style={styles.price}>{item.price}</Text>
-        {item.printedMrp && <Text style={styles.printedMrp}>{item.printedMrp}</Text>}
+        <Text style={[styles.price, ink, compact && styles.smallPrice]}>{item.price}</Text>
+        {item.printedMrp && <Text style={[styles.printedMrp, ink]}>{item.printedMrp}</Text>}
       </View>
     </>
   );
   return (
-    <View testID={'product-' + product.id} style={styles.card}>
+    <View testID={'product-' + product.id} style={[styles.card, appearance && {
+      backgroundColor: appearance.tile, borderRadius: appearance.radius, borderColor: '#0B224519',
+      padding: compact ? 6 : 10,
+    }]}>
       {onDetails ? (
         <Pressable
           testID={'details-' + product.id}
@@ -129,8 +135,10 @@ export function ProductCard({
           onPress={() => onFavourite(product.id)}
           style={({ pressed }) => [styles.favourite, pressed && styles.pressingProduct]}
         >
-          <View style={[styles.heartBadge, isFavourite && styles.saved]}>
-            <Text allowFontScaling={false} style={styles.heart}>{isFavourite ? '\u2665\uFE0E' : '\u2661'}</Text>
+          <View style={[styles.heartBadge, isFavourite && (appearance ? { backgroundColor: appearance.accent } : styles.saved)]}>
+            <Text allowFontScaling={false} style={[styles.heart, isFavourite && appearance && { color: appearance.accentInk }]}>
+              {isFavourite ? '\u2665\uFE0E' : '\u2661'}
+            </Text>
           </View>
         </Pressable>
       )}
@@ -144,13 +152,13 @@ export function ProductCard({
             accessibilityState={onDetails ? { disabled: locked } : { expanded }}
             disabled={Boolean(onDetails && locked)}
             onPress={() => (onDetails ?? onTogglePack)(product.id)}
-            style={({ pressed }) => [styles.detailsButton, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.detailsButton, pressed && (appearance ? styles.pressingProduct : styles.pressed)]}
           >
-            <Text style={styles.detailsText}>{item.details}</Text>
-            <Text style={styles.indicator} allowFontScaling={false}>{onDetails ? '›' : expanded ? '−' : '+'}</Text>
+            <Text style={[styles.detailsText, ink]}>{item.details}</Text>
+            <Text style={[styles.indicator, ink]} allowFontScaling={false}>{onDetails ? '›' : expanded ? '−' : '+'}</Text>
           </Pressable>
           {!onDetails && expanded && (
-            <Text style={styles.packLabel} accessibilityLanguage={language}>{item.label}</Text>
+            <Text style={[styles.packLabel, ink]} accessibilityLanguage={language}>{item.label}</Text>
           )}
         </View>
       )}
@@ -161,6 +169,7 @@ export function ProductCard({
         quantity={quantity}
         locked={locked}
         onQuantityChange={onQuantityChange}
+        appearance={appearance}
       />
     </View>
   );
@@ -187,6 +196,9 @@ const styles = StyleSheet.create({
   heart: { ...typography.symbol, color: colors.ink, textAlign: 'center' },
   media: { alignItems: 'center', gap: space.xs, borderRadius: radius.media, backgroundColor: colors.background, padding: space.sm },
   imageFrame: { height: catalog.mediaHeight, width: '100%', alignItems: 'center', justifyContent: 'center' },
+  homeImage: { height: undefined, aspectRatio: 1.16, maxHeight: 220 },
+  smallName: { fontSize: 13 },
+  smallPrice: { fontSize: 16 },
   photo: { height: '100%', width: '100%' },
   categoryArt: { width: catalog.categoryArtSize, height: catalog.categoryArtSize, borderRadius: radius.media },
   category: { ...typography.label, color: colors.muted, textAlign: 'center' },

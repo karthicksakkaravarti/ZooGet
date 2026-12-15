@@ -1,5 +1,9 @@
 export const storefrontEditorCopy = {
   en: {
+    previous: "Undo edit", next: "Redo edit", review: "Preview", active: "Preview tab",
+    fileError: "Choose a valid JPEG, PNG or WebP up to 12 MB and 40 megapixels.",
+    uploadError: "Image upload failed. Your layout was not published. Retry or choose a different image.",
+    imageNotice: "Publishing uploads these images to public storage. Only use artwork you can share.",
     title: "Storefront", intro: "Arrange the customer app for Ramanathapuram city center.",
     themes: { winter: "Winter", sunrise: "Sunrise", leaf: "Leaf" },
     sections: { campaign: "Campaign banner", collections: "Shop by category", featured: "Handpicked for you", products: "Shop all products" },
@@ -15,7 +19,7 @@ export const storefrontEditorCopy = {
     more: "Show more", all: "All", search: "Search groceries", refresh: "Refresh", discard: "Discard edits",
     loadError: "Couldn’t load the storefront. Refresh to try again.",
     stale: "The published layout changed. Refresh to review the latest version before editing again.",
-    invalid: "Check the banner titles and featured products. Refresh if the catalog has changed.",
+    invalid: "Check names, translations, visible blocks, images and product selections. Refresh if the catalog has changed.",
     unknown: "Couldn’t confirm the update. Refresh to check the published version before trying again.",
     forbidden: "Storefront access requires a verified hub admin. Sign in again to check access.",
     revision: "Published version", draft: "Unpublished changes", publish: "Publish layout", publishConfirm: "Publish to the customer app?",
@@ -26,6 +30,10 @@ export const storefrontEditorCopy = {
     discardConfirm: "Discard unpublished changes?", confirmRefresh: "Discard and refresh", discardHelp: "Your draft will be replaced with the published layout."
   },
   ta: {
+    previous: "திருத்தத்தை மீட்டமை", next: "மீண்டும் செய்", review: "முன்னோட்டம்", active: "முன்னோட்டப் பகுதி",
+    fileError: "12 MB மற்றும் 40 மெகாபிக்சலுக்குள் JPEG, PNG அல்லது WebP படத்தைத் தேர்ந்தெடுக்கவும்.",
+    uploadError: "படம் பதிவேறவில்லை. அமைப்பு வெளியிடப்படவில்லை. மீண்டும் முயலவும்.",
+    imageNotice: "வெளியிடும் படங்களை யாரும் பார்க்கலாம். பகிர அனுமதியுள்ள படங்களை மட்டும் பயன்படுத்தவும்.",
     title: "கடை முகப்பு", intro: "ராமநாதபுரம் நகர மையத்திற்கான வாடிக்கையாளர் செயலியின் முகப்பை அமைக்கவும்.",
     themes: { winter: "குளிர்காலம்", sunrise: "சூரிய உதயம்", leaf: "பசுமை" },
     sections: { campaign: "சிறப்பு அறிவிப்பு", collections: "வகை வாரியாக வாங்குங்கள்", featured: "உங்களுக்காகத் தேர்ந்தெடுத்தவை", products: "அனைத்துப் பொருட்கள்" },
@@ -41,7 +49,7 @@ export const storefrontEditorCopy = {
     more: "மேலும் காட்டு", all: "அனைத்தும்", search: "பொருட்களைத் தேடுங்கள்", refresh: "புதுப்பி", discard: "திருத்தங்களை நீக்கு",
     loadError: "கடை முகப்பை ஏற்ற முடியவில்லை. புதுப்பித்து மீண்டும் முயலவும்.",
     stale: "வெளியிட்ட அமைப்பு மாறிவிட்டது. மீண்டும் திருத்துவதற்கு முன் புதுப்பித்து அண்மைப் பதிப்பைச் சரிபார்க்கவும்.",
-    invalid: "தலைப்புகளையும் சிறப்புப் பொருட்களையும் சரிபார்க்கவும். பட்டியல் மாறியிருந்தால் புதுப்பிக்கவும்.",
+    invalid: "பெயர்கள், மொழிபெயர்ப்புகள், படங்கள், பகுதிகள் மற்றும் பொருட்களைச் சரிபார்க்கவும். பட்டியல் மாறியிருந்தால் புதுப்பிக்கவும்.",
     unknown: "மாற்றத்தை உறுதி செய்ய முடியவில்லை. மீண்டும் முயலும் முன் புதுப்பித்து வெளியிட்ட பதிப்பைச் சரிபார்க்கவும்.",
     forbidden: "சரிபார்க்கப்பட்ட மைய நிர்வாகிக்கு மட்டுமே அனுமதி உள்ளது. மீண்டும் உள்நுழையவும்.",
     revision: "வெளியிட்ட பதிப்பு", draft: "வெளியிடாத மாற்றங்கள்", publish: "அமைப்பை வெளியிடு", publishConfirm: "வாடிக்கையாளர் செயலியில் வெளியிடலாமா?",
