@@ -126,6 +126,8 @@ targets:
         ZooGetSupabaseURL: $(ZOOGET_SUPABASE_URL)
         ZooGetSupabasePublishableKey: $(ZOOGET_SUPABASE_PUBLISHABLE_KEY)
         ZooGetStagingEmailSignIn: $(ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN)
+        ZooGetPilotFulfillment: $(ZOOGET_ENABLE_PILOT_FULFILLMENT)
+        ZooGetPilotQuoteProjectURL: $(ZOOGET_PILOT_QUOTE_SUPABASE_URL)
         UILaunchScreen:
           UIColorName: LaunchBackground
         UISupportedInterfaceOrientations:

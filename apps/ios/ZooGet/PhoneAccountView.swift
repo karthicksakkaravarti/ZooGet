@@ -3,8 +3,16 @@ import SwiftUI
 struct PhoneAccountView: View {
     let model: PhoneAccountModel
     let language: Language
+    var isTab = false
+    var onLanguageChange: (() -> Void)?
+    var onAddress: (() -> Void)?
+    var onOrders: (() -> Void)?
+    var onFavourites: (() -> Void)?
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
 
     private var copy: PhoneAccountCopy { language.phoneAccountCopy }
 
@@ -12,60 +20,194 @@ struct PhoneAccountView: View {
         NavigationStack {
             ScrollView {
                 if let session = model.activeSession {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text(session.email ?? copy.signedIn(session.phone))
-                            .accessibilityIdentifier("account-signed-in")
-                        if let issue = model.issue {
-                            Text(language.phoneAccountIssue(issue))
-                                .font(.footnote)
-                                .accessibilityIdentifier("account-message")
-                        }
-                        if model.canRetrySessionRestore {
-                            Button(language.copy.retry) { Task { await model.restoreSession(checkDeletionReturn: true) } }
-                                .buttonStyle(Brand.Action(fill: Brand.goldWash))
-                        }
-                        Button(copy.signOut) { Task { await model.signOut() } }
-                            .buttonStyle(Brand.Action())
-                            .accessibilityIdentifier("sign-out-account")
-                        if model.allowsStagingAccountDeletion {
-                            Button(copy.deleteAccount, action: openAccountDeletion)
-                                .buttonStyle(Brand.Action(fill: Brand.goldWash))
-                                .accessibilityIdentifier("open-account-deletion")
-                            Text(copy.deletionInstructions)
-                                .font(.footnote)
-                        } else if let deletionPage = model.pilotDeletionPage(inTamil: language == .tamil) {
-                            Button(copy.requestAccountDeletion) {
-                                openURL(deletionPage) { accepted in
-                                    if !accepted { model.pilotDeletionPageFailed(for: session.ownerID) }
-                                }
-                            }
-                            .buttonStyle(Brand.Action(fill: Brand.goldWash))
-                            .accessibilityIdentifier("open-pilot-account-deletion")
-                            Text(copy.requestDeletionInstructions)
-                                .font(.footnote)
-                        }
-                        if model.isBusy { ProgressView() }
+                    VStack(alignment: .leading, spacing: 20) {
+                        identity(session)
+                        sessionStatus
+                        shopping
+                        settings
+                        deletionOptions(session)
                     }
                     .disabled(model.isBusy)
-                    .padding(20)
-                    .frame(maxWidth: 450, alignment: .leading)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 12)
+                    .padding(.bottom, 28)
+                    .frame(maxWidth: 560, alignment: .leading)
                     .frame(maxWidth: .infinity)
                 }
             }
             .background(Brand.cream.ignoresSafeArea())
             .foregroundStyle(Brand.navy)
             .navigationTitle(copy.account)
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(isTab ? .large : .inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(language.copy.close) { dismiss() }
-                        .disabled(model.isBusy)
-                        .accessibilityIdentifier("close-account")
+                if !isTab {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(language.copy.close) { dismiss() }
+                            .disabled(model.isBusy)
+                            .accessibilityIdentifier("close-account")
+                    }
                 }
             }
         }
         .tint(Brand.navy)
         .interactiveDismissDisabled(model.isBusy)
+    }
+
+    private func identity(_ session: PhoneSession) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 14))
+        return layout {
+            Image(systemName: "person.fill")
+                .font(.title2)
+                .foregroundStyle(Brand.navy)
+                .frame(minWidth: 48, minHeight: 48)
+                .background(Brand.gold, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(session.email == nil ? language.welcomeCopy.mobileNumber : language.welcomeCopy.email)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Brand.goldWash)
+                Text(verbatim: session.email ?? session.phone)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .privacySensitive()
+                    .redacted(reason: scenePhase == .active ? [] : .privacy)
+                    .accessibilityHidden(scenePhase != .active)
+                    .accessibilityIdentifier("account-signed-in")
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Brand.navy, in: .rect(cornerRadius: 20))
+    }
+
+    @ViewBuilder
+    private var sessionStatus: some View {
+        if model.isBusy {
+            ProgressView().frame(maxWidth: .infinity)
+        }
+        if let issue = model.issue {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(language.phoneAccountIssue(issue))
+                    .font(.callout)
+                    .accessibilityIdentifier("account-message")
+                if model.canRetrySessionRestore {
+                    Button(language.copy.retry) { Task { await model.restoreSession(checkDeletionReturn: true) } }
+                        .buttonStyle(Brand.Action())
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Brand.goldWash, in: .rect(cornerRadius: 16))
+        }
+    }
+
+    @ViewBuilder
+    private var shopping: some View {
+        if onOrders != nil || onFavourites != nil || onAddress != nil {
+            section(copy.shopping) {
+                if let onOrders {
+                    row(language.ordersTitle, icon: "shippingbox", action: onOrders)
+                        .accessibilityIdentifier("account-orders")
+                }
+                if let onFavourites {
+                    if onOrders != nil { separator }
+                    row(copy.favourites, icon: "heart", action: onFavourites)
+                        .accessibilityIdentifier("account-favourites")
+                }
+                if let onAddress {
+                    if onOrders != nil || onFavourites != nil { separator }
+                    row(language.deliveryAddressCopy.title, icon: "mappin.and.ellipse", action: onAddress)
+                        .accessibilityIdentifier("account-address")
+                }
+            }
+        }
+    }
+
+    private var settings: some View {
+        section(copy.settings) {
+            if let onLanguageChange {
+                row(copy.switchLanguage, icon: "globe", accessory: "arrow.left.arrow.right", action: onLanguageChange)
+                    .accessibilityIdentifier("account-language")
+                separator
+            }
+            row(copy.signOut, icon: "rectangle.portrait.and.arrow.right", accessory: nil) {
+                Task { await model.signOut() }
+            }
+            .accessibilityIdentifier("sign-out-account")
+        }
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0, content: content)
+                .background(.white, in: .rect(cornerRadius: 18))
+                .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Brand.line) }
+        }
+    }
+
+    private var separator: some View {
+        Rectangle().fill(Brand.line).frame(height: 1).padding(.leading, 60).accessibilityHidden(true)
+    }
+
+    private func row(
+        _ title: String, icon: String, accessory: String? = "chevron.right", action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.body.weight(.medium))
+                    .frame(minWidth: 34, minHeight: 34)
+                    .background(Brand.goldWash, in: .rect(cornerRadius: 10))
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.body.weight(.medium))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let accessory {
+                    Image(systemName: accessory)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Brand.muted)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func deletionOptions(_ session: PhoneSession) -> some View {
+        if model.allowsStagingAccountDeletion {
+            deletionLink(copy.deleteAccount, instructions: copy.deletionInstructions, action: openAccountDeletion)
+        } else if let deletionPage = model.pilotDeletionPage(inTamil: language == .tamil) {
+            deletionLink(copy.requestAccountDeletion, instructions: copy.requestDeletionInstructions) {
+                openURL(deletionPage) { accepted in
+                    if !accepted { model.pilotDeletionPageFailed(for: session.ownerID) }
+                }
+            }
+        }
+    }
+
+    private func deletionLink(_ title: String, instructions: String, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button(action: action) {
+                Label(title, systemImage: "arrow.up.right.square")
+                    .font(.callout.weight(.semibold))
+                    .multilineTextAlignment(.leading)
+                    .frame(minHeight: 44)
+            }
+            .accessibilityIdentifier(model.allowsStagingAccountDeletion ? "open-account-deletion" : "open-pilot-account-deletion")
+            Text(instructions).font(.footnote).foregroundStyle(Brand.muted)
+        }
     }
 
     private func openAccountDeletion() {
@@ -82,6 +224,10 @@ struct PhoneAccountView: View {
 struct PhoneAccountCopy {
     let signIn: String
     let account: String
+    let shopping: String
+    let favourites: String
+    let settings: String
+    let switchLanguage: String
     let phone: String
     let send: String
     let code: String
@@ -95,7 +241,6 @@ struct PhoneAccountCopy {
     let stagingInstructions: String
     let password: String
     let sent: (String) -> String
-    let signedIn: (String) -> String
 }
 
 extension Language {
@@ -104,6 +249,8 @@ extension Language {
         case .english:
             PhoneAccountCopy(
                 signIn: "Sign in", account: "Account",
+                shopping: "Shopping", favourites: "Favourites",
+                settings: "Settings", switchLanguage: "Switch to தமிழ்",
                 phone: "Indian mobile number", send: "Send code", code: "Six-digit SMS code",
                 verify: "Verify code", resend: "Send a new code", signOut: "Sign out",
                 deleteAccount: "Delete test account",
@@ -111,12 +258,13 @@ extension Language {
                 requestAccountDeletion: "Request account deletion",
                 requestDeletionInstructions: "Verify your mobile number on the ZooGet website. You can still check existing orders and refunds while the request is reviewed.",
                 stagingInstructions: "Use your ZooGet staging account.", password: "Password",
-                sent: { "Enter the six-digit code sent to \($0)." },
-                signedIn: { "Mobile number: \($0)" }
+                sent: { "Enter the six-digit code sent to \($0)." }
             )
         case .tamil:
             PhoneAccountCopy(
                 signIn: "உள்நுழை", account: "கணக்கு",
+                shopping: "ஷாப்பிங்", favourites: "பிடித்தவை",
+                settings: "அமைப்புகள்", switchLanguage: "English மொழிக்கு மாறு",
                 phone: "இந்திய மொபைல் எண்", send: "குறியீட்டை அனுப்பு", code: "ஆறு இலக்க SMS குறியீடு",
                 verify: "குறியீட்டைச் சரிபார்", resend: "புதிய குறியீட்டை அனுப்பு",
                 signOut: "வெளியேறு",
@@ -126,8 +274,7 @@ extension Language {
                 requestDeletionInstructions: "ZooGet இணையதளத்தில் உங்கள் கைபேசி எண்ணைச் சரிபார்க்கவும். கோரிக்கை பரிசீலிக்கப்படும்போது ஏற்கெனவே உள்ள ஆர்டர்களையும் திருப்புத் தொகைகளையும் பார்க்கலாம்.",
                 stagingInstructions: "உங்கள் ZooGet சோதனைக் கணக்கைப் பயன்படுத்துங்கள்.",
                 password: "கடவுச்சொல்",
-                sent: { "\($0) எண்ணுக்கு அனுப்பிய ஆறு இலக்கக் குறியீட்டை உள்ளிடுங்கள்." },
-                signedIn: { "மொபைல் எண்: \($0)" }
+                sent: { "\($0) எண்ணுக்கு அனுப்பிய ஆறு இலக்கக் குறியீட்டை உள்ளிடுங்கள்." }
             )
         }
     }

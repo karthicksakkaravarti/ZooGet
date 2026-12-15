@@ -434,6 +434,25 @@ struct StorefrontClient {
         return receipt
     }
 
+    func deliveryTarget(
+        for order: CustomerOrder, receipt: CustomerOrderReceipt, accessToken: String
+    ) async throws -> CustomerDeliveryTarget? {
+        guard allowsOrderAftercare, !accessToken.isEmpty, CustomerDeliveryTarget.isActive(order.status),
+              receipt.orderID == order.id, receipt.status == order.status,
+              receipt.createdAt == order.createdAt, receipt.subtotalPaise == order.subtotalPaise,
+              receipt.fulfillmentNotice == nil,
+              (receipt.kind == .razorpayLive) == allowsPilotOrderAftercare else { return nil }
+        let target: CustomerDeliveryTarget? = try await rpc(
+            "customer_delivery_target_v1", ["p_order_id": order.id], accessToken: accessToken
+        )
+        guard let target else { return nil }
+        guard target.orderID == order.id, target.status == order.status,
+              target.mode == receipt.kind, target.observedAt >= order.createdAt else {
+            throw StorefrontError.invalidResponse
+        }
+        return target
+    }
+
     func openSupport(
         for orderID: UUID, category: CustomerOrderSupportCategory, requestID: UUID, accessToken: String
     ) async throws -> CustomerOrderSupportTicket {

@@ -1,10 +1,12 @@
 # ZooGet
 
-ZooGet is a grocery delivery app for the Ramanathapuram city-center pilot. The workspace contains the Next.js storefront and staff dashboard, the Expo mobile app, and native SwiftUI and Kotlin customer apps. The clients use the same Supabase backend.
+ZooGet is a grocery delivery app for the Ramanathapuram city-center pilot. The workspace contains a Next.js storefront and staff dashboard, separate native iOS customer and delivery apps, a native Android customer app and an Expo customer app. The clients use the same Supabase backend.
 
 [Brand guide and logo downloads](docs/brand.md)
 
 [Native app testing and release plan](docs/native-apps.md)
+
+The customer iOS app uses Home, Categories, Search, Orders and Account after sign-in. Apply [the delivery target migration](supabase/migrations/20261210004560_customer_delivery_targets.sql) after the earlier migrations. An eligible customer can see the hub's existing time target on an active order. Missing or inconsistent evidence leaves the timeline available without a time estimate. [Customer verification steps](docs/native-apps.md#verify-the-iphone-storefront)
 
 ## Run locally
 

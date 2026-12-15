@@ -9,7 +9,8 @@ enum StorefrontFixture {
     private static let testCheckout = process.arguments.contains("--uitest-staging-checkout")
     private static let deliveryAddress = process.arguments.contains("--uitest-delivery-address")
     private static let orderCancellation = process.arguments.contains("--uitest-order-cancellation")
-    private static let orderAftercare = process.arguments.contains("--uitest-order-aftercare")
+    private static let tracking = process.arguments.contains("--uitest-delivery-target")
+    private static let orderAftercare = tracking || process.arguments.contains("--uitest-order-aftercare")
     private static let pilotOrderCancellation = process.arguments.contains("--uitest-pilot-order-cancellation")
     private static let pilotOrderAftercare = pilotOrderCancellation || process.arguments.contains("--uitest-pilot-order-aftercare")
     private static let itemRefunds = orderAftercare || process.arguments.contains("--uitest-item-refunds")
@@ -126,6 +127,25 @@ enum StorefrontFixture {
              ("/rest/v1/rpc/customer_orders_v3", nil) where authenticated && deliveryAddress,
              ("/rest/v1/rpc/customer_orders_v4", nil) where authenticated && orderCancellation:
             result = (200, await ordersResponse())
+        case ("/rest/v1/rpc/customer_orders_v5", nil) where authenticated && tracking:
+            result = (200, """
+            [{"order_id":"\(checkoutOrderID)","reservation_id":"\(checkoutReservationID)","status":"picking",
+             "created_at":"\(aftercareDate)","subtotal_paise":2800,"can_cancel":false,
+             "items":\(checkoutItems),"item_refunds":[]}]
+            """)
+        case ("/rest/v1/rpc/customer_order_receipt_v1", nil)
+            where authenticated && tracking && (body?["p_order_id"] as? String)?.uppercased() == checkoutOrderID:
+            result = (200, """
+            {"order_id":"\(checkoutOrderID)","status":"picking","kind":"razorpay_test","created_at":"\(aftercareDate)",
+             "subtotal_paise":2800,"processed_refund_paise":0,"pending_refund_paise":0,
+             "failed_refund_paise":0,"tickets":[],"items":\(checkoutItems)}
+            """)
+        case ("/rest/v1/rpc/customer_delivery_target_v1", nil)
+            where authenticated && tracking && (body?["p_order_id"] as? String)?.uppercased() == checkoutOrderID:
+            result = (200, """
+            {"order_id":"\(checkoutOrderID)","status":"picking","mode":"razorpay_test",
+             "observed_at":"2026-12-13T05:56:22Z","target_at":"2026-12-13T05:55:22Z"}
+            """)
         case ("/rest/v1/rpc/customer_orders_v5", nil) where authenticated && itemRefunds:
             result = (200, await itemRefundOrderResponse())
         case ("/rest/v1/rpc/customer_pilot_orders_v1", nil) where authenticated && pilotOrderCancellation:
@@ -166,7 +186,7 @@ enum StorefrontFixture {
     }
 
     @MainActor private static func catalogResponse(version: String) -> String {
-        if checkoutFixture {
+        if checkoutFixture || process.arguments.contains("--uitest-item-refunds") {
             return tomatoCatalogRow(id: checkoutProductID, version: version)
         }
         if restockingCatalog, !didReadCatalog {

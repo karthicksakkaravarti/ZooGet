@@ -1,28 +1,56 @@
+import CryptoKit
 import SwiftUI
 
 struct CustomerOrdersView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: CustomerOrdersModel
+    @State private var path: [UUID] = []
+    @State private var updatesPresented = false
+    @State private var notificationDestination: UUID?
     @State private var samplePresented = false
     @State private var cancelConfirmationPresented = false
     @State private var aftercarePresented = false
     @State private var checkedFulfillmentID: UUID?
+    @State private var fulfillmentRequestID: UUID?
     let language: Language
+    let isTab: Bool
+    let storefront: StorefrontModel?
+    let onBuyAgain: ((CustomerOrder) -> Void)?
 
-    init(source: CustomerOrdersModel.Source, language: Language) {
+    init(
+        source: CustomerOrdersModel.Source,
+        language: Language,
+        isTab: Bool = false,
+        storefront: StorefrontModel? = nil,
+        onBuyAgain: ((CustomerOrder) -> Void)? = nil
+    ) {
         self.language = language
+        self.isTab = isTab
+        self.storefront = storefront
+        self.onBuyAgain = onBuyAgain
         _model = State(initialValue: CustomerOrdersModel(source: source))
     }
 
     private var copy: CustomerOrdersCopy { language.ordersCopy }
     private var cancellationCopy: CustomerCancellationCopy { language.cancellationCopy }
 
+    private enum RefreshTarget: Equatable {
+        case list
+        case detail(UUID)
+    }
+
+    private var refreshTarget: RefreshTarget? {
+        guard scenePhase == .active, model.canAccess, !model.isSample,
+              !samplePresented, !aftercarePresented, !updatesPresented else { return nil }
+        return path.last.map(RefreshTarget.detail) ?? .list
+    }
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 if model.canAccess {
-                    VStack(alignment: .leading, spacing: 14) {
+                    LazyVStack(alignment: .leading, spacing: 12) {
                         if model.isSample {
                             Text(copy.sampleExplanation)
                                 .font(.footnote)
@@ -38,18 +66,24 @@ struct CustomerOrdersView: View {
                     }
                     .frame(maxWidth: 570)
                     .frame(maxWidth: .infinity)
-                    .padding(20)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 16)
                 }
             }
             .refreshable { await model.refresh() }
             .navigationTitle(model.isSample ? copy.sampleTitle : copy.title)
             .toolbar {
                 if !model.isSample {
-                    ToolbarItem(placement: .topBarLeading) { refreshButton() }
+                    if storefront != nil {
+                        ToolbarItem(placement: .topBarTrailing) { updatesButton }
+                    }
+                    ToolbarItem(placement: isTab ? .topBarTrailing : .topBarLeading) { refreshButton() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(language.copy.close) { dismiss() }
-                        .accessibilityIdentifier(model.isSample ? "close-sample-tracking" : "close-orders")
+                if !isTab {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(language.copy.close) { dismiss() }
+                            .accessibilityIdentifier(model.isSample ? "close-sample-tracking" : "close-orders")
+                    }
                 }
             }
             .background(Brand.cream.ignoresSafeArea())
@@ -59,64 +93,278 @@ struct CustomerOrdersView: View {
         }
         .foregroundStyle(Brand.navy)
         .tint(Brand.navy)
-        .task { await model.refresh() }
+        .redacted(reason: scenePhase == .active ? [] : .placeholder)
+        .accessibilityHidden(scenePhase != .active)
+        .task(id: refreshTarget) {
+            // Only the visible destination owns the refresh loop, even with a retained tab stack.
+            guard let target = refreshTarget else { return }
+            // A rapid tab switch can cancel the previous request before its defer has run.
+            while model.isRefreshing {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            }
+            guard !Task.isCancelled, target == refreshTarget else { return }
+            switch target {
+            case .list: await model.refresh()
+            case let .detail(id): await followOrder(id)
+            }
+        }
+        .onDisappear { hidePrivateDetails() }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { model.hidePIN() }
+            if phase != .active {
+                hidePrivateDetails()
+                cancelConfirmationPresented = false
+            }
         }
         .onChange(of: model.canAccess) { _, allowed in
             guard !allowed else { return }
+            samplePresented = false
+            aftercarePresented = false
+            cancelConfirmationPresented = false
+            path.removeAll()
             model.clearPrivatePresentation()
-            dismiss()
+            if !isTab { dismiss() }
+        }
+        .sheet(isPresented: $updatesPresented, onDismiss: {
+            defer { notificationDestination = nil }
+            if let id = notificationDestination, model.order(id) != nil { path = [id] }
+        }) {
+            updatesSheet
+        }
+        .onChange(of: path.last) { _, id in
+            if let id, let order = model.order(id) { markRead(order) }
         }
         .sheet(isPresented: $samplePresented) {
             CustomerOrdersView(source: .sample, language: language)
         }
     }
 
+    private var updatesTitle: String { language == .english ? "Order updates" : "ஆர்டர் அறிவிப்புகள்" }
+
+    private var recentOrders: [CustomerOrder] {
+        guard model.canAccess, case let .loaded(orders) = model.state else { return [] }
+        return orders
+    }
+
+    private var updateKeys: Set<String> { Set(recentOrders.map(\.updateKey)) }
+
+    private func markRead(_ order: CustomerOrder) {
+        storefront?.markOrderUpdatesRead([order.updateKey], visible: updateKeys)
+    }
+
+    private var updatesButton: some View {
+        let unread = updateKeys.subtracting(storefront?.readOrderUpdates ?? []).count
+        return Button { updatesPresented = true } label: {
+            Image(systemName: unread > 0 ? "bell.badge.fill" : "bell")
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(unread > 0 ? Brand.gold : Brand.navy, Brand.navy)
+        }
+        .accessibilityLabel(updatesTitle)
+        .accessibilityValue(language == .english ? "\(unread) unread" : "படிக்காதவை \(unread)")
+        .accessibilityIdentifier("open-updates")
+    }
+
+    private var updatesSheet: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if model.canAccess {
+                        switch model.state {
+                        case .loading: ProgressView(copy.loading)
+                        case .failed, .unavailable:
+                            notice(copy.failed, icon: "wifi.exclamationmark", retry: true)
+                        case let .loaded(orders):
+                            if orders.isEmpty {
+                                notice(copy.empty, icon: "bell")
+                            } else {
+                                if let storefront, !updateKeys.isSubset(of: storefront.readOrderUpdates) {
+                                    Button(language == .english ? "Mark all as read" : "அனைத்தையும் படித்ததாகக் குறி") {
+                                        storefront.markOrderUpdatesRead(updateKeys, visible: updateKeys)
+                                    }
+                                    .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                                    .accessibilityIdentifier("read-all-updates")
+                                }
+                                ForEach(orders) { order in
+                                    updateRow(order)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: 600)
+                .frame(maxWidth: .infinity)
+            }
+            .background(Brand.cream.ignoresSafeArea())
+            .refreshable { await model.refresh() }
+            .navigationTitle(updatesTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(language.copy.close) { updatesPresented = false }
+                        .accessibilityIdentifier("close-updates")
+                }
+            }
+        }
+        .tint(Brand.navy)
+        .foregroundStyle(Brand.navy)
+        .redacted(reason: scenePhase == .active ? [] : .placeholder)
+        .accessibilityHidden(scenePhase != .active)
+    }
+
+    private func updateRow(_ order: CustomerOrder) -> some View {
+        let unread = storefront?.readOrderUpdates.contains(order.updateKey) != true
+        return Button {
+            markRead(order)
+            notificationDestination = order.id
+            updatesPresented = false
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: order.status.symbol)
+                    .frame(minWidth: 42, minHeight: 42)
+                    .background(unread ? Brand.gold : Brand.goldWash, in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    if unread {
+                        Text(language == .english ? "New" : "புதியது")
+                            .font(.caption.bold())
+                    }
+                    Text(language.orderStatus(order.status)).font(.headline)
+                    if let refund = order.refund {
+                        Text(language.refundStatus(refund.status, pilot: order.usesPilotCancellation))
+                            .font(.subheadline)
+                    }
+                    ForEach(order.itemRefunds) { refund in
+                        Text("\(language.itemRefundStatus(refund.status)) · \(language.price(refund.amountPaise))")
+                            .font(.subheadline)
+                    }
+                    Text(reference(order)).font(.footnote).foregroundStyle(Brand.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.bold()).accessibilityHidden(true)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(16)
+            .background(.white, in: .rect(cornerRadius: 18))
+            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Brand.line) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("order-update-\(order.id.uuidString)")
+    }
+
     @ViewBuilder
     private var orderList: some View {
         switch model.state {
         case .loading:
-            ProgressView(copy.loading).tint(Brand.navy)
+            ProgressView(copy.loading)
+                .tint(Brand.navy)
+                .frame(maxWidth: .infinity, minHeight: 150)
         case .unavailable:
             notice(copy.unavailable, icon: "shippingbox")
         case .failed:
-            notice(copy.failed, icon: "wifi.exclamationmark")
+            notice(copy.failed, icon: "wifi.exclamationmark", retry: true)
         case let .loaded(orders):
             if orders.isEmpty {
                 notice(copy.empty, icon: "shippingbox")
             } else {
-                ForEach(orders) { order in
-                    NavigationLink(value: order.id) {
-                        row(order)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("customer-order-\(order.id.uuidString)")
+                orderGroup(orders.filter { $0.status.isActive }, active: true)
+                orderGroup(orders.filter { !$0.status.isActive }, active: false)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func orderGroup(_ orders: [CustomerOrder], active: Bool) -> some View {
+        if !orders.isEmpty {
+            Text(active ? copy.inProgress : copy.history)
+                .font(.title3.weight(.bold))
+                .padding(.top, active ? 0 : 6)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier(active ? "orders-active" : "orders-history")
+            ForEach(orders) { order in
+                NavigationLink(value: order.id) {
+                    row(order)
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("customer-order-\(order.id.uuidString)")
             }
         }
     }
 
     private func row(_ order: CustomerOrder) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top) {
-                    orderHeading(order)
-                    Spacer(minLength: 12)
-                    orderAmount(order)
+        let active = order.status.isActive
+        let primary = active ? Color.white : Brand.navy
+        let secondary = active ? Brand.cream : Brand.muted
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: order.status.symbol)
+                    .font(.headline)
+                    .foregroundStyle(Brand.navy)
+                    .frame(width: 40, height: 40)
+                    .background(active ? Brand.gold : Brand.goldWash, in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(language.orderStatus(order.status))
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(date(order.createdAt))
+                        .font(.footnote)
+                        .foregroundStyle(secondary)
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    orderHeading(order)
-                    orderAmount(order)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(active ? Brand.gold : Brand.muted)
+                    .accessibilityHidden(true)
+            }
+            if active {
+                progressStrip(order.status)
+            } else {
+                Divider()
+            }
+            Text(order.items.map { language == .tamil ? $0.nameTa : $0.nameEn }.joined(separator: ", "))
+                .font(.subheadline.weight(.medium))
+                .lineLimit(2)
+                .privacySensitive()
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text(reference(order))
+                    Spacer(minLength: 12)
+                    rowSubtotal(order)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(reference(order))
+                    rowSubtotal(order)
                 }
             }
-            statusPill(order.status)
+            .font(.footnote)
+            .foregroundStyle(secondary)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white, in: RoundedRectangle(cornerRadius: 17))
-        .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(Brand.line).allowsHitTesting(false) }
-        .contentShape(.rect(cornerRadius: 17))
+        .foregroundStyle(primary)
+        .background(active ? Brand.navy : .white, in: shape)
+        .overlay { shape.strokeBorder(active ? Brand.navy : Brand.line).allowsHitTesting(false) }
+        .contentShape(shape)
+    }
+
+    private func progressStrip(_ status: CustomerOrder.Status) -> some View {
+        let stages = CustomerOrder.Status.stages
+        let current = stages.firstIndex(of: status) ?? 0
+        return HStack(spacing: 4) {
+            ForEach(stages.indices, id: \.self) { index in
+                Capsule()
+                    .fill(index <= current ? Brand.gold : Color.white.opacity(0.23))
+                    .frame(height: 4)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func rowSubtotal(_ order: CustomerOrder) -> some View {
+        Text("\(language.copy.subtotal) \(language.price(order.subtotalPaise))")
+            .fontWeight(.semibold)
+            .monospacedDigit()
     }
 
     private func orderHeading(_ order: CustomerOrder) -> some View {
@@ -130,25 +378,6 @@ struct CustomerOrdersView: View {
         }
     }
 
-    private func orderAmount(_ order: CustomerOrder) -> some View {
-        HStack(spacing: 9) {
-            Text(language.price(order.subtotalPaise)).font(.headline)
-            Image(systemName: "chevron.forward")
-                .font(.footnote.weight(.semibold))
-                .accessibilityHidden(true)
-        }
-        .foregroundStyle(Brand.navy)
-    }
-
-    private func statusPill(_ status: CustomerOrder.Status) -> some View {
-        Text(language.orderStatus(status))
-            .font(.footnote.weight(.semibold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .foregroundStyle(Brand.navy)
-            .background(status == .outForDelivery ? Brand.goldWash : Brand.cream, in: Capsule())
-    }
-
     private func orderDetails(_ id: UUID) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -156,6 +385,9 @@ struct CustomerOrdersView: View {
                     if let notice = model.fulfillmentNotice(for: id) {
                         OrderFulfillmentNoticeBanner(notice: notice, language: language)
                             .accessibilityIdentifier("order-fulfillment-notice")
+                    }
+                    if let target = model.deliveryTarget(for: id) {
+                        CustomerDeliveryTargetView(target: target, language: language)
                     }
                     detailsCard {
                         orderHeading(order)
@@ -167,8 +399,19 @@ struct CustomerOrdersView: View {
                             timeline(order.status)
                         }
                     }
-                    if model.canShowPIN(for: id) && (!model.allowsAftercare || checkedFulfillmentID == id) {
-                        detailsCard { deliveryPIN(order.id) }
+                    if model.canShowPIN(for: id), scenePhase == .active, !aftercarePresented {
+                        detailsCard {
+                            if !model.allowsAftercare || checkedFulfillmentID == id {
+                                deliveryPIN(order.id)
+                            } else if model.isRefreshing || fulfillmentRequestID != nil {
+                                ProgressView(copy.loading)
+                            } else {
+                                Text(copy.pinUnavailable).font(.footnote)
+                                Button(language.copy.retry) { Task { await refreshOrderDetails(id) } }
+                                    .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                                    .accessibilityIdentifier("retry-fulfillment")
+                            }
+                        }
                     }
                     if order.refund != nil || model.canCancel(order) || model.cancellationFeedback(for: order.id) != nil {
                         detailsCard { cancellationDetails(order) }
@@ -177,9 +420,12 @@ struct CustomerOrdersView: View {
                         detailsCard { itemRefundDetails(order) }
                     }
                     if model.allowsAftercare {
-                        Button(CustomerOrderAftercareCopy(language: language).title) {
+                        Button {
                             aftercarePresented = true
-                            model.hidePIN()
+                            hidePrivateDetails()
+                        } label: {
+                            Label(CustomerOrderAftercareCopy(language: language).title, systemImage: "doc.text")
+                                .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(Brand.Action(fill: Brand.goldWash))
                         .accessibilityIdentifier("open-order-aftercare")
@@ -193,7 +439,21 @@ struct CustomerOrdersView: View {
                             .accessibilityIdentifier("order-delivery-address")
                         }
                     }
-                    detailsCard { orderItems(order) }
+                    detailsCard {
+                        orderItems(order)
+                        if order.status == .delivered, !model.isSample, let onBuyAgain {
+                            Button {
+                                guard let current = model.order(id), current.status == .delivered else { return }
+                                onBuyAgain(current)
+                            } label: {
+                                Label(copy.buyAgain, systemImage: "arrow.clockwise")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(Brand.Action())
+                            .disabled(model.isRefreshing)
+                            .accessibilityIdentifier("buy-again")
+                        }
+                    }
                 } else if model.canAccess {
                     notice(model.isRefreshing ? copy.loading : copy.detailsUnavailable, icon: "shippingbox")
                 }
@@ -203,9 +463,6 @@ struct CustomerOrdersView: View {
             .padding(20)
         }
         .refreshable { await refreshOrderDetails(id) }
-        .task(id: scenePhase) {
-            if scenePhase == .active { await checkFulfillment(for: id) }
-        }
         .navigationTitle(model.isSample ? copy.sampleDetailTitle : copy.detailTitle)
         .navigationBarTitleDisplayMode(.inline)
         .background(Brand.cream.ignoresSafeArea())
@@ -227,32 +484,42 @@ struct CustomerOrdersView: View {
         .sheet(isPresented: $aftercarePresented) {
             CustomerOrderAftercareView(orderID: id, model: model, language: language)
         }
-        .onDisappear { model.hidePIN() }
+        .onDisappear { hidePrivateDetails() }
     }
 
     private func timeline(_ status: CustomerOrder.Status) -> some View {
-        let statuses = CustomerOrder.Status.allCases.filter { $0 != .cancelled }
+        let statuses = CustomerOrder.Status.stages
         let current = statuses.firstIndex(of: status) ?? 0
-        return VStack(alignment: .leading, spacing: 11) {
+        return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(statuses.enumerated()), id: \.element.id) { index, step in
-                HStack(alignment: .firstTextBaseline, spacing: 11) {
-                    Image(systemName: index < current ? "checkmark.circle.fill" : index == current ? "record.circle.fill" : "circle")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(index == current ? Brand.navy : Brand.muted)
+                HStack(spacing: 12) {
+                    Image(systemName: index < current ? "checkmark" : step.symbol)
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(index < current ? Color.white : Brand.navy)
+                        .frame(width: 32, height: 32)
+                        .background(index < current ? Brand.navy : index == current ? Brand.gold : Brand.cream, in: Circle())
                         .accessibilityHidden(true)
                     Text(language.orderStatus(step))
-                        .font(index == current ? .body.weight(.bold) : .body)
+                        .font(index == current ? .body.weight(.bold) : .subheadline)
                         .foregroundStyle(index <= current ? Brand.navy : Brand.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(index == current ? .isSelected : [])
+                        .accessibilityIdentifier("order-status-\(step.rawValue)")
                 }
-                .accessibilityAddTraits(index == current ? .isSelected : [])
-                .accessibilityIdentifier("order-status-\(step.rawValue)")
+                if index < statuses.count - 1 {
+                    Rectangle()
+                        .fill(index < current ? Brand.navy : Brand.line)
+                        .frame(width: 2, height: 8)
+                        .padding(.leading, 15)
+                        .accessibilityHidden(true)
+                }
             }
         }
     }
 
     @ViewBuilder
     private func deliveryPIN(_ orderID: UUID) -> some View {
-        Text(copy.pin).font(.headline).accessibilityAddTraits(.isHeader)
+        Label(copy.pin, systemImage: "lock.shield").font(.headline).accessibilityAddTraits(.isHeader)
         switch model.deliveryPIN(for: orderID) {
         case let .revealed(pin):
             Text(pin)
@@ -260,6 +527,9 @@ struct CustomerOrdersView: View {
                 .accessibilityLabel(pin.map(String.init).joined(separator: " "))
                 .privacySensitive()
                 .accessibilityIdentifier("revealed-delivery-pin")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(Brand.cream, in: RoundedRectangle(cornerRadius: 12))
             Text(copy.handoff).font(.footnote).foregroundStyle(Brand.muted)
             Button(copy.hidePIN) { model.hidePIN() }
                 .buttonStyle(Brand.Action(fill: Brand.goldWash))
@@ -310,7 +580,7 @@ struct CustomerOrdersView: View {
                     .accessibilityIdentifier("continue-order-refund")
                 }
             }
-        } else if model.canCancel(order) {
+        } else if model.canCancel(order), model.cancellationFeedback(for: order.id) == nil {
             Button(cancellationCopy.cancelOrder) { cancelConfirmationPresented = true }
                 .buttonStyle(Brand.Action(fill: Brand.goldWash))
                 .disabled(model.isUpdatingCancellation || model.isRefreshing)
@@ -326,6 +596,12 @@ struct CustomerOrdersView: View {
                 Text(language.cancellationFeedback(feedback, pilot: order.usesPilotCancellation))
                     .font(.footnote).foregroundStyle(Brand.muted)
                     .accessibilityIdentifier("order-cancellation-message")
+                if order.refund == nil {
+                    Button(copy.refresh) { Task { await refreshOrderDetails(order.id) } }
+                        .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                        .disabled(model.isRefreshing || model.isUpdatingCancellation)
+                        .accessibilityIdentifier("refresh-cancellation")
+                }
             }
         }
     }
@@ -379,10 +655,28 @@ struct CustomerOrdersView: View {
             .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(Brand.line).allowsHitTesting(false) }
     }
 
-    private func notice(_ message: String, icon: String) -> some View {
+    private func notice(_ message: String, icon: String, retry: Bool = false) -> some View {
         detailsCard {
-            Label(message, systemImage: icon).foregroundStyle(Brand.navy)
+            VStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.title2.weight(.semibold))
+                    .frame(width: 58, height: 58)
+                    .background(Brand.goldWash, in: Circle())
+                    .accessibilityHidden(true)
+                Text(message)
+                    .font(.body.weight(.medium))
+                    .multilineTextAlignment(.center)
+                if retry {
+                    Button(language.copy.retry) { Task { await model.refresh() } }
+                        .buttonStyle(Brand.Action())
+                        .disabled(model.isRefreshing)
+                        .accessibilityIdentifier("retry-orders")
+                }
+            }
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("orders-notice")
     }
 
@@ -400,16 +694,59 @@ struct CustomerOrdersView: View {
     }
 
     private func refreshOrderDetails(_ orderID: UUID) async {
+        guard !model.isRefreshing, !model.isUpdatingCancellation, !cancelConfirmationPresented,
+              refreshTarget == .detail(orderID) else { return }
+        hidePrivateDetails()
         await model.refresh()
+        guard !Task.isCancelled, refreshTarget == .detail(orderID) else { return }
         await checkFulfillment(for: orderID)
     }
 
-    private func checkFulfillment(for orderID: UUID) async {
-        guard model.allowsAftercare else { return }
+    // Stay current while tracking an active order. A background refresh must
+    // never clear a displayed handoff code or interrupt a cancellation.
+    private func followOrder(_ id: UUID) async {
+        guard !model.isSample, !model.isUpdatingCancellation,
+              model.cancellationFeedback(for: id) == nil else { return }
+        if model.order(id) == nil || model.order(id)?.status.isActive == true {
+            await refreshOrderDetails(id)
+        } else {
+            await checkFulfillment(for: id)
+        }
+        while !Task.isCancelled, model.order(id)?.status.isActive == true {
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            guard !Task.isCancelled, model.order(id)?.status.isActive == true else { return }
+            guard !model.isRefreshing, !model.isUpdatingCancellation, fulfillmentRequestID == nil,
+                  !cancelConfirmationPresented, !aftercarePresented,
+                  model.cancellationFeedback(for: id) == nil else { continue }
+            switch model.deliveryPIN(for: id) {
+            case .revealed, .loading: continue
+            default: break
+            }
+            await refreshOrderDetails(id)
+        }
+    }
+
+    private func hidePrivateDetails() {
         model.hidePIN()
+        model.hideDeliveryTarget()
         checkedFulfillmentID = nil
-        if (try? await model.receipt(for: orderID)) != nil, !Task.isCancelled, model.canAccess {
-            checkedFulfillmentID = orderID
+        fulfillmentRequestID = nil
+    }
+
+    private func checkFulfillment(for orderID: UUID) async {
+        guard model.allowsAftercare, model.order(orderID) != nil else { return }
+        hidePrivateDetails()
+        let requestID = UUID()
+        fulfillmentRequestID = requestID
+        defer {
+            if fulfillmentRequestID == requestID { fulfillmentRequestID = nil }
+        }
+        if let receipt = try? await model.receipt(for: orderID),
+           !Task.isCancelled, model.canAccess, fulfillmentRequestID == requestID {
+            if receipt.status == .outForDelivery { checkedFulfillmentID = orderID }
+            if receipt.status.isActive {
+                await model.refreshDeliveryTarget(for: orderID, receipt: receipt)
+            }
         }
     }
 
@@ -427,10 +764,32 @@ struct CustomerOrdersView: View {
     }
 }
 
+private extension CustomerOrder.Status {
+    static var stages: [Self] { allCases.filter { $0 != .cancelled } }
+
+    var isActive: Bool {
+        self != .cancelled && self != .delivered
+    }
+
+    var symbol: String {
+        switch self {
+        case .confirmed: "checkmark.seal.fill"
+        case .picking: "basket.fill"
+        case .packed: "shippingbox.fill"
+        case .outForDelivery: "scooter"
+        case .delivered: "house.fill"
+        case .cancelled: "xmark.circle.fill"
+        }
+    }
+}
+
 private struct CustomerOrdersCopy {
     let title: String
     let detailTitle: String
     let order: String
+    let inProgress: String
+    let history: String
+    let buyAgain: String
     let loading: String
     let empty: String
     let unavailable: String
@@ -471,6 +830,7 @@ extension Language {
         case .english:
             CustomerOrdersCopy(
                 title: "Orders", detailTitle: "Order details", order: "Order",
+                inProgress: "In progress", history: "Past orders", buyAgain: "Buy again",
                 loading: "Loading your orders…", empty: "You haven’t placed any orders yet.",
                 unavailable: "Live order tracking is unavailable.", failed: "Couldn’t load your orders. Try refreshing.",
                 detailsUnavailable: "Order details are unavailable. Try refreshing.",
@@ -485,6 +845,7 @@ extension Language {
         case .tamil:
             CustomerOrdersCopy(
                 title: "ஆர்டர்கள்", detailTitle: "ஆர்டர் விவரங்கள்", order: "ஆர்டர்",
+                inProgress: "நடப்பில் உள்ளவை", history: "முந்தைய ஆர்டர்கள்", buyAgain: "மீண்டும் வாங்கு",
                 loading: "ஆர்டர்கள் ஏற்றப்படுகின்றன…", empty: "நீங்கள் இன்னும் ஆர்டர் செய்யவில்லை.",
                 unavailable: "நேரடி ஆர்டர் கண்காணிப்பு கிடைக்கவில்லை.", failed: "ஆர்டர்களை ஏற்ற முடியவில்லை. புதுப்பித்துப் பாருங்கள்.",
                 detailsUnavailable: "ஆர்டர் விவரங்கள் கிடைக்கவில்லை. புதுப்பித்துப் பாருங்கள்.",
@@ -600,5 +961,14 @@ extension Language {
             : "சோதனை ஆர்டர் ரத்தும், கட்டணத் திருப்பு நிலைச் சரிபார்ப்பும் தற்போது கிடைக்கவில்லை."
         case (.tamil, .uncertain): "மீண்டும் முயலும் முன் முடிவைக் காண ஆர்டரைப் புதுப்பிக்கவும்."
         }
+    }
+}
+
+extension CustomerOrder {
+    // The same status read in a different language or row order is still the same update.
+    var updateKey: String {
+        let refunds = itemRefunds.map { "\($0.id.uuidString)-\($0.status.rawValue)" }.sorted()
+        let values = [id.uuidString, status.rawValue, refund?.status.rawValue ?? ""] + refunds
+        return Data(SHA256.hash(data: Data(values.joined(separator: "|").utf8))).base64EncodedString()
     }
 }

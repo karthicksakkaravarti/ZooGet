@@ -1,6 +1,15 @@
 import SwiftUI
 
+private enum StoreTab: Hashable { case home, categories, search, orders, account }
+
 struct StorefrontView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var tab = StoreTab.home
+    @State private var ordersEntry = UUID()
+    @State private var reviewProduct: Product?
+    @State private var reorder: CustomerOrder?
+    @State private var openBasketAfterReview = false
+    @State private var favouritesPresented = false
     @AppStorage("zooget.language") private var language: Language = .english
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
@@ -10,41 +19,49 @@ struct StorefrontView: View {
     @FocusState private var searchFocused: Bool
     @State private var basketPresented = false
     @State private var openOrdersAfterBasket = false
-    @State private var accountPresented = false
-    @State private var ordersPresented = false
     @State private var deliveryAddressPresented = false
     @State private var packDetailsProduct: Product?
 
     private var labels: StorefrontCopy { language.copy }
 
-    private var visibleProducts: [Product] {
-        Product.filtered(model.products, category: category, search: search)
+    private var english: Bool { language == .english }
+    private var favouritesTitle: String { english ? "Favourites" : "விருப்பமானவை" }
+    private var categoriesTitle: String { english ? "Categories" : "வகைகள்" }
+    private var showBasket: Bool {
+        model.itemCount > 0 || model.checkoutLocked || !model.previousPilotPayments.isEmpty
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    header
-                    deliveryHeader
-                    searchField
-                    categoryFilters
-                    VStack(alignment: .leading, spacing: 12) {
-                        catalogHeading
-                        catalogResults
-                    }
-                }
-                .padding(.horizontal, 18)
-                .padding(.top, 10)
-                .padding(.bottom, 16)
-                .frame(maxWidth: 690)
-                .frame(maxWidth: .infinity)
+        TabView(selection: $tab) {
+            home
+                .tabItem { Label(english ? "Home" : "முகப்பு", systemImage: "house.fill") }
+                .tag(StoreTab.home)
+            categories
+                .tabItem { Label(categoriesTitle, systemImage: "square.grid.2x2.fill") }
+                .tag(StoreTab.categories)
+            searchPage
+                .tabItem { Label(english ? "Search" : "தேடல்", systemImage: "magnifyingglass") }
+                .tag(StoreTab.search)
+            if let ordersSource {
+                CustomerOrdersView(source: ordersSource, language: language, isTab: true,
+                                   storefront: model, onBuyAgain: { reorder = $0 })
+                    .id(ordersEntry)
+                    .tabItem { Label(language.ordersTitle, systemImage: "shippingbox.fill") }
+                    .tag(StoreTab.orders)
             }
-            .scrollDismissesKeyboard(.interactively)
-            .refreshable { await model.loadCatalog() }
-            basketBar
+            if let account = model.account, account.activeSession != nil {
+                PhoneAccountView(
+                    model: account, language: language, isTab: true,
+                    onLanguageChange: { language = language.other },
+                    onAddress: model.addressEnabled && model.canEditDeliveryAddress ? { deliveryAddressPresented = true } : nil,
+                    onOrders: { tab = .orders },
+                    onFavourites: { favouritesPresented = true }
+                )
+                .tabItem { Label(language.phoneAccountCopy.account, systemImage: "person.fill") }
+                .tag(StoreTab.account)
+            }
         }
-        .background(Brand.cream.ignoresSafeArea())
+        .tint(Brand.navy)
         .foregroundStyle(Brand.navy)
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
@@ -67,48 +84,208 @@ struct StorefrontView: View {
         .sheet(isPresented: $basketPresented, onDismiss: {
             if openOrdersAfterBasket {
                 openOrdersAfterBasket = false
-                ordersPresented = true
+                ordersEntry = UUID()
+                tab = .orders
             }
         }) {
             BasketView(model: model, language: language, openOrders: { openOrdersAfterBasket = true })
         }
-        .sheet(isPresented: $accountPresented) {
-            if let account = model.account {
-                PhoneAccountView(model: account, language: language)
-            }
+        .sheet(isPresented: $favouritesPresented, onDismiss: finishReview) {
+            review(nil)
         }
-        .sheet(isPresented: $ordersPresented) {
-            if let ordersSource {
-                CustomerOrdersView(source: ordersSource, language: language)
-            }
+        .sheet(item: $reorder, onDismiss: finishReview) { order in
+            review(order)
         }
         .sheet(isPresented: $deliveryAddressPresented) {
             DeliveryAddressView(model: model, language: language)
         }
         .sheet(item: $packDetailsProduct) { product in
-            packDetails(for: product)
+            productPage(product)
         }
     }
 
-    private var header: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                wordmark
-                Spacer(minLength: 4)
-                accountControls
+    // Treat the basket as a single destination. Wait for the previous presentation to finish.
+    private func finishReview() {
+        if openBasketAfterReview {
+            openBasketAfterReview = false
+            basketPresented = true
+        }
+    }
+
+    /// Independent scroll positions and filters, shared catalog and basket.
+    private func shop<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                content()
             }
-            VStack(alignment: .leading, spacing: 6) {
-                wordmark
-                accountControls
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable { await model.loadCatalog() }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if showBasket {
+                basketBar.transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: showBasket)
+        .background {
+            Brand.cream.ignoresSafeArea()
+            if tab == .home {
+                LinearGradient(colors: [Brand.gold.opacity(0.32), Brand.cream],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 260)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .ignoresSafeArea(edges: .top)
             }
         }
     }
 
-    private var accountControls: some View {
-        HStack(spacing: 6) {
+    private var home: some View {
+        shop {
+            VStack(spacing: 12) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) {
+                        wordmark
+                        Spacer(minLength: 0)
+                        headerActions
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        wordmark
+                        headerActions
+                    }
+                }
+                deliveryHeader
+                Button { tab = .search } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "magnifyingglass").fontWeight(.semibold)
+                        Text(typeSize.isAccessibilitySize ? labels.shortSearch : labels.search)
+                            .foregroundStyle(Brand.muted)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 52)
+                    .background(.white, in: .rect(cornerRadius: 16))
+                    .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Brand.line) }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("open-search")
+            }
+            if !model.products.isEmpty {
+                promotion
+                categoryTiles(onHome: true)
+            }
+            catalogHeading
+            catalogResults(model.products)
+            if !showBasket { Text(checkoutCaption).font(.footnote).foregroundStyle(Brand.muted) }
+        }
+    }
+
+    private var headerActions: some View {
+        HStack(spacing: 0) {
             languageButton
-            ordersButton
-            accountButton
+            favouriteShortcut
+            if !showBasket {
+                Button { basketPresented = true } label: {
+                    Image(systemName: "basket")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(labels.basket) (0)")
+                .accessibilityIdentifier("open-basket")
+            }
+        }
+    }
+
+    private var favouriteShortcut: some View {
+        Button { favouritesPresented = true } label: {
+            Image(systemName: model.favouriteIDs.isEmpty ? "heart" : "heart.fill")
+                .font(.body.weight(.semibold))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(favouritesTitle)
+        .accessibilityIdentifier("open-favourites")
+    }
+
+    private var categories: some View {
+        shop {
+            HStack {
+                pageHeading(categoriesTitle)
+                Spacer()
+                favouriteShortcut
+            }
+            categoryTiles(onHome: false)
+            pageHeading(language.category(category), font: .title2)
+            catalogResults(Product.filtered(model.products, category: category, search: ""))
+        }
+    }
+
+    private var searchPage: some View {
+        shop {
+            HStack {
+                pageHeading(english ? "Search" : "தேடல்")
+                Spacer()
+                favouriteShortcut
+            }
+            searchField
+            if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(english ? "Search in English or Tamil" : "தமிழ் அல்லது ஆங்கிலத்தில் தேடுங்கள்")
+                    .font(.subheadline).foregroundStyle(Brand.muted)
+            }
+            catalogResults(Product.filtered(model.products, category: .all, search: search))
+        }
+        .onAppear { searchFocused = true }
+        .onDisappear { searchFocused = false }
+    }
+
+    private func pageHeading(_ title: String, font: Font = .largeTitle) -> some View {
+        Text(title).font(font.weight(.heavy)).accessibilityAddTraits(.isHeader)
+    }
+
+    // Advertise a price difference only when a listed product has a validated, higher printed MRP.
+    @ViewBuilder
+    private var promotion: some View {
+        if !model.catalogRefreshFailed, let deal = model.products.first(where: { ($0.printedMRPPaise ?? 0) > $0.pricePaise }),
+           let mrp = deal.printedMRPPaise {
+            let savings = language.price(mrp - deal.pricePaise)
+            Button { packDetailsProduct = deal } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(english ? "Save \(savings) on MRP" : "அதிகபட்ச விலையில் \(savings) சேமிப்பு")
+                            .font(.title3.weight(.heavy))
+                        Text("\(language.productName(deal)) · \(deal.packSize)").font(.subheadline)
+                        HStack(spacing: 6) {
+                            Text(language.price(deal.pricePaise)).monospacedDigit()
+                            Image(systemName: "arrow.right")
+                        }
+                        .font(.subheadline.bold())
+                        .foregroundStyle(Brand.cream)
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .background(Brand.navy, in: Capsule())
+                    }
+                    Spacer(minLength: 0)
+                    if !typeSize.isAccessibilitySize {
+                        StorefrontProductPhoto(url: deal.imageURL,
+                                               bundledAsset: deal.samplePhoto(for: model.configuration),
+                                               fallbackSymbol: deal.category.placeholderSymbol)
+                            .frame(width: 94, height: 94)
+                            .background(Brand.cream, in: Circle())
+                            .clipShape(Circle())
+                            .overlay { Circle().stroke(.white.opacity(0.6), lineWidth: 3) }
+                    }
+                }
+                .padding(.leading, 18)
+                .padding(.trailing, 12)
+                .padding(.vertical, 12)
+                .background(LinearGradient(colors: [Brand.goldWash, Brand.gold], startPoint: .topLeading,
+                                           endPoint: .bottomTrailing), in: .rect(cornerRadius: 22))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("featured-offer")
         }
     }
 
@@ -121,28 +298,6 @@ struct StorefrontView: View {
             return .connected(client, account)
         case .unavailable:
             return nil
-        }
-    }
-
-    @ViewBuilder
-    private var ordersButton: some View {
-        if ordersSource != nil {
-            toolbarButton(
-                language.ordersTitle,
-                icon: "list.bullet.rectangle",
-                identifier: "open-orders"
-            ) { ordersPresented = true }
-        }
-    }
-
-    @ViewBuilder
-    private var accountButton: some View {
-        if model.account?.activeSession != nil {
-            toolbarButton(
-                language.phoneAccountCopy.account,
-                icon: "person.crop.circle",
-                identifier: "open-account"
-            ) { accountPresented = true }
         }
     }
 
@@ -166,21 +321,6 @@ struct StorefrontView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("language-toggle")
-    }
-
-    private func toolbarButton(
-        _ title: String, icon: String, identifier: String, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 18, weight: .semibold))
-                .frame(width: 44, height: 44)
-                .background(.white, in: Circle())
-                .overlay { Circle().strokeBorder(Brand.line).allowsHitTesting(false) }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityIdentifier(identifier)
     }
 
     private var deliveryHeader: some View {
@@ -302,17 +442,16 @@ struct StorefrontView: View {
         }
     }
 
-    private var categoryFilters: some View {
+    private func categoryTiles(onHome: Bool) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(labels.categories)
-                .font(.subheadline.weight(.bold))
-                .accessibilityAddTraits(.isHeader)
+            if onHome { pageHeading(labels.categories, font: .title3) }
             let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize.isAccessibilitySize ? 2 : 4)
             LazyVGrid(columns: columns, spacing: 8) {
                 ForEach(Category.allCases) { option in
-                    let selected = category == option
+                    let selected = !onHome && category == option
                     Button {
                         category = option
+                        if onHome { tab = .categories }
                         searchFocused = false
                     } label: {
                         VStack(spacing: 0) {
@@ -364,7 +503,7 @@ struct StorefrontView: View {
     }
 
     @ViewBuilder
-    private var catalogResults: some View {
+    private func catalogResults(_ visibleProducts: [Product], inReview: Bool = false) -> some View {
         switch model.catalog {
         case .loading:
             ProgressView(labels.loading)
@@ -382,14 +521,16 @@ struct StorefrontView: View {
                 notice(labels.emptyCatalog)
                 catalogRefreshButton(labels.refreshCatalog)
             } else if visibleProducts.isEmpty {
-                notice(labels.emptySearch)
+                notice(inReview ? emptyFavourites : labels.emptySearch)
             } else {
-                let columns = typeSize.isAccessibilitySize
+                let columns = typeSize.isAccessibilitySize || visibleProducts.count == 1
                     ? [GridItem(.flexible())]
                     : [GridItem(.adaptive(minimum: 140), spacing: 12, alignment: .top)]
                 LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(visibleProducts) { product in
-                        productCard(product)
+                        ShopProduct(model: model, language: language, product: product, fullRow: visibleProducts.count == 1) {
+                            if inReview { reviewProduct = product } else { packDetailsProduct = product }
+                        }
                     }
                 }
             }
@@ -403,166 +544,97 @@ struct StorefrontView: View {
             .accessibilityIdentifier("catalog-refresh")
     }
 
-    private func productCard(_ product: Product) -> some View {
-        let name = language.productName(product)
-        let quantity = model.quantities[product.id] ?? 0
-        return VStack(alignment: .leading, spacing: 9) {
-            RoundedRectangle(cornerRadius: 11)
-                .fill(Brand.cream)
-                .aspectRatio(1.42, contentMode: .fit)
-                .overlay {
-                    StorefrontProductPhoto(
-                        url: product.imageURL,
-                        bundledAsset: samplePhoto(for: product),
-                        fallbackSymbol: product.category.placeholderSymbol
-                    )
-                    .foregroundStyle(Brand.muted)
-                    .clipShape(.rect(cornerRadius: 11))
-                }
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(name)
-                    .font(.subheadline.weight(.bold))
-                Text(product.packSize)
-                    .font(.footnote)
-                    .foregroundStyle(Brand.muted)
-                Text(language.price(product.pricePaise))
-                    .font(.headline.weight(.heavy))
-                    .monospacedDigit()
-                if let printedMRP = product.printedMRPPaise {
-                    Text(language.printedMRP(printedMRP))
-                        .font(.footnote)
-                        .foregroundStyle(Brand.muted)
-                        .accessibilityIdentifier("printed-mrp-\(product.id)")
-                }
-                if let expiry = product.printedExpiry {
-                    Text("\(product.expiryKind == .useBy ? labels.useBy : labels.expiry) \(expiry)")
-                        .font(.footnote)
-                        .foregroundStyle(Brand.muted)
-                }
-                if let bestBefore = product.printedBestBefore {
-                    Text("\(labels.bestBefore) \(bestBefore)")
-                        .font(.footnote)
-                        .foregroundStyle(Brand.muted)
-                }
-            }
-            if language.packLabel(product) != nil {
-                Button {
-                    packDetailsProduct = product
-                } label: {
-                    Text(labels.packDetails)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .font(.footnote.weight(.semibold))
-                .accessibilityLabel("\(labels.packDetails), \(name)")
-                .accessibilityIdentifier("pack-details-\(product.id)")
-            }
-            quantityControl(for: product, name: name, quantity: quantity)
+    private var emptyFavourites: String {
+        if !model.favouriteIDs.isEmpty {
+            return english ? "Your saved products are currently unavailable." : "நீங்கள் சேமித்த பொருட்கள் தற்போது கிடைக்கவில்லை."
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white, in: RoundedRectangle(cornerRadius: 17))
-        .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(Brand.line).allowsHitTesting(false) }
+        return english ? "Tap a heart on a product to save it here." : "பொருளைச் சேமிக்க இதயக் குறியைத் தட்டுங்கள்."
     }
 
-    private func packDetails(for product: Product) -> some View {
+    private func productPage(_ product: Product) -> some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(language.productName(product))
-                        .font(.headline)
-                        .accessibilityAddTraits(.isHeader)
-                    if let label = language.packLabel(product) {
-                        Text(verbatim: label)
-                            .accessibilityIdentifier("pack-label")
-                    }
+                if let current = model.products.first(where: { $0.id == product.id }) {
+                    ShopProduct(model: model, language: language, product: current)
+                        .frame(maxWidth: 540)
+                        .padding(16)
+                } else {
+                    notice(english ? "This product is no longer available." : "இந்தப் பொருள் தற்போது கிடைக்கவில்லை.")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
             }
-            .background(Brand.cream)
+            .background(Brand.cream.ignoresSafeArea())
             .foregroundStyle(Brand.navy)
-            .navigationTitle(labels.packDetails)
+            .navigationTitle(english ? "Product details" : "பொருள் விவரங்கள்")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(labels.close) { packDetailsProduct = nil }
+                    Button(labels.close) { packDetailsProduct = nil; reviewProduct = nil }
+                        .accessibilityIdentifier("close-product-details")
                 }
             }
         }
+        .tint(Brand.navy)
+    }
+
+    private func review(_ order: CustomerOrder?) -> some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let order {
+                        repeatItems(order)
+                    } else {
+                        let ids = model.favouriteIDs
+                        catalogResults(model.products.filter { ids.contains($0.id) }, inReview: true)
+                    }
+                }
+                .frame(maxWidth: 620)
+                .padding(16)
+                .frame(maxWidth: .infinity)
+            }
+            .accessibilityIdentifier(order == nil ? "saved-products" : "repeat-products")
+            .refreshable { await model.loadCatalog() }
+            .safeAreaInset(edge: .bottom) { if showBasket { basketBar } }
+            .background(Brand.cream.ignoresSafeArea())
+            .foregroundStyle(Brand.navy)
+            .navigationTitle(order == nil ? favouritesTitle : (english ? "Buy again" : "மீண்டும் வாங்க"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(labels.close) { favouritesPresented = false; reorder = nil }
+                        .accessibilityIdentifier(order == nil ? "close-favourites" : "close-buy-again")
+                }
+            }
+        }
+        .tint(Brand.navy)
+        .task { if order != nil { await model.loadCatalog() } }
+        .sheet(item: $reviewProduct) { productPage($0) }
     }
 
     @ViewBuilder
-    private func quantityControl(for product: Product, name: String, quantity: Int) -> some View {
-        let add = "\(labels.add) \(name)"
-        if quantity == 0 {
-            Button {
-                model.changeQuantity(for: product, by: 1)
-            } label: {
-                Label(labels.add, systemImage: "plus")
-                    .frame(maxWidth: .infinity)
+    private func repeatItems(_ order: CustomerOrder) -> some View {
+        if model.isRefreshingCatalog {
+            ProgressView(labels.loading)
+        } else if case .ready = model.catalog, !model.catalogRefreshFailed {
+            Text(english ? "Choose items at today’s prices. Your current basket is kept."
+                         : "இன்றைய விலையில் பொருட்களைத் தேர்ந்தெடுங்கள். உங்கள் கூடையில் உள்ளவை மாறாது.")
+                .font(.subheadline).foregroundStyle(Brand.muted)
+            ForEach(order.items) { line in
+                if let current = model.products.first(where: { UUID(uuidString: $0.id) == line.id }) {
+                    ShopProduct(model: model, language: language, product: current, fullRow: true) { reviewProduct = current }
+                } else {
+                    let name = english ? line.nameEn : line.nameTa
+                    Text(english ? "\(name) is unavailable" : "\(name) தற்போது கிடைக்கவில்லை")
+                        .foregroundStyle(Brand.muted)
+                        .accessibilityIdentifier("buy-again-unavailable")
+                }
             }
-            .buttonStyle(Brand.Action(fill: Brand.goldWash))
-            .disabled(model.checkoutLocked)
-            .accessibilityLabel(add)
-            .accessibilityIdentifier("add-\(product.id)")
         } else {
-            HStack(spacing: 0) {
-                quantityButton("minus", title: "\(labels.remove) \(name)", id: "quick-remove-\(product.id)") {
-                    model.changeQuantity(for: product, by: -1)
-                }
-                Text(quantity.formatted())
-                    .font(.callout.weight(.bold))
-                    .monospacedDigit()
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel("\(name), \(quantity)")
-                    .accessibilityIdentifier("quick-quantity-\(product.id)")
-                quantityButton("plus", title: add, id: "add-\(product.id)") {
-                    model.changeQuantity(for: product, by: 1)
-                }
-                .disabled(quantity >= 99)
-            }
-            .background(Brand.goldWash, in: RoundedRectangle(cornerRadius: 12))
-            .disabled(model.checkoutLocked)
+            notice(labels.loadError)
+            catalogRefreshButton(labels.retry)
         }
     }
 
-    private func quantityButton(
-        _ symbol: String, title: String, id: String, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .bold))
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        .tint(Brand.navy)
-        .accessibilityLabel(title)
-        .accessibilityIdentifier(id)
-    }
-
-    private func samplePhoto(for product: Product) -> String? {
-        switch model.configuration {
-        case .preview:
-            break
-        case let .connected(client) where client.baseURL.absoluteString == "https://ylmsejecbgavymaqscjt.supabase.co":
-            break
-        default:
-            return nil
-        }
-        switch product.slug ?? product.id {
-        case "tomato", "tomatoes": return "ProductTomato"
-        case "staging-carrot-500g": return "ProductCarrot"
-        case "staging-ponni-rice-1kg", "ponni-rice": return "ProductPonniRice"
-        case "staging-dishwashing-bar-200g", "dishwashing-bar": return "ProductDishwashingBar"
-        default: return nil
-        }
-    }
-
-    private var basketBar: some View {
+    private var checkoutCaption: String {
         let status: String
         if model.pilotQuoteEnabled {
             status = model.pilotPaymentConfigured ? language.pilotRazorpayCheckoutCopy.label : language.pilotQuoteCopy.unavailable
@@ -571,26 +643,35 @@ struct StorefrontView: View {
         } else {
             status = model.stagingTestCheckoutEnabled ? language.stagingTestCheckoutCopy.label : labels.orderingPaused
         }
-        return VStack(alignment: .leading, spacing: 7) {
-            Text(status)
+        return status
+    }
+
+    private var basketBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(checkoutCaption)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(Brand.muted)
             basketButton
         }
         .padding(.horizontal, 18)
         .padding(.top, 8)
-        .padding(.bottom, 3)
+        .padding(.bottom, 8)
         .frame(maxWidth: 690, alignment: .leading)
         .frame(maxWidth: .infinity)
-        .background(Brand.cream.ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) { Rectangle().fill(Brand.line).frame(height: 1) }
+        .background(.ultraThinMaterial)
     }
 
     private var basketButton: some View {
         let title = "\(labels.basket) (\(model.itemCount))"
         let subtotal = language.price(model.reservation?.subtotalPaise ?? model.subtotal)
         return Button {
-            basketPresented = true
+            if favouritesPresented || reorder != nil {
+                openBasketAfterReview = true
+                favouritesPresented = false
+                reorder = nil
+            } else {
+                basketPresented = true
+            }
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "basket.fill")
@@ -616,8 +697,9 @@ struct StorefrontView: View {
             .foregroundStyle(Brand.cream)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
-            .frame(minHeight: 46)
-            .background(Brand.navy, in: RoundedRectangle(cornerRadius: 14))
+            .frame(minHeight: 52)
+            .background(Brand.navy, in: RoundedRectangle(cornerRadius: 18))
+            .shadow(color: Brand.navy.opacity(0.15), radius: 8, y: 4)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title), \(labels.subtotal) \(subtotal)")
@@ -629,25 +711,5 @@ struct StorefrontView: View {
             .font(.subheadline)
             .foregroundStyle(Brand.muted)
             .padding(.vertical, 8)
-    }
-}
-
-private extension Category {
-    var artwork: String {
-        switch self {
-        case .all: ""
-        case .pantry: "CategoryPantry"
-        case .produce: "CategoryProduce"
-        case .household: "CategoryHousehold"
-        }
-    }
-
-    var placeholderSymbol: String {
-        switch self {
-        case .all: "shippingbox"
-        case .pantry: "takeoutbag.and.cup.and.straw"
-        case .produce: "leaf"
-        case .household: "sparkles"
-        }
     }
 }

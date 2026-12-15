@@ -70,6 +70,106 @@ final class StorefrontCatalogTests: XCTestCase {
         XCTAssertTrue(Product.filtered([product], category: .all, search: "Ginger").isEmpty)
     }
 
+    @MainActor
+    func testReadUpdatesAreBoundedToCurrentSnapshotsAndDoNotStorePersonalDetails() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let shop = StorefrontModel(defaults: defaults, configuration: .preview)
+        let orders = CustomerOrder.samples
+        let keys = Set(orders.map(\.updateKey))
+        XCTAssertEqual(keys.count, orders.count)
+        let first = try XCTUnwrap(orders.first)
+        XCTAssertFalse(first.updateKey.contains(first.id.uuidString))
+        shop.markOrderUpdatesRead([first.updateKey, "stale"], visible: keys)
+        let reopened = StorefrontModel(defaults: defaults, configuration: .preview)
+        XCTAssertEqual(reopened.readOrderUpdates, [first.updateKey])
+        let remaining = keys.subtracting([first.updateKey])
+        reopened.markOrderUpdatesRead(keys, visible: remaining)
+        XCTAssertEqual(reopened.readOrderUpdates, remaining)
+    }
+
+    @MainActor
+    func testFavouritesOnlySaveListedProductsAndNeverChangeTheBasket() async throws {
+        let scope = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: scope))
+        defer { defaults.removePersistentDomain(forName: scope) }
+        let model = StorefrontModel(defaults: defaults, configuration: .preview)
+        let first = try XCTUnwrap(model.products.first)
+        let second = try XCTUnwrap(model.products.last)
+        let unlisted = try JSONDecoder().decode(Product.self, from: Data(item().utf8))
+        model.changeQuantity(for: first, by: 2)
+        model.toggleFavourite(unlisted)
+        XCTAssertTrue(model.favouriteIDs.isEmpty)
+        model.toggleFavourite(first)
+        model.toggleFavourite(second)
+        XCTAssertEqual(model.favouriteIDs, [first.id, second.id])
+        XCTAssertEqual(model.quantities, [first.id: 2])
+
+        let restored = StorefrontModel(defaults: defaults, configuration: .preview)
+        XCTAssertEqual(restored.favouriteIDs, [first.id, second.id])
+        restored.toggleFavourite(first)
+        XCTAssertEqual(restored.favouriteIDs, [second.id])
+        restored.toggleFavourite(second)
+        let reopened = StorefrontModel(defaults: defaults, configuration: .preview)
+        XCTAssertTrue(reopened.favouriteIDs.isEmpty)
+        XCTAssertEqual(reopened.quantities, [first.id: 2])
+    }
+
+    @MainActor
+    func testConnectedFavouritesAreScopedByOwnerAndHostAndClearedOnRevocation() async throws {
+        let scope = UUID().uuidString.lowercased()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: scope))
+        defer { defaults.removePersistentDomain(forName: scope) }
+        let host = try XCTUnwrap(URL(string: "https://a-\(scope).example.invalid"))
+        let otherHost = try XCTUnwrap(URL(string: "https://b-\(scope).example.invalid"))
+        let owner = UUID()
+        let otherOwner = UUID()
+        let row = item(includesAliases: true, packDetails: emptyPack, lotDates: emptyLotDates)
+
+        @MainActor
+        func launch(_ url: URL, as user: UUID) async throws -> StorefrontModel {
+            let store = PhoneSessionStore(baseURL: url)
+            defer { try? store.clear() }
+            try store.save(.init(
+                phone: "+919876543210", accessToken: "fixture", refreshToken: "fixture-refresh",
+                expiresAt: .distantFuture, userID: user
+            ))
+            let client = StorefrontClient(baseURL: url, key: "sb_publishable_fixture") { request in
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture")
+                return try self.response(request, status: 200, body: "[\(row)]")
+            }
+            let model = StorefrontModel(defaults: defaults, configuration: .connected(client))
+            XCTAssertTrue(model.favouriteIDs.isEmpty, "Hide favourites until the session is restored")
+            await model.account?.restoreSession()
+            await model.loadCatalog()
+            XCTAssertEqual(model.products.count, 1)
+            return model
+        }
+
+        let first = try await launch(host, as: owner)
+        let product = try XCTUnwrap(first.products.first)
+        first.toggleFavourite(product)
+        let differentAccount = try await launch(host, as: otherOwner)
+        XCTAssertTrue(differentAccount.favouriteIDs.isEmpty)
+        differentAccount.toggleFavourite(product)
+        let differentHost = try await launch(otherHost, as: owner)
+        XCTAssertTrue(differentHost.favouriteIDs.isEmpty)
+        differentHost.toggleFavourite(product)
+
+        let restored = try await launch(host, as: owner)
+        XCTAssertEqual(restored.favouriteIDs, [product.id])
+        let revoke = try XCTUnwrap(first.account?.onRevokedStagingDeletionReturn)
+        revoke(owner.uuidString.lowercased())
+        XCTAssertTrue(first.favouriteIDs.isEmpty)
+        let reopened = try await launch(host, as: owner)
+        let preservedAccount = try await launch(host, as: otherOwner)
+        let preservedHost = try await launch(otherHost, as: owner)
+        XCTAssertTrue(reopened.favouriteIDs.isEmpty)
+        XCTAssertEqual(preservedAccount.favouriteIDs, [product.id])
+        XCTAssertEqual(preservedHost.favouriteIDs, [product.id])
+    }
+
     func testMissingOrUnsupportedImagesKeepTheSkuVisible() throws {
         let missing = try JSONDecoder().decode(Product.self, from: Data(item().utf8))
         XCTAssertNil(missing.imageURL)

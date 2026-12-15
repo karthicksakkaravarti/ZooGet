@@ -272,6 +272,8 @@ final class CustomerOrdersModel {
     private var pinOrderID: UUID?
     private var pinRequestID: UUID?
     private var pin: DeliveryPIN?
+    private var targetRequestID: UUID?
+    private var displayedTarget: CustomerDeliveryTarget?
     private var fulfillmentNotices: [UUID: CustomerOrderReceipt.FulfillmentNotice] = [:]
     private var supportRequests: [UUID: [CustomerOrderSupportCategory: UUID]] = [:]
     private var isSubmittingSupport = false
@@ -318,6 +320,7 @@ final class CustomerOrdersModel {
         guard case let .connected(client, account) = source, canAccess, !isRefreshing,
               !isUpdatingCancellation, let session = account.activeSession else { return }
         hidePIN()
+        hideDeliveryTarget()
         isRefreshing = true
         defer { isRefreshing = false }
         do {
@@ -352,6 +355,7 @@ final class CustomerOrdersModel {
         let canRequest = action == .cancel ? canCancel(order) || (order.usesPilotCancellation && pending) : canCheck
         guard canRequest else { return }
 
+        hideDeliveryTarget()
         isUpdatingCancellation = true
         cancellation = (orderID, action == .cancel && !pending ? .cancelling : .checking)
         defer { isUpdatingCancellation = false }
@@ -435,7 +439,36 @@ final class CustomerOrdersModel {
 
     func clearPrivatePresentation() {
         hidePIN()
+        hideDeliveryTarget()
         fulfillmentNotices.removeAll()
+    }
+
+    func hideDeliveryTarget() {
+        targetRequestID = nil
+        displayedTarget = nil
+    }
+
+    func deliveryTarget(for orderID: UUID) -> CustomerDeliveryTarget? {
+        guard let target = displayedTarget, target.orderID == orderID,
+              order(orderID)?.status == target.status, fulfillmentNotice(for: orderID) == nil else { return nil }
+        return target
+    }
+
+    func refreshDeliveryTarget(for orderID: UUID, receipt: CustomerOrderReceipt) async {
+        hideDeliveryTarget()
+        guard !Task.isCancelled, !isUpdatingCancellation, !isRefreshing,
+              case let .connected(client, account) = source, let order = order(orderID),
+              let session = account.activeSession, fulfillmentNotice(for: orderID) == nil else { return }
+        let requestID = UUID()
+        targetRequestID = requestID
+        defer {
+            if targetRequestID == requestID { targetRequestID = nil }
+        }
+        // A missing RPC, stale receipt or interrupted request must not take down order tracking.
+        guard let target = try? await client.deliveryTarget(for: order, receipt: receipt, accessToken: session.accessToken),
+              !Task.isCancelled, targetRequestID == requestID, self.order(orderID)?.status == target.status,
+              fulfillmentNotice(for: orderID) == nil else { return }
+        displayedTarget = target
     }
 
     var allowsAftercare: Bool {
@@ -455,6 +488,9 @@ final class CustomerOrdersModel {
         guard canAccess else { throw CustomerOrderAftercareError.forbidden }
         if let receipt {
             fulfillmentNotices[orderID] = receipt.fulfillmentNotice
+            if receipt.fulfillmentNotice != nil || receipt.status != order(orderID)?.status {
+                hideDeliveryTarget()
+            }
             if pinOrderID == orderID && receipt.fulfillmentNotice?.blocksDeliveryPIN == true {
                 hidePIN()
             }

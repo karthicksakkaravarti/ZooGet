@@ -38,11 +38,11 @@ final class StorefrontTests: XCTestCase {
         code.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + "123456")
         reveal(verifyCode, in: app)
         verifyCode.tap()
-        XCTAssertTrue(app.buttons["open-account"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Account"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.textFields["account-otp"].exists)
         let add = app.buttons["add-tomatoes"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
-        app.scrollViews.firstMatch.swipeUp()
+        revealStorefrontAction(add, in: app)
         add.tap()
         let basket = app.buttons["open-basket"]
         let basketUpdated = NSPredicate(format: "label CONTAINS %@", "(1)")
@@ -51,7 +51,7 @@ final class StorefrontTests: XCTestCase {
 
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons["open-account"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Account"].waitForExistence(timeout: 5))
         XCTAssertFalse(mobile.exists)
         basket.tap()
         XCTAssertEqual(app.staticTexts["quantity-tomatoes"].label, "1")
@@ -60,7 +60,7 @@ final class StorefrontTests: XCTestCase {
 
         XCTAssertTrue(mobile.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["open-basket"].exists)
-        XCTAssertFalse(app.buttons["open-account"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Account"].exists)
         app.terminate()
         app.launch()
         XCTAssertTrue(mobile.waitForExistence(timeout: 5))
@@ -76,14 +76,16 @@ final class StorefrontTests: XCTestCase {
         XCTAssertFalse(app.textFields["account-phone"].exists)
         XCTAssertFalse(app.buttons["switch-staging-auth"].exists)
         XCTAssertFalse(app.buttons["open-basket"].exists)
-        XCTAssertFalse(app.buttons["open-orders"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Orders"].exists)
 
         signInWithStagingFixture(app)
-        XCTAssertTrue(app.buttons["open-account"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Account"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["category-produce"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["featured-offer"].exists)
         capture("ZooGet iPhone storefront with Orders", app)
-        app.buttons["open-orders"].tap()
+        selectTab("Orders", in: app)
         XCTAssertTrue(app.staticTexts["You haven’t placed any orders yet."].waitForExistence(timeout: 5))
-        app.buttons["open-sample-tracking"].tap()
+        tapVisible(app.buttons["open-sample-tracking"], in: app)
         XCTAssertTrue(app.staticTexts["sample-tracking-note"].waitForExistence(timeout: 5))
         capture("ZooGet iPhone sample orders", app)
 
@@ -92,24 +94,225 @@ final class StorefrontTests: XCTestCase {
         let showPIN = app.buttons["show-delivery-pin"]
         XCTAssertTrue(showPIN.waitForExistence(timeout: 5))
         XCTAssertFalse(pin.exists)
-        showPIN.tap()
+        tapVisible(showPIN, in: app)
         XCTAssertTrue(pin.waitForExistence(timeout: 5))
         XCTAssertEqual(pin.label, "0 4 1 5 9 2")
-        capture("ZooGet iPhone sample delivery PIN", app)
-        app.buttons["hide-delivery-pin"].tap()
+        tapVisible(app.buttons["hide-delivery-pin"], in: app)
         XCTAssertFalse(pin.exists)
 
         app.navigationBars["Sample order"].buttons.firstMatch.tap()
-        app.buttons["customer-order-411DE0EA-5935-4843-B915-33B9B8B6606F"].tap()
+        tapVisible(app.buttons["customer-order-411DE0EA-5935-4843-B915-33B9B8B6606F"], in: app)
         XCTAssertTrue(app.staticTexts["Delivered"].waitForExistence(timeout: 5))
         XCTAssertFalse(showPIN.exists)
         app.navigationBars["Sample order"].buttons.firstMatch.tap()
         app.buttons["close-sample-tracking"].tap()
-        app.buttons["close-orders"].tap()
+        selectTab("Home", in: app)
 
         signOut(app)
         XCTAssertTrue(email.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["open-basket"].exists)
+    }
+
+    @MainActor
+    func testTabsKeepSearchBasketAndSavedProductAcrossAccountAndRelaunch() {
+        let app = launch("--uitest-pack-details")
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+        for title in ["Home", "Categories", "Search", "Orders", "Account"] {
+            XCTAssertTrue(app.tabBars.buttons[title].waitForExistence(timeout: 5))
+        }
+        let search = app.textFields["catalog-search"]
+        XCTAssertFalse(search.exists)
+        XCTAssertTrue(app.buttons["category-produce"].waitForExistence(timeout: 5))
+        capture("ZooGet Home", app)
+        tapVisible(app.buttons["open-search"], in: app)
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Search"].isSelected)
+        search.tap()
+        search.typeText("garden\n")
+        let favourite = app.buttons["favourite-tomatoes"]
+        let detail = app.buttons["product-details-tomatoes"]
+        let add = app.buttons["add-tomatoes"]
+        tapVisible(favourite, in: app)
+        XCTAssertTrue(favourite.isSelected)
+        tapVisible(detail, in: app)
+        XCTAssertTrue(app.staticTexts["pack-label"].waitForExistence(timeout: 5))
+        capture("ZooGet Product details", app)
+        app.buttons["close-product-details"].tap()
+        tapVisible(add, in: app)
+        let basket = app.buttons["open-basket"]
+        XCTAssertTrue(basket.waitForExistence(timeout: 5))
+        XCTAssertTrue(basket.label.contains("Basket (1)"))
+        capture("ZooGet Search and floating basket", app)
+
+        selectTab("Orders", in: app)
+        XCTAssertTrue(app.staticTexts["You haven’t placed any orders yet."].waitForExistence(timeout: 5))
+        capture("ZooGet Orders empty", app)
+        selectTab("Account", in: app)
+        XCTAssertTrue(app.buttons["account-language"].waitForExistence(timeout: 5))
+        capture("ZooGet Account", app)
+        tapVisible(app.buttons["account-language"], in: app)
+        XCTAssertTrue(app.tabBars.buttons["கணக்கு"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["ஆர்டர்கள்"].exists)
+        tapVisible(app.buttons["account-language"], in: app)
+        XCTAssertTrue(app.tabBars.buttons["Account"].waitForExistence(timeout: 5))
+        tapVisible(app.buttons["account-favourites"], in: app)
+        XCTAssertTrue(app.buttons["close-favourites"].waitForExistence(timeout: 5))
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        capture("ZooGet Favourites", app)
+        app.buttons["close-favourites"].tap()
+        tapVisible(app.buttons["account-orders"], in: app)
+        XCTAssertTrue(app.tabBars.buttons["Orders"].isSelected)
+        selectTab("Search", in: app)
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertEqual(search.value as? String, "garden")
+        // Dismiss the keyboard before checking the floating basket on compact phones.
+        if app.keyboards.firstMatch.exists { search.typeText("\n") }
+        XCTAssertEqual(app.staticTexts["quick-quantity-tomatoes"].label, "Tomatoes, 1")
+        XCTAssertTrue(basket.label.contains("Basket (1)"))
+        tapVisible(basket, in: app)
+        XCTAssertTrue(app.staticTexts["quantity-tomatoes"].waitForExistence(timeout: 5))
+        capture("ZooGet Basket", app)
+        app.buttons["close-basket"].tap()
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["open-favourites"].waitForExistence(timeout: 6))
+        app.buttons["open-favourites"].tap()
+        XCTAssertTrue(app.buttons["close-favourites"].waitForExistence(timeout: 5))
+        // The Home tile can remain in the accessibility hierarchy behind the sheet.
+        let saved = app.scrollViews["saved-products"]
+        let savedHeart = saved.buttons["favourite-tomatoes"]
+        XCTAssertTrue(savedHeart.waitForExistence(timeout: 5))
+        XCTAssertTrue(savedHeart.isSelected)
+        tapVisible(savedHeart, in: app)
+        XCTAssertTrue(saved.buttons["product-details-tomatoes"].waitForNonExistence(timeout: 5))
+        app.buttons["close-favourites"].tap()
+        XCTAssertTrue(basket.label.contains("Basket (1)"))
+    }
+
+    @MainActor
+    func testLeavingOrdersHidesRevealedPINOnReturn() {
+        let app = launch("--uitest")
+        defer { app.terminate() }
+        selectTab("Orders", in: app)
+        let order = app.buttons["customer-order-9D34D7A1-4C90-480F-9528-0468BB0E3221"]
+        XCTAssertTrue(order.waitForExistence(timeout: 5))
+        capture("ZooGet Orders history", app)
+        order.tap()
+        let show = app.buttons["show-delivery-pin"]
+        XCTAssertTrue(show.waitForExistence(timeout: 5))
+        capture("ZooGet Tracking timeline", app)
+        tapVisible(show, in: app)
+        let pin = app.staticTexts["revealed-delivery-pin"]
+        XCTAssertTrue(pin.waitForExistence(timeout: 5))
+        selectTab("Home", in: app)
+        selectTab("Orders", in: app)
+        XCTAssertTrue(show.waitForExistence(timeout: 5))
+        XCTAssertFalse(pin.exists)
+    }
+
+    @MainActor
+    func testOrderUpdateOpensVerifiedLateTargetAndRemembersReadingIt() {
+        let app = launch("--uitest-delivery-target")
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+        let id = "A5416653-5459-4809-A15C-ADCD058C2330"
+        selectTab("Orders", in: app)
+        XCTAssertTrue(app.buttons["customer-order-\(id)"].waitForExistence(timeout: 6))
+        app.buttons["open-updates"].tap()
+        XCTAssertTrue(app.buttons["read-all-updates"].waitForExistence(timeout: 6))
+        capture("ZooGet Order updates", app)
+        tapVisible(app.buttons["order-update-\(id)"], in: app)
+        let target = app.descendants(matching: .any)["customer-delivery-target"]
+        XCTAssertTrue(target.waitForExistence(timeout: 6))
+        XCTAssertTrue(target.label.contains("Test delivery target"))
+        XCTAssertTrue(target.label.contains("Delivery is running late"))
+        XCTAssertTrue(target.label.contains("IST"))
+        XCTAssertFalse(app.buttons["show-delivery-pin"].exists)
+        capture("ZooGet Late delivery target", app)
+        app.terminate()
+        app.launch()
+        selectTab("Orders", in: app)
+        XCTAssertTrue(app.buttons["customer-order-\(id)"].waitForExistence(timeout: 6))
+        app.buttons["open-updates"].tap()
+        XCTAssertTrue(app.buttons["order-update-\(id)"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["read-all-updates"].exists)
+    }
+
+    @MainActor
+    func testBuyAgainWaitsForAnExplicitQuantityAndUsesCurrentBasket() {
+        let app = launch("--uitest-item-refunds")
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+        openBuyAgain(in: app)
+        let id = "FCDE58FE-BB86-4E1C-A30C-C2C23FCA4873"
+        let add = app.buttons["add-\(id)"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["open-basket"].exists)
+        XCTAssertFalse(app.staticTexts["quick-quantity-\(id)"].exists)
+        tapVisible(add, in: app)
+        let basket = app.buttons["open-basket"]
+        XCTAssertTrue(basket.waitForExistence(timeout: 5))
+        XCTAssertTrue(basket.label.contains("Basket (1)"))
+        XCTAssertTrue(basket.label.filter { !$0.isWhitespace }.contains("₹28"))
+        capture("ZooGet Buy again", app)
+        tapVisible(basket, in: app)
+        let quantity = app.staticTexts["quantity-\(id)"]
+        XCTAssertTrue(quantity.waitForExistence(timeout: 5))
+        XCTAssertEqual(quantity.label, "1")
+    }
+
+    @MainActor
+    func testBuyAgainDoesNotSubstituteAnUnlistedProductWithTheSameName() {
+        let app = launch("--uitest-order-aftercare")
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+        openBuyAgain(in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["buy-again-unavailable"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["add-tomatoes"].exists)
+        XCTAssertFalse(app.buttons["open-basket"].exists)
+        app.buttons["close-buy-again"].tap()
+        selectTab("Home", in: app)
+        XCTAssertTrue(app.buttons["add-tomatoes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["open-basket"].label.contains("Basket (0)"))
+    }
+
+    @MainActor
+    private func openBuyAgain(in app: XCUIApplication) {
+        selectTab("Orders", in: app)
+        let order = app.buttons["customer-order-A5416653-5459-4809-A15C-ADCD058C2330"]
+        XCTAssertTrue(order.waitForExistence(timeout: 6))
+        order.tap()
+        tapVisible(app.buttons["buy-again"], in: app)
+        XCTAssertTrue(app.buttons["close-buy-again"].waitForExistence(timeout: 6))
+    }
+
+    @MainActor
+    func testTamilShoppingAtAccessibilityTextSize() {
+        let app = launch("--uitest", largeText: true)
+        defer { app.terminate() }
+        let language = app.buttons["language-toggle"]
+        XCTAssertTrue(language.waitForExistence(timeout: 5))
+        tapVisible(language, in: app)
+        XCTAssertTrue(app.tabBars.buttons["ஆர்டர்கள்"].waitForExistence(timeout: 5))
+        capture("ZooGet Tamil Home at accessibility size", app)
+        tapVisible(app.buttons["category-produce"], in: app)
+        let tomato = app.buttons["add-tomatoes"]
+        reveal(tomato, in: app)
+        XCTAssertTrue(tomato.isHittable)
+        XCTAssertEqual(tomato.label, "சேர் தக்காளி")
+        XCTAssertFalse(app.buttons["add-ponni-rice"].exists)
+        tomato.tap()
+        let basket = app.buttons["open-basket"]
+        XCTAssertTrue(basket.waitForExistence(timeout: 5))
+        XCTAssertTrue(basket.label.contains("கூடை (1)"))
+        capture("ZooGet Tamil Categories at accessibility size", app)
+        tapVisible(basket, in: app)
+        XCTAssertTrue(app.staticTexts["தக்காளி"].waitForExistence(timeout: 5))
+        capture("ZooGet Tamil Basket at accessibility size", app)
+        tapVisible(app.buttons["remove-tomatoes"], in: app)
+        XCTAssertTrue(app.staticTexts["உங்கள் கூடை காலியாக உள்ளது."].waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -133,6 +336,13 @@ final class StorefrontTests: XCTestCase {
         defer { app.terminate() }
         signInWithStagingFixture(app)
 
+        let offer = app.buttons["featured-offer"]
+        XCTAssertTrue(offer.waitForExistence(timeout: 5))
+        XCTAssertTrue(offer.label.filter { !$0.isWhitespace }.contains("Save₹2onMRP"))
+        tapVisible(offer, in: app)
+        XCTAssertTrue(app.staticTexts["pack-label"].waitForExistence(timeout: 5))
+        app.buttons["close-product-details"].tap()
+
         let details = app.buttons["pack-details-tomatoes"]
         XCTAssertTrue(details.waitForExistence(timeout: 5))
         reveal(details, in: app)
@@ -141,7 +351,7 @@ final class StorefrontTests: XCTestCase {
         let label = app.staticTexts["pack-label"]
         XCTAssertTrue(label.waitForExistence(timeout: 5))
         XCTAssertEqual(label.label, "Wash before use.")
-        app.buttons["Done"].tap()
+        app.buttons["close-product-details"].tap()
 
         let add = app.buttons["add-tomatoes"]
         reveal(add, in: app)
@@ -178,20 +388,21 @@ final class StorefrontTests: XCTestCase {
         let reserve = app.buttons["reserve-basket"]
         let place = app.buttons["place-test-order"]
         XCTAssertTrue(place.waitForExistence(timeout: 5))
-        place.tap()
+        tapVisible(place, in: app)
         let retry = app.buttons["retry-test-order"]
         XCTAssertTrue(retry.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["release-basket"].exists)
-        retry.tap()
+        tapVisible(retry, in: app)
         XCTAssertTrue(app.staticTexts["test-order-confirmed"].waitForExistence(timeout: 5))
 
-        app.buttons["open-placed-order"].tap()
+        tapVisible(app.buttons["open-placed-order"], in: app)
         let order = app.buttons["customer-order-A5416653-5459-4809-A15C-ADCD058C2330"]
         XCTAssertTrue(order.waitForExistence(timeout: 5))
-        app.buttons["close-orders"].tap()
+        selectTab("Home", in: app)
         expectation(for: NSPredicate(format: "label CONTAINS %@", "(0)"), evaluatedWith: basket)
         waitForExpectations(timeout: 5)
 
+        revealStorefrontAction(add, in: app)
         add.tap()
         expectation(for: NSPredicate(format: "label CONTAINS %@", "(1)"), evaluatedWith: basket)
         waitForExpectations(timeout: 5)
@@ -210,16 +421,17 @@ final class StorefrontTests: XCTestCase {
         let pay = app.buttons["pay-razorpay-test-order"]
         XCTAssertTrue(pay.waitForExistence(timeout: 5))
         XCTAssertTrue(pay.label.contains("₹"))
-        pay.tap()
+        capture("ZooGet Checkout on hold", app)
+        tapVisible(pay, in: app)
 
         let status = app.buttons["check-razorpay-payment"]
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["razorpay-payment-confirmed"].exists)
-        status.tap()
+        tapVisible(status, in: app)
         XCTAssertTrue(app.staticTexts["razorpay-payment-confirmed"].waitForExistence(timeout: 5))
-        app.buttons["open-placed-order"].tap()
+        tapVisible(app.buttons["open-placed-order"], in: app)
         XCTAssertTrue(app.buttons["customer-order-A5416653-5459-4809-A15C-ADCD058C2330"].waitForExistence(timeout: 5))
-        app.buttons["close-orders"].tap()
+        selectTab("Home", in: app)
         expectation(for: NSPredicate(format: "label CONTAINS %@", "(0)"), evaluatedWith: app.buttons["open-basket"])
         waitForExpectations(timeout: 5)
     }
@@ -229,9 +441,7 @@ final class StorefrontTests: XCTestCase {
         let app = launch("--uitest-order-cancellation")
         defer { app.terminate() }
         signInWithStagingFixture(app)
-        let orders = app.buttons["open-orders"]
-        XCTAssertTrue(orders.waitForExistence(timeout: 6))
-        orders.tap()
+        selectTab("Orders", in: app)
         let order = app.buttons["customer-order-A5416653-5459-4809-A15C-ADCD058C2330"]
         XCTAssertTrue(order.waitForExistence(timeout: 6))
         order.tap()
@@ -267,9 +477,7 @@ final class StorefrontTests: XCTestCase {
         let app = launch("--uitest-item-refunds")
         defer { app.terminate() }
         signInWithStagingFixture(app)
-        let orders = app.buttons["open-orders"]
-        XCTAssertTrue(orders.waitForExistence(timeout: 6))
-        orders.tap()
+        selectTab("Orders", in: app)
         let order = app.buttons["customer-order-A5416653-5459-4809-A15C-ADCD058C2330"]
         XCTAssertTrue(order.waitForExistence(timeout: 6))
         order.tap()
@@ -296,9 +504,7 @@ final class StorefrontTests: XCTestCase {
         let app = launch("--uitest-order-aftercare")
         defer { app.terminate() }
         signInWithStagingFixture(app)
-        let orders = app.buttons["open-orders"]
-        XCTAssertTrue(orders.waitForExistence(timeout: 6))
-        orders.tap()
+        selectTab("Orders", in: app)
         let order = app.buttons["customer-order-A5416653-5459-4809-A15C-ADCD058C2330"]
         XCTAssertTrue(order.waitForExistence(timeout: 6))
         order.tap()
@@ -312,6 +518,7 @@ final class StorefrontTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["receipt-real-charge"].label.contains("₹0"))
         XCTAssertTrue(app.descendants(matching: .any)["receipt-processed-refund"].label.contains("₹28"))
         XCTAssertFalse(app.staticTexts["12 Market Street"].exists)
+        capture("ZooGet Receipt", app)
         let picker = app.descendants(matching: .any)["order-support-category"].firstMatch
         reveal(picker, in: app)
         picker.tap()
@@ -335,7 +542,7 @@ final class StorefrontTests: XCTestCase {
         let app = launch("--uitest-pilot-order-cancellation")
         defer { app.terminate() }
         signInWithPhoneFixture(app)
-        app.buttons["open-orders"].tap()
+        selectTab("Orders", in: app)
         let order = app.buttons["customer-order-A5416653-5459-4809-A15C-ADCD058C2330"]
         XCTAssertTrue(order.waitForExistence(timeout: 6))
         order.tap()
@@ -375,9 +582,7 @@ final class StorefrontTests: XCTestCase {
 
         app.terminate()
         app.launch()
-        let orders = app.buttons["open-orders"]
-        XCTAssertTrue(orders.waitForExistence(timeout: 6))
-        orders.tap()
+        selectTab("Orders", in: app)
         let order = app.buttons["customer-order-A5416653-5459-4809-A15C-ADCD058C2330"]
         XCTAssertTrue(order.waitForExistence(timeout: 6))
         order.tap()
@@ -428,8 +633,7 @@ final class StorefrontTests: XCTestCase {
 
         let add = app.buttons["add-FCDE58FE-BB86-4E1C-A30C-C2C23FCA4873"]
         XCTAssertTrue(add.waitForExistence(timeout: 6))
-        app.scrollViews.firstMatch.swipeUp()
-        reveal(add, in: app)
+        revealStorefrontAction(add, in: app)
         add.tap()
         let basket = app.buttons["open-basket"]
         expectation(for: NSPredicate(format: "label CONTAINS %@", "(1)"), evaluatedWith: basket)
@@ -447,6 +651,7 @@ final class StorefrontTests: XCTestCase {
         let confirm = app.buttons["confirm-delivery-address"]
         XCTAssertTrue(line.waitForExistence(timeout: 6))
         XCTAssertFalse(confirm.isEnabled)
+        capture("ZooGet Delivery address", app)
         reveal(line, in: app)
         line.tap()
         line.typeText("12 Market Street\n")
@@ -491,7 +696,7 @@ final class StorefrontTests: XCTestCase {
 
         let add = app.buttons["add-FCDE58FE-BB86-4E1C-A30C-C2C23FCA4873"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
-        app.scrollViews.firstMatch.swipeUp()
+        revealStorefrontAction(add, in: app)
         add.tap()
         let basket = app.buttons["open-basket"]
         expectation(for: NSPredicate(format: "label CONTAINS %@", "(1)"), evaluatedWith: basket)
@@ -499,8 +704,7 @@ final class StorefrontTests: XCTestCase {
         basket.tap()
 
         let reserve = app.buttons["reserve-basket"]
-        XCTAssertTrue(reserve.waitForExistence(timeout: 5))
-        reserve.tap()
+        tapVisible(reserve, in: app)
     }
 
     @MainActor
@@ -518,12 +722,18 @@ final class StorefrontTests: XCTestCase {
         defer { app.terminate() }
 
         XCTAssertTrue(app.staticTexts["Sample catalog"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["open-account"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Account"].exists)
         app.buttons["delivery-check"].tap()
         XCTAssertTrue(app.staticTexts["delivery-result"].exists)
 
-        app.buttons["category-produce"].tap()
+        tapVisible(app.buttons["category-produce"], in: app)
+        XCTAssertTrue(app.tabBars.buttons["Categories"].isSelected)
+        XCTAssertTrue(app.buttons["add-tomatoes"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["add-ponni-rice"].exists)
+        capture("ZooGet Categories", app)
+        selectTab("Search", in: app)
         let search = app.textFields["catalog-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
         search.typeText("tom\n")
 
@@ -533,15 +743,15 @@ final class StorefrontTests: XCTestCase {
         revealStorefrontAction(add, in: app)
         add.tap()
 
-        app.buttons["open-basket"].tap()
+        tapVisible(app.buttons["open-basket"], in: app)
         XCTAssertTrue(app.staticTexts["Tomatoes"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["quantity-tomatoes"].label, "1")
         app.buttons["close-basket"].tap()
 
         app.terminate()
         app.launch()
-        app.buttons["language-toggle"].tap()
-        app.buttons["open-basket"].tap()
+        tapVisible(app.buttons["language-toggle"], in: app)
+        tapVisible(app.buttons["open-basket"], in: app)
         XCTAssertTrue(app.staticTexts["தக்காளி"].waitForExistence(timeout: 5))
         app.buttons["remove-tomatoes"].tap()
         XCTAssertTrue(app.staticTexts["உங்கள் கூடை காலியாக உள்ளது."].exists)
@@ -554,7 +764,8 @@ final class StorefrontTests: XCTestCase {
 
         let produce = app.buttons["category-produce"]
         XCTAssertTrue(produce.waitForExistence(timeout: 5))
-        produce.tap()
+        tapVisible(produce, in: app)
+        XCTAssertTrue(app.tabBars.buttons["Categories"].isSelected)
         let add = app.buttons["add-tomatoes"]
         revealStorefrontAction(add, in: app)
         XCTAssertEqual(add.label, "Add Tomatoes")
@@ -575,22 +786,25 @@ final class StorefrontTests: XCTestCase {
         remove.tap()
         XCTAssertFalse(quantity.exists)
         XCTAssertTrue(add.exists)
+        XCTAssertTrue(basket.waitForNonExistence(timeout: 5))
+        selectTab("Home", in: app)
+        XCTAssertTrue(basket.waitForExistence(timeout: 5))
         XCTAssertTrue(basket.label.contains("Basket (0)"))
     }
 
     @MainActor
     private func revealStorefrontAction(_ element: XCUIElement, in app: XCUIApplication) {
-        let catalog = app.scrollViews.firstMatch
-        for _ in 0..<3 where !catalog.frame.contains(element.frame) || !element.isHittable {
-            catalog.swipeUp(velocity: .slow)
-        }
-        XCTAssertTrue(catalog.frame.contains(element.frame) && element.isHittable)
+        reveal(element, in: app, requireFullFrame: true)
+        XCTAssertTrue(app.scrollViews.firstMatch.frame.contains(element.frame) && element.isHittable)
     }
 
     @MainActor
-    private func launch(_ mode: String) -> XCUIApplication {
+    private func launch(_ mode: String, largeText: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [mode]
+        if largeText {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
+        }
         app.launchEnvironment = ["ZOOGET_TEST_DEFAULTS": "zooget.ui-tests.\(UUID().uuidString)"]
         app.launch()
         return app
@@ -600,7 +814,7 @@ final class StorefrontTests: XCTestCase {
     private func signInWithPhoneFixture(_ app: XCUIApplication) {
         let phone = app.textFields["account-phone"]
         XCTAssertTrue(phone.waitForExistence(timeout: 6))
-        XCTAssertFalse(app.buttons["open-orders"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Orders"].exists)
         phone.tap()
         phone.typeText("9876543210")
         let send = app.buttons["send-account-code"]
@@ -613,7 +827,7 @@ final class StorefrontTests: XCTestCase {
         let verify = app.buttons["verify-account-code"]
         reveal(verify, in: app)
         verify.tap()
-        XCTAssertTrue(app.buttons["open-orders"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.tabBars.buttons["Orders"].waitForExistence(timeout: 6))
     }
 
     @MainActor
@@ -632,9 +846,31 @@ final class StorefrontTests: XCTestCase {
     }
 
     @MainActor
-    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<3 where !element.isHittable {
-            app.scrollViews.firstMatch.swipeUp()
+    private func selectTab(_ title: String, in app: XCUIApplication) {
+        let tab = app.tabBars.buttons[title]
+        XCTAssertTrue(tab.waitForExistence(timeout: 6), "Tab missing: \(title)")
+        tab.tap()
+        XCTAssertTrue(tab.isSelected, "Expected selected tab: \(title)")
+    }
+
+    @MainActor
+    private func tapVisible(_ element: XCUIElement, in app: XCUIApplication) {
+        reveal(element, in: app)
+        XCTAssertTrue(element.isHittable)
+        element.tap()
+    }
+
+    @MainActor
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication, requireFullFrame: Bool = false) {
+        let scroll = app.scrollViews.firstMatch
+        if !element.exists { _ = element.waitForExistence(timeout: 2) }
+        for _ in 0..<5 {
+            if element.isHittable && (!requireFullFrame || scroll.frame.contains(element.frame)) { return }
+            if element.exists, !element.frame.isEmpty, element.frame.midY < scroll.frame.midY {
+                scroll.swipeDown(velocity: .slow)
+            } else {
+                scroll.swipeUp(velocity: .slow)
+            }
         }
     }
 
@@ -648,8 +884,8 @@ final class StorefrontTests: XCTestCase {
 
     @MainActor
     private func signOut(_ app: XCUIApplication) {
-        app.buttons["open-account"].tap()
+        selectTab("Account", in: app)
         XCTAssertTrue(app.staticTexts["account-signed-in"].waitForExistence(timeout: 5))
-        app.buttons["sign-out-account"].tap()
+        tapVisible(app.buttons["sign-out-account"], in: app)
     }
 }

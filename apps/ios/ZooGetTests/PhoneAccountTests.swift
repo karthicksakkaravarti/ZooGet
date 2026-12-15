@@ -293,11 +293,17 @@ final class PhoneAccountTests: XCTestCase {
         let otherBasketKey = "zooget.basket.v1.\(origin.absoluteString).\(UUID().uuidString.lowercased())"
         let addressKey = "\(basketKey).delivery-address"
         let otherAddressKey = "\(otherBasketKey).delivery-address"
+        let updateKey = "\(basketKey).read-updates"
+        let favouriteKey = "\(basketKey).favourites"
+        let otherFavouriteKey = "\(otherBasketKey).favourites"
         let paymentKey = "\(basketKey).razorpay-test-payment"
         let testOrderKey = "\(basketKey).test-order"
         let savedData = Data("fixture".utf8)
         defaults.set(["rice": 1], forKey: basketKey)
         defaults.set(["rice": 2], forKey: otherBasketKey)
+        defaults.set(["opaque"], forKey: updateKey)
+        defaults.set(["rice"], forKey: favouriteKey)
+        defaults.set(["dal"], forKey: otherFavouriteKey)
         for key in [addressKey, otherAddressKey, paymentKey, testOrderKey] {
             defaults.set(savedData, forKey: key)
         }
@@ -320,6 +326,7 @@ final class PhoneAccountTests: XCTestCase {
         XCTAssertEqual(account.activeSession?.accessToken, "old-access")
         XCTAssertNotNil(defaults.dictionary(forKey: basketKey))
         XCTAssertEqual(defaults.data(forKey: addressKey), savedData)
+        XCTAssertEqual(defaults.stringArray(forKey: favouriteKey), ["rice"])
 
         let restored = PhoneAccountModel(client: client, store: store, defaults: defaults, stagingDeletionOptIn: true)
         restored.onRevokedStagingDeletionReturn = storefront.account?.onRevokedStagingDeletionReturn
@@ -329,6 +336,7 @@ final class PhoneAccountTests: XCTestCase {
         XCTAssertEqual(try store.load()?.refreshToken, "fixture-refresh")
         XCTAssertNotNil(defaults.dictionary(forKey: basketKey))
         XCTAssertEqual(defaults.data(forKey: addressKey), savedData)
+        XCTAssertEqual(defaults.stringArray(forKey: favouriteKey), ["rice"])
         await restored.restoreSession(checkDeletionReturn: true)
         XCTAssertEqual(fixture.requestCount, 2)
 
@@ -339,6 +347,9 @@ final class PhoneAccountTests: XCTestCase {
         XCTAssertFalse(restored.allowsStagingAccountDeletion)
         XCTAssertNil(defaults.object(forKey: basketKey))
         XCTAssertNil(defaults.object(forKey: addressKey))
+        XCTAssertNil(defaults.object(forKey: updateKey))
+        XCTAssertNil(defaults.object(forKey: favouriteKey))
+        XCTAssertEqual(defaults.stringArray(forKey: otherFavouriteKey), ["dal"])
         XCTAssertEqual(defaults.dictionary(forKey: otherBasketKey)?["rice"] as? Int, 2)
         for key in [otherAddressKey, paymentKey, testOrderKey] {
             XCTAssertEqual(defaults.data(forKey: key), savedData)

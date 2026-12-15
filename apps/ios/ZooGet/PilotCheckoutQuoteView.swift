@@ -27,18 +27,23 @@ struct PilotCheckoutQuoteView: View {
     private var copy: PilotQuoteCopy { language.pilotQuoteCopy }
 
     var body: some View {
-        Section(copy.title) {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(copy.title, systemImage: "receipt")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            Divider()
             if let quote = state.quote {
-                LabeledContent(language.copy.subtotal, value: language.price(quote.merchandisePaise))
-                LabeledContent(copy.delivery, value: language.price(quote.deliveryFeePaise))
-                LabeledContent(copy.additionalTax, value: language.price(quote.additionalTaxPaise))
+                BasketAmount(title: language.copy.subtotal, value: language.price(quote.merchandisePaise))
+                BasketAmount(title: copy.delivery, value: language.price(quote.deliveryFeePaise))
+                BasketAmount(title: copy.additionalTax, value: language.price(quote.additionalTaxPaise))
                 if quote.includedTaxPaise > 0 {
-                    LabeledContent(copy.includedTax, value: language.price(quote.includedTaxPaise))
+                    BasketAmount(title: copy.includedTax, value: language.price(quote.includedTaxPaise))
                         .font(.footnote)
                         .foregroundStyle(Brand.muted)
                 }
-                LabeledContent(copy.total, value: language.price(quote.payablePaise))
-                    .font(.headline)
+                Divider()
+                BasketAmount(title: copy.total, value: language.price(quote.payablePaise))
+                    .font(.title3.bold())
                     .accessibilityIdentifier("pilot-quote-payable")
                 if quote.cancellationPolicyRevision != nil {
                     Text(language == .tamil
@@ -48,7 +53,7 @@ struct PilotCheckoutQuoteView: View {
                         .foregroundStyle(Brand.muted)
                 }
             } else {
-                LabeledContent(language.copy.subtotal, value: language.price(reservation.subtotalPaise))
+                BasketAmount(title: language.copy.subtotal, value: language.price(reservation.subtotalPaise))
             }
 
             switch state {
@@ -61,15 +66,19 @@ struct PilotCheckoutQuoteView: View {
                     action(copy.accept, accepting: quote, identifier: "accept-pilot-quote")
                 } else {
                     Label(copy.accepted, systemImage: "checkmark.circle")
+                        .font(.callout.weight(.semibold))
                         .accessibilityIdentifier("pilot-quote-accepted")
                     if model.canPayPilotQuote(quote) {
                         let payment = language.pilotRazorpayCheckoutCopy
-                        Button("\(payment.pay) \(language.price(quote.payablePaise))") {
+                        Text(payment.note).font(.footnote).foregroundStyle(Brand.muted)
+                        Button {
                             Task { await model.payWithRazorpay(acceptedQuote: quote) }
+                        } label: {
+                            Label("\(payment.pay) \(language.price(quote.payablePaise))", systemImage: "lock.fill")
+                                .frame(maxWidth: .infinity, minHeight: 34)
                         }
                         .buttonStyle(Brand.Action())
                         .accessibilityIdentifier("pay-pilot-quote")
-                        Text(payment.note).font(.footnote).foregroundStyle(Brand.muted)
                     }
                 }
             case let .failed(quote):
@@ -82,14 +91,18 @@ struct PilotCheckoutQuoteView: View {
                 Text(copy.unavailable).font(.footnote).foregroundStyle(Brand.muted)
             }
         }
+        .font(.subheadline)
+        .basketPanel()
     }
 
     private func action(_ title: String, accepting quote: PilotCheckoutQuote? = nil, identifier: String) -> some View {
-        Button(title) {
+        Button {
             guard model.pilotQuoteScope == scope else { return }
             if case .working = state { return }
             state = .working(quote)
             Task { await review(accepting: quote) }
+        } label: {
+            Text(title).frame(maxWidth: .infinity, minHeight: 34)
         }
         .buttonStyle(Brand.Action())
         .disabled(model.account?.isBusy == true)

@@ -26,6 +26,8 @@ final class StorefrontModel {
     private var addressValidation: (sessionID: UUID, requestID: UUID)?
     private var previewLocationChecked = false
     private var savedBaskets: [String: [String: Int]] = [:]
+    private var readUpdateKeys: [String: Set<String>] = [:]
+    private var savedFavourites: [String: Set<String>] = [:]
     private var placingTestOrderFor: UUID?
     private var testOrderResult: (sessionID: UUID, state: StagingTestCheckoutState)?
     private let defaults: UserDefaults
@@ -92,11 +94,43 @@ final class StorefrontModel {
         let scope = Self.basketKey(for: ownerID, baseURL: client.baseURL)
         defaults.removeObject(forKey: scope)
         defaults.removeObject(forKey: "\(scope).delivery-address")
+        defaults.removeObject(forKey: "\(scope).favourites")
+        defaults.removeObject(forKey: "\(scope).read-updates")
+        readUpdateKeys.removeValue(forKey: scope)
+        savedFavourites.removeValue(forKey: scope)
         savedBaskets.removeValue(forKey: scope)
         locationCheck = nil
         addressValidation = nil
         checkout?.clearLocalState(for: ownerID)
         // Revocation can also happen without deletion. Keep payment attempts available for reconciliation.
+    }
+
+    // Only IDs persist on this device. Prices and availability always come from the catalog.
+    var favouriteIDs: Set<String> {
+        guard let basketKey else { return [] }
+        return savedFavourites[basketKey] ?? Set(defaults.stringArray(forKey: "\(basketKey).favourites") ?? [])
+    }
+
+    func toggleFavourite(_ product: Product) {
+        guard let basketKey, products.contains(where: { $0.id == product.id }) else { return }
+        var favourites = favouriteIDs
+        if !favourites.insert(product.id).inserted { favourites.remove(product.id) }
+        savedFavourites[basketKey] = favourites
+        defaults.set(favourites.sorted(), forKey: "\(basketKey).favourites")
+    }
+
+    // Only opaque fingerprints for the current set of updates are persisted, never message content.
+    var readOrderUpdates: Set<String> {
+        guard let basketKey else { return [] }
+        return readUpdateKeys[basketKey] ?? Set(defaults.stringArray(forKey: "\(basketKey).read-updates") ?? [])
+    }
+
+    func markOrderUpdatesRead(_ keys: Set<String>, visible: Set<String>) {
+        guard let basketKey, !keys.isEmpty else { return }
+        let read = readOrderUpdates.union(keys).intersection(visible)
+        guard read != readOrderUpdates else { return }
+        readUpdateKeys[basketKey] = read
+        defaults.set(read.sorted(), forKey: "\(basketKey).read-updates")
     }
 
     var quantities: [String: Int] {

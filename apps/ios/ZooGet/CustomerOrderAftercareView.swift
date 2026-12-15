@@ -6,6 +6,7 @@ struct CustomerOrderAftercareView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var state: ReceiptState = .loading
     @State private var category: CustomerOrderSupportCategory?
     @State private var isSubmitting = false
@@ -26,11 +27,17 @@ struct CustomerOrderAftercareView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         switch state {
                         case .loading:
-                            ProgressView(copy.loading)
+                            ProgressView(copy.loading).frame(maxWidth: .infinity, minHeight: 150)
                         case .unavailable:
                             Label(copy.unavailable, systemImage: "doc.text")
                         case .failed:
-                            Label(copy.loadFailed, systemImage: "wifi.exclamationmark")
+                            card {
+                                Label(copy.loadFailed, systemImage: "wifi.exclamationmark")
+                                Button(language.copy.retry) { Task { await load() } }
+                                    .buttonStyle(Brand.Action())
+                                    .disabled(busy)
+                                    .accessibilityIdentifier("retry-receipt")
+                            }
                         case let .loaded(receipt):
                             card { receiptContent(receipt) }
                             card { supportContent(receipt.tickets) }
@@ -64,6 +71,8 @@ struct CustomerOrderAftercareView: View {
         }
         .foregroundStyle(Brand.navy)
         .tint(Brand.navy)
+        .redacted(reason: scenePhase == .active ? [] : .placeholder)
+        .accessibilityHidden(scenePhase != .active)
         .interactiveDismissDisabled(isSubmitting)
         .task { await load() }
         .onChange(of: model.canAccess) { _, allowed in
@@ -75,12 +84,28 @@ struct CustomerOrderAftercareView: View {
     private func receiptContent(_ receipt: CustomerOrderReceipt) -> some View {
         let payment = receipt.pilotPayment
         let title = payment == nil ? copy.receipt : copy.paidReceipt
-        Text("\(title) #\(receipt.orderID.uuidString.prefix(8))")
-            .font(.headline)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier(payment == nil ? "staging-order-receipt" : "pilot-order-receipt")
-        Text(date(receipt.createdAt)).font(.footnote).foregroundStyle(Brand.muted)
-        Text(language.orderStatus(receipt.status)).font(.footnote.weight(.semibold))
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "doc.text")
+                .font(.headline)
+                .frame(width: 40, height: 40)
+                .foregroundStyle(Brand.navy)
+                .background(Brand.gold, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(title) #\(receipt.orderID.uuidString.prefix(8))")
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier(payment == nil ? "staging-order-receipt" : "pilot-order-receipt")
+                Text(date(receipt.createdAt)).font(.footnote)
+                Text(language.orderStatus(receipt.status)).font(.footnote.weight(.semibold))
+                    .foregroundStyle(Brand.goldWash)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(.white)
+        .background(Brand.navy, in: RoundedRectangle(cornerRadius: 14))
         if let notice = receipt.fulfillmentNotice {
             OrderFulfillmentNoticeBanner(notice: notice, language: language)
                 .accessibilityIdentifier("receipt-fulfillment-notice")
@@ -108,12 +133,17 @@ struct CustomerOrderAftercareView: View {
             LabeledContent(language.pilotQuoteCopy.additionalTax, value: language.price(payment.additionalTaxPaise))
                 .accessibilityIdentifier("receipt-additional-tax")
             LabeledContent(copy.totalPaid, value: language.price(payment.paidTotalPaise))
-                .fontWeight(.semibold)
+                .font(.headline.monospacedDigit())
+                .padding(12)
+                .background(Brand.goldWash, in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityIdentifier("receipt-paid-total")
         } else {
             LabeledContent(copy.orderValue, value: language.price(receipt.subtotalPaise))
                 .fontWeight(.semibold)
             LabeledContent(copy.realCharge, value: language.price(0))
+                .font(.headline.monospacedDigit())
+                .padding(12)
+                .background(Brand.goldWash, in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityIdentifier("receipt-real-charge")
         }
         if receipt.processedRefundPaise > 0 {
@@ -137,7 +167,9 @@ struct CustomerOrderAftercareView: View {
 
     @ViewBuilder
     private func supportContent(_ tickets: [CustomerOrderSupportTicket]) -> some View {
-        Text(copy.support).font(.headline).accessibilityAddTraits(.isHeader)
+        Label(copy.support, systemImage: "bubble.left.and.bubble.right.fill")
+            .font(.headline)
+            .accessibilityAddTraits(.isHeader)
         ForEach(tickets) { ticket in
             VStack(alignment: .leading, spacing: 4) {
                 LabeledContent(copy.category(ticket.category), value: ticket.status == .open ? copy.open : copy.resolved)
@@ -161,9 +193,11 @@ struct CustomerOrderAftercareView: View {
             }
             .accessibilityIdentifier("order-support-category")
             .disabled(busy)
-            Button(copy.send) {
+            Button {
                 guard let category else { return }
                 Task { await submit(category) }
+            } label: {
+                Text(copy.send).frame(maxWidth: .infinity)
             }
             .buttonStyle(Brand.Action())
             .disabled(busy || !canSubmit)
@@ -205,6 +239,12 @@ struct CustomerOrderAftercareView: View {
         do {
             let receipt = try await model.receipt(for: orderID)
             guard !Task.isCancelled, model.canAccess else { return }
+            // A support request may have reached the server before its response was lost.
+            // A refreshed ticket removes that category from the picker's available options.
+            if let category, receipt?.tickets.contains(where: { $0.category == category && $0.status == .open }) == true {
+                self.category = nil
+                supportError = nil
+            }
             state = receipt.map(ReceiptState.loaded) ?? .unavailable
         } catch let error as CustomerOrderAftercareError where error == .unavailable || error == .disabled {
             if !Task.isCancelled && model.canAccess { state = .unavailable }

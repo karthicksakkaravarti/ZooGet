@@ -45,7 +45,14 @@ For staging, pass `ZOOGET_SUPABASE_URL` and `ZOOGET_SUPABASE_PUBLISHABLE_KEY` as
 
 ## Verify the iPhone storefront
 
-Sign in to the staging build and choose the delivery address. Search or pick a category, then use **Add**, **−**, and **+** on a product card. Confirm that the basket count and item subtotal update together. Open the basket, check the address and quantities, and complete a Razorpay Test Mode order. Repeat shopping with the Tamil language toggle and check the layout at a larger Dynamic Type size.
+Install the customer build from **ZooGet Internal** in TestFlight and sign in to staging. Use the following checks on an iPhone. Record the build, iOS version, language, text size and result. Keep addresses, tokens and PINs out of screenshots and bug reports.
+
+1. Check the five tabs **Home**, **Categories**, **Search**, **Orders** and **Account**. Select the delivery area and drop-off address. Try search in English and Tamil, switch tabs and return. The query should survive the switch.
+2. Open a product, verify the pack and price, save a favourite and adjust the quantity. Check the floating basket count and subtotal. A savings banner should only appear with an eligible printed MRP above the selling price. Open the banner to verify the item.
+3. Relaunch the app and check the basket and favourites. Sign out and use a second test account. The first customer's items and updates must stay private. Check the Tamil layout at larger text sizes.
+4. Verify the address, quantities and **Test Mode** label before checking out. Confirm a ₹0 real charge and match the order in Hub Operations. If a response is interrupted, use the recovery action. Check for a single order and a single stock deduction.
+5. In **Orders**, open the bell, select an update and check the progress timeline. The inbox shows the latest order and refund changes when the app refreshes. Background push delivery is still pending. A verified time comes from the existing server target, without live rider GPS. A held, stale or unverified order must omit the time. Check that the PIN is hidden when leaving the order.
+6. Open **Receipt & support** and check payment, refund and support status. Use **Buy again** on a delivered order. Check the current pack, price and availability before adding quantities. No quantity, order or charge should be created merely by opening the sheet.
 
 In [Hub Operations](https://zoo-get.vercel.app/operations), open **Products**, edit the SKU, and enter a direct public HTTPS image link in **Product photo URL**. Use an approved photo of the exact item and save. Refresh the iPhone storefront to see the change. Clear the field to remove the catalog photo. The staging build includes illustrative photos for its four sample SKUs.
 

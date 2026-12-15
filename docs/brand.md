@@ -16,6 +16,16 @@ The Corner Store logo combines a location pin with a neighborhood shop. Use the 
 
 Use navy text on marigold buttons and cream text on navy panels. Keep status messages labeled so their meaning is available without relying on color. Keep the English and Tamil interface text as live text and reserve the exported wordmark for the brand name.
 
+## iPhone screens
+
+Use the native tab bar for primary destinations. Keep each destination's navigation and scroll position independent. Group related tasks in a sheet with a visible close action. Place the basket above the tabs so the count, subtotal and navigation stay within reach.
+
+Use the system typeface with Dynamic Type. Reserve heavy titles for screen headings and bold text for prices, quantities and the next action. Pair short Tamil or English labels with familiar SF Symbols. Use at least 44 points for touch targets, with meaningful VoiceOver names for icons. Let cards and controls stack at large sizes. Respect Reduce Motion.
+
+Use a cream canvas with 16 points of outer spacing, white cards, warm borders and corners of 16–24 points. Navy highlights the selected destination, delivery location, live order and basket. Use marigold for the primary action or a verified saving. A discount needs a higher verified printed price. Place photos on a neutral background and use a category icon when the exact photo is missing. Keep the pack size, cost and quantity controls adjacent.
+
+Use a written status and an icon for each order stage. Keep delivery PINs hidden until requested. Explain a failed or pending action in context, preserve recoverable work, and provide a safe way to try again. When a feature depends on an unavailable service, explain which information is missing. Never display invented delivery times, prices or earnings.
+
 ## Logo files
 
 | File | Use |
