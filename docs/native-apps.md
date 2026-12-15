@@ -1,19 +1,19 @@
 # ZooGet native apps
 
-ZooGet has five client targets. The native builds are being evaluated alongside Expo during the Ramanathapuram city-center pilot.
+Customers use one ZooGet app on their platform. Delivery partners use ZooGet Delivery. The [shared shopping UI plan](customer-ui-architecture.md) keeps the existing native applications as the hosts. Standalone Expo distribution is retired.
 
 | Target | Project | Distribution |
 | --- | --- | --- |
 | iOS customer | SwiftUI in `apps/ios` | iPhone simulator and internal TestFlight |
 | iOS delivery partner | SwiftUI in `apps/ios` | iPhone simulator and internal TestFlight |
-| Android customer | Kotlin and Jetpack Compose in `apps/android` | Android emulator for QA and Google Play internal testing for distribution |
-| Cross-platform customer | React Native and Expo in `apps/mobile` | Custom builds on Android emulator and iOS Simulator. iPhone distribution uses internal TestFlight. |
+| Android customer | Kotlin and Jetpack Compose in `apps/android` | Emulator QA only. Google Play is on hold. |
+| Embedded shopping UI | React Native components in `apps/mobile` | Categories in ZooGet Internal customer Build 22. Uses the existing customer installer. |
 | Web storefront and staff dashboard | Next.js in `apps/web` | Vercel, with staff operations at `/operations` |
 
 ## Pilot phases
 
 1. Verify the native storefronts with the sample catalog. Check English and Tamil, search and categories, basket quantities, and persistence after relaunch.
-2. Install the native iOS beta from internal TestFlight and the Android beta from the Google Play internal testing track after it is available. Compare the same tasks in all three mobile implementations on real devices.
+2. Install the customer and rider iPhone betas from their respective internal TestFlight groups. On customer Build 22, compare the embedded **Categories** cards with **Home**. Follow the [hybrid test steps](customer-ui-architecture.md#testing-build-22). Use the Android emulator while Google Play is on hold.
 3. Configure the native apps with the existing Supabase staging project's URL and publishable key. Verify catalog permissions and delivery coverage for the approved city-center polygon.
 4. Verify native sign-in and checkout stock reservations on both platforms, including retry, release, and expiry.
 5. Verify order history, delivery tracking, and the delivery partner handoff with a no-charge iPhone order. Then complete a Razorpay Test Mode payment on the staging web storefront and verify that the same test order appears in the customer app and Hub Operations. [Sandbox checkout setup](../README.md#sandbox-checkout-and-orders)
@@ -62,7 +62,9 @@ Open an unconfigured Android debug build on an emulator to use the sample catalo
 
 In the configured staging build, sign in and select the delivery bar. Verify the drop-off using precise location, add an address, and check that the basket opens with the same address. Verify that the catalog displays the approved product photo from Hub Operations. Unavailable photos show a placeholder or an illustrative image for the matching staging sample SKU. The app reads catalog photos through `storefront_catalog_v2` and uses the older catalog response when the v2 function is absent.
 
-## Verify Expo checkout and payment recovery
+## Legacy Expo regression reference
+
+These checks are retained for comparison while components move into the native hosts. They do not describe a shipping app. The embedded catalog has no payment SDK or sign-in flow of its own.
 
 Use the **ZooGet Expo** comparison app with bundle ID `app.zooget.customer.expo`. For Android, use Node 24, the Android SDK and NDK versions declared by React Native, and the existing emulator. Set the exact staging Supabase URL and publishable key in `apps/mobile/.env.local`. Enable `EXPO_PUBLIC_ENABLE_STAGING_EMAIL_SIGN_IN=1`, `EXPO_PUBLIC_ENABLE_DELIVERY_ADDRESS=1`, and `EXPO_PUBLIC_ENABLE_STAGING_RAZORPAY_CHECKOUT=1`. From `apps/mobile`, run `pnpm exec expo run:android` to generate and launch the custom build. This build includes the native Razorpay module. [Expo development builds](https://docs.expo.dev/develop/development-builds/introduction/) [Razorpay React Native SDK](https://github.com/razorpay/react-native-razorpay)
 
@@ -70,7 +72,7 @@ Use the **ZooGet Expo** comparison app with bundle ID `app.zooget.customer.expo`
 2. Select **Pay in Test Mode**. Close the app while the Razorpay checkout is open. Reopen ZooGet Expo, open **Basket**, and select **Check payment status**, then **Resume test payment**. Verify the same staged reservation and Razorpay order. The account session is stored in SecureStore. The saved checkout holds the original reservation, amount, expiry, and item quantities.
 3. Use a Razorpay supported test payment method and select **Success** on the demo bank page. Verify one test capture, one order, one stock deduction, and a ₹0 real charge. In **Orders** and Hub Operations, match the order reference and original address. [Razorpay test payment details](https://razorpay.com/docs/payments/payments/test-card-details)
 
-Configure a separate App Store Connect record and internal TestFlight group before distributing the Expo comparison on an iPhone. Physical UPI app handoff remains part of an approved rollout rehearsal.
+Physical UPI app handoff belongs to an approved native rollout rehearsal.
 
 On Android, the staging address check requires precise permission and a recent position fix. Expo falls back to the Android framework provider on devices without Google Play services. [Expo location providers](https://docs.expo.dev/versions/v58.0.0/sdk/location-next/)
 
@@ -181,7 +183,7 @@ Set `ZOOGET_ENABLE_STAGING_RAZORPAY_CHECKOUT=1` and `ZOOGET_ENABLE_STAGING_EMAIL
 
 ## Verify delivery address and handoff
 
-Use customer iOS **0.1.0 (21)**, **ZooGet Delivery 0.1.0 (5)**, and [Hub Operations](https://zoo-get.vercel.app/operations) on staging. Install both apps through their internal TestFlight groups. Use synthetic details for these checks.
+Use customer iOS **0.1.0 (22)**, **ZooGet Delivery 0.1.0 (5)**, and [Hub Operations](https://zoo-get.vercel.app/operations) on staging. Install both apps through their internal TestFlight groups. Use synthetic details for these checks.
 
 1. In **Home → Set location**, select **Use current location** or **Add new address**. You can also search for an area or street. Expand the map and move it under the pin. Enter a house number and street and a nearby landmark. Pick **Home**, **Work** or **Other** and tap **Confirm delivery address**. The server checks the pin before enabling checkout.
 2. Add an in-stock item, hold the basket, and complete a [Razorpay Test Mode payment](#pay-for-a-staging-order-on-iphone). Verify the address and landmark in the order details. Change the saved address after checkout and verify the placed order keeps its original address.
@@ -270,21 +272,17 @@ The customer app uses `app.zooget.customer` and the **ZooGet Internal** group. *
 
 For each internal iOS beta, archive with the authorized Apple Developer team and upload a new build number to the matching App Store Connect record. Verify the processed build in the matching internal group.
 
-For the Razorpay customer beta, upload Build 8 using **TestFlight Internal Only** and verify **ZooGet Internal** is the only assigned group.
+For each customer beta, upload the verified archive using **TestFlight Internal Only** and verify **ZooGet Internal** is the only assigned group.
 
 For the customer app, set `ZOOGET_ASC_KEY_ID` and `ZOOGET_ASC_KEY_PATH` to use an Apple API key with ZooGet build management access. Keep the private `.p8` file outside the repository. A team key also requires `ZOOGET_ASC_ISSUER_ID`. After Apple finishes processing, run the assignment command with the uploaded version and build number. It adds the customer build and reads back the group membership.
 
 ```sh
-node scripts/assign-testflight-build.mjs 0.1.0 8
+node scripts/assign-testflight-build.mjs 0.1.0 22
 ```
 
 For manual assignment, open **ZooGet Internal → Builds**, select **+**, choose the processed build, and verify it appears in the group. [ZooGet Internal builds](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6845697701/testflight/groups/b68207ee-9090-4933-9f4d-60ff77764e45/builds)
 
-For **ZooGet Expo**, use Node 24 and run `pnpm install --frozen-lockfile` from the repository root. Set the staging values and checkout flags described above in `apps/mobile/.env.local`. From `apps/mobile`, run `pnpm exec expo prebuild --platform ios --no-install`, then run `pod install` in `apps/mobile/ios`. Open `ZooGetExpo.xcworkspace` and archive the `ZooGetExpo` Release scheme for a generic iOS device with the authorized team. Verify version `0.1.0 (1)` and bundle ID `app.zooget.customer.expo` for the first candidate.
-
-In Organizer, choose **TestFlight Internal Only**. Use the separate **ZooGet Expo** App Store Connect record and verify that the processed build belongs to its intended internal group. [Apple distribution documentation](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases) · [Internal tester setup](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers)
-
-Check the archived Expo app's `Info.plist` for `NSPhotoLibraryUsageDescription` and `NSPhotoLibraryAddUsageDescription`. The Expo file system and Razorpay frameworks link Photos APIs. The descriptions cover the optional payment-image save in Razorpay checkout. [Apple Photos purpose strings](https://developer.apple.com/documentation/bundleresources/information-property-list/nsphotolibraryusagedescription)
+Retain the historical Expo sources and tests for migration. Do not issue separate Expo archives, TestFlight invitations or store builds. Validate shared browsing inside the existing customer host.
 
 Distribute Android pilot builds through the Google Play internal testing track once the ZooGet developer account and app signing are available. Use the emulator for local debug APK checks. [Google Play internal testing](https://support.google.com/googleplay/android-developer/answer/9845334)
 

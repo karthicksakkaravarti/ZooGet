@@ -1,17 +1,8 @@
-import { brandColors } from '@zooget/core';
 import { StyleSheet } from 'react-native';
 
-export const colors = {
-  background: brandColors.cream,
-  surface: brandColors.paper,
-  ink: brandColors.navy,
-  muted: brandColors.muted,
-  accent: brandColors.marigold,
-  pale: brandColors.goldWash,
-  border: brandColors.line,
-  inputBorder: '#8E826E',
-  alert: '#8F3827',
-};
+import { tokens } from './tokens';
+
+export const colors = tokens.colors;
 
 export const common = StyleSheet.create({
   title: { color: colors.ink, fontSize: 23, fontWeight: '800' },
@@ -22,7 +13,7 @@ export const common = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 12,
+    borderRadius: tokens.radius.button,
     borderWidth: 1,
     borderColor: colors.inputBorder,
     backgroundColor: colors.surface,
@@ -36,9 +27,9 @@ export const common = StyleSheet.create({
     backgroundColor: colors.accent,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 12,
+    borderRadius: tokens.radius.button,
   },
-  buttonText: { color: colors.ink, fontSize: 15, fontWeight: '800', textAlign: 'center' },
+  buttonText: { color: colors.ink, ...tokens.typography.action, textAlign: 'center' },
   quietButton: { minHeight: 44, justifyContent: 'center', paddingVertical: 8 },
   quietButtonText: { color: colors.ink, fontSize: 15, fontWeight: '700' },
   disabled: { opacity: 0.5 },

@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
-import { type CatalogProduct, type DeliveryAddress, type Language, catalogPackCopy, filterCatalogProducts, formatPrice, lotDateCopy, pilotCheckoutQuoteCopy, sampleCatalog } from '@zooget/core';
+import { type CatalogProduct, type DeliveryAddress, type Language, filterCatalogProducts, pilotCheckoutQuoteCopy, sampleCatalog } from '@zooget/core';
 import * as Location from 'expo-location';
 import { Location as AndroidLocation, LocationProfile } from 'expo-location/next';
 import { StatusBar } from 'expo-status-bar';
@@ -16,13 +16,14 @@ import {
   Text,
   TextInput,
   View,
-  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { AccountSheet, CustomerSignIn, type AccountDeletionAction } from './AccountSheet';
 import { BasketSheet } from './BasketSheet';
 import { OrdersSheet } from './OrdersSheet';
+import { changeBasketQuantity, type QuantityDelta } from './catalog/catalogModel';
+import { ProductSection } from './catalog/ProductSection';
 import { copy } from './copy';
 import { checkoutCopy } from './checkoutCopy';
 import { hasConfirmedCustomerPhone, openPilotAccountDeletionPage, stagingDeletionOwner } from './customerAuth';
@@ -48,10 +49,6 @@ type LocationStatus =
   | 'locationIn'
   | 'locationOut'
   | 'locationError';
-
-function productName(product: CatalogProduct, language: Language) {
-  return language === 'ta' ? product.nameTa : product.nameEn;
-}
 
 function initialCatalog(): Catalog {
   if (services.kind === 'preview') return { status: 'ready', products: sampleCatalog };
@@ -88,7 +85,6 @@ type StorefrontProps = {
 function Storefront({ language, session, onChangeLanguage, accountDeletion, accountRecovery }: StorefrontProps) {
   const [category, setCategory] = useState<Category>('all');
   const [search, setSearch] = useState('');
-  const [expandedPackProduct, setExpandedPackProduct] = useState<string | null>(null);
   const [location, setLocation] = useState<LocationStatus>('idle');
   const [verifiedLocation, setVerifiedLocation] = useState<VerifiedLocation | null>(null);
   const [deliveryAddress, setDeliveryAddress] = useState<DeliveryAddress | null>(null);
@@ -101,11 +97,7 @@ function Storefront({ language, session, onChangeLanguage, accountDeletion, acco
   const addressEnabled = services.kind === 'connected' && services.deliveryAddressEnabled;
   const pilotQuoteEnabled = services.kind === 'connected' && services.pilotCheckoutQuoteEnabled;
 
-  const { width, fontScale } = useWindowDimensions();
-  const singleColumn = width < 350 || fontScale > 1.35;
   const t = copy[language];
-  const packCopy = catalogPackCopy[language];
-  const dates = lotDateCopy[language];
 
   useEffect(() => {
     if (services.kind !== 'connected') return;
@@ -201,18 +193,10 @@ function Storefront({ language, session, onChangeLanguage, accountDeletion, acco
     }
   }
 
-  function changeQuantity(id: string, change: number) {
+  function changeQuantity(id: string, change: QuantityDelta) {
     if (locked) return;
     payment.resetResult();
-    setBasket((current) => {
-      const quantity = Math.max(0, Math.min(99, (current[id] ?? 0) + change));
-      if (!quantity) {
-        const next = { ...current };
-        delete next[id];
-        return next;
-      }
-      return { ...current, [id]: quantity };
-    });
+    setBasket(current => changeBasketQuantity(current, id, change, locked));
   }
 
   function renderCatalog() {
@@ -237,70 +221,17 @@ function Storefront({ language, session, onChangeLanguage, accountDeletion, acco
         </View>
       );
     }
-    if (!products.length) return <Text style={common.muted}>{t.emptyCatalog}</Text>;
-    if (!visibleProducts.length) return <Text style={common.muted}>{t.emptySearch}</Text>;
 
     return (
-      <View style={styles.grid}>
-        {visibleProducts.map((product) => {
-          const name = productName(product, language);
-          const quantity = basket[product.id] ?? 0;
-          const label = language === 'ta' ? product.labelTa : product.labelEn;
-          const expanded = expandedPackProduct === product.id;
-          return (
-            <View key={product.id} style={[styles.card, singleColumn && styles.fullWidthCard]}>
-              <Text style={styles.categoryText}>{t.category[product.category]}</Text>
-              <View style={styles.productDetails}>
-                <Text style={styles.productName}>{name}</Text>
-                <Text style={common.muted}>{product.packSize}</Text>
-              </View>
-              {(product.printedExpiry || product.printedBestBefore) && (
-                <View style={styles.lotDates}>
-                  {product.expiryKind && product.printedExpiry && (
-                    <Text style={styles.lotDate} accessibilityLanguage={language}>
-                      <Text style={styles.lotDateLabel}>{dates[product.expiryKind]}</Text> {product.printedExpiry}
-                    </Text>
-                  )}
-                  {product.printedBestBefore && (
-                    <Text style={styles.lotDate} accessibilityLanguage={language}>
-                      <Text style={styles.lotDateLabel}>{dates.bestBefore}</Text> {product.printedBestBefore}
-                    </Text>
-                  )}
-                </View>
-              )}
-              <View>
-                <Text style={styles.price}>{formatPrice(product.pricePaise, language)}</Text>
-                {product.printedMrpPaise !== undefined && (
-                  <Text style={styles.printedMrp}>{packCopy.printedMrp} {formatPrice(product.printedMrpPaise, language)}</Text>
-                )}
-              </View>
-              {label && (
-                <View>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={packCopy.detailsFor(name)}
-                    accessibilityState={{ expanded }}
-                    onPress={() => setExpandedPackProduct(current => current === product.id ? null : product.id)}
-                    style={common.quietButton}
-                  >
-                    <Text style={styles.packDetailsButton}>{packCopy.details}</Text>
-                  </Pressable>
-                  {expanded && <Text accessibilityLanguage={language} style={common.muted}>{label}</Text>}
-                </View>
-              )}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${t.add} ${name}`}
-                disabled={quantity === 99 || locked}
-                onPress={() => changeQuantity(product.id, 1)}
-                style={[common.button, styles.addButton, (quantity === 99 || locked) && common.disabled]}
-              >
-                <Text style={common.buttonText}>{quantity ? `${t.add} (${quantity})` : t.add}</Text>
-              </Pressable>
-            </View>
-          );
-        })}
-      </View>
+      <ProductSection
+        products={visibleProducts}
+        quantities={basket}
+        language={language}
+        locked={locked}
+        onQuantityChange={changeQuantity}
+        emptyMessage={products.length ? t.emptySearch : t.emptyCatalog}
+        allowSampleArt={services.kind === 'preview' || (services.kind === 'connected' && services.isStaging)}
+      />
     );
   }
 
@@ -564,27 +495,6 @@ const styles = StyleSheet.create({
   selectedChip: { borderColor: colors.ink, backgroundColor: colors.ink },
   chipText: { color: colors.ink, fontSize: 14, fontWeight: '600' },
   selectedChipText: { color: colors.surface },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 },
-  card: {
-    width: '48%',
-    gap: 8,
-    padding: 12,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 16,
-  },
-  fullWidthCard: { width: '100%' },
-  categoryText: { color: colors.muted, fontSize: 12, fontWeight: '700' },
-  productDetails: { flex: 1, gap: 2 },
-  productName: { color: colors.ink, fontSize: 16, fontWeight: '700' },
-  price: { color: colors.ink, fontSize: 16, fontWeight: '800' },
-  printedMrp: { color: colors.muted, fontSize: 13, lineHeight: 18 },
-  lotDates: { rowGap: 3 },
-  lotDate: { color: colors.ink, fontSize: 13, lineHeight: 18 },
-  lotDateLabel: { fontWeight: '700' },
-  packDetailsButton: { color: colors.ink, fontSize: 14, fontWeight: '700', textDecorationLine: 'underline' },
-  addButton: { backgroundColor: colors.pale },
   catalogError: { alignItems: 'flex-start' },
   basketBar: {
     width: '100%',

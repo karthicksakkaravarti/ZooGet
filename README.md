@@ -1,10 +1,14 @@
 # ZooGet
 
-ZooGet is a grocery delivery app for the Ramanathapuram city-center pilot. The workspace contains a Next.js storefront and staff dashboard, separate native iOS customer and delivery apps, a native Android customer app and an Expo customer app. The clients use the same Supabase backend.
+ZooGet is a grocery delivery app for the Ramanathapuram city-center pilot. The workspace contains a Next.js storefront and staff dashboard, separate native iOS customer and delivery apps, a native Android customer app and a React Native product grid embedded in the internal iOS customer build. Standalone Expo distribution is retired. The clients use the same Supabase backend.
 
 [Brand guide and logo downloads](docs/brand.md)
 
 [Native app testing and release plan](docs/native-apps.md)
+
+[Customer UI architecture and internal iOS catalog test](docs/customer-ui-architecture.md)
+
+[Saved places and coverage checks](docs/native-apps.md#change-delivery-location) covers the iPhone location sheet, delivery area recovery and checkout address protection.
 
 [Delivery partner and dispatcher walkthrough](docs/native-apps.md#internal-staging-walkthrough) covers availability, pickup, issue reports and PIN recovery. The [staging workspace](supabase/migrations/20261210004570_staging_delivery_workspace.sql) is restricted to active riders and dispatchers. The [session checks](supabase/migrations/20261210004580_fulfillment_session_guards.sql) also protect queue reads and fulfillment writes after sign-out. On a transient database conflict, retry the same request ID.
 
@@ -19,7 +23,7 @@ pnpm install --frozen-lockfile
 pnpm dev:web
 ```
 
-Open `http://localhost:3000`. Run `pnpm dev:mobile` in a separate terminal to start Expo. Use an SDK-compatible development build or Expo client on a phone or simulator. The Expo server can share the local preview with a phone on the same network.
+Open `http://localhost:3000`. The legacy Expo harness remains available for local component regression checks with `pnpm dev:mobile`. Use an SDK-compatible development build or Expo client on a phone or simulator. The Expo server can share the local preview with a phone on the same network.
 
 With no Supabase configuration, the apps show a sample catalog and let you preview the basket. Checkout and payments are inactive. With Supabase connected, the storefront reads from the staging data. Hosted delivery eligibility stays closed until operations supplies and approves the tested city-center polygon.
 
@@ -430,7 +434,7 @@ On the ZooGet staging web deployment, set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBL
 
 1. Open **Catalog**, add a product with its English and Tamil names, unit, price in rupees, and on-hand stock, then mark it visible.
 2. Open **Delivery area**. Draw the approved city-center boundary by selecting its corners, or enter the coordinates directly. Save it as a draft, review the outline, and enable delivery when the boundary is approved.
-3. Check an inside and an outside location in the portal. Reopen the ZooGet staging app and use **Check my location** to verify coverage on the phone. The app reads the same catalog and delivery area from Supabase.
+3. Check an inside and an outside location in the portal. Reopen the ZooGet staging app and use **Home → Set location** on customer iOS build 21 or later, or **Check my location** on earlier versions. The app reads the same catalog and delivery area from Supabase.
 
 Checkout has its own hub setting. An existing active area installed outside the portal stays in use until a database operator reviews and migrates it. The portal preserves stock held by active baskets when saving inventory changes.
 
@@ -462,4 +466,4 @@ Apply migrations `20261210004300` and `20261210004310` together before publishin
 
 ## Deploy the web app on Vercel
 
-Import the GitHub repository, select **Next.js**, and set the **Root Directory** to `apps/web`. Keep **Include files outside the root directory in the Build Step** enabled for the shared workspace package. Use Node.js 24.x and the detected pnpm lockfile. Set both `NEXT_PUBLIC_SUPABASE_*` values for the preview environment when staging is ready, then redeploy to bake them into the browser build. Vercel hosts the web storefront. Expo builds the Android and iOS clients.
+Import the GitHub repository, select **Next.js**, and set the **Root Directory** to `apps/web`. Keep **Include files outside the root directory in the Build Step** enabled for the shared workspace package. Use Node.js 24.x and the detected pnpm lockfile. Set both `NEXT_PUBLIC_SUPABASE_*` values for the preview environment when staging is ready, then redeploy to bake them into the browser build. Vercel hosts the web storefront. The native clients retain their existing app identities.

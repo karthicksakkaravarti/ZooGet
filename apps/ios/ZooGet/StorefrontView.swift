@@ -22,6 +22,9 @@ struct StorefrontView: View {
     @State private var deliveryAddressPresented = false
     @State private var outsideDeliveryArea = false
     @State private var packDetailsProduct: Product?
+    #if ZOOGET_CATALOG_PILOT
+    @State private var useNativeCatalog = false
+    #endif
 
     private var labels: StorefrontCopy { language.copy }
 
@@ -37,7 +40,7 @@ struct StorefrontView: View {
             home
                 .tabItem { Label(english ? "Home" : "முகப்பு", systemImage: "house.fill") }
                 .tag(StoreTab.home)
-            categories
+            categoryDestination
                 .tabItem { Label(categoriesTitle, systemImage: "square.grid.2x2.fill") }
                 .tag(StoreTab.categories)
             searchPage
@@ -247,6 +250,40 @@ struct StorefrontView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(favouritesTitle)
         .accessibilityIdentifier("open-favourites")
+    }
+
+    @ViewBuilder
+    private var categoryDestination: some View {
+        #if ZOOGET_CATALOG_PILOT
+        if tab == .categories, !useNativeCatalog, !model.products.isEmpty,
+           !model.catalogRefreshFailed, !typeSize.isAccessibilitySize,
+           model.products.count <= EmbeddedCatalog.maxCatalogSize {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    pageHeading(categoriesTitle)
+                    Spacer()
+                    languageButton
+                    favouriteShortcut
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                categoryTiles(onHome: false).padding(.horizontal, 16)
+                EmbeddedCatalog(model: model, language: language, category: category,
+                                active: scenePhase == .active && !basketPresented && !favouritesPresented
+                                    && packDetailsProduct == nil && !deliveryAddressPresented,
+                                onDetails: { packDetailsProduct = $0 },
+                                fallback: { useNativeCatalog = true })
+            }
+            .background(Brand.cream)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if showBasket { basketBar }
+            }
+        } else {
+            categories
+        }
+        #else
+        categories
+        #endif
     }
 
     private var categories: some View {
