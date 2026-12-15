@@ -11,9 +11,14 @@ $$;
 
 create function pg_temp.hub() returns text language sql immutable as $$ select 'ramanathapuram-city-center' $$;
 
-insert into auth.users (id, phone, phone_confirmed_at)
-select pg_temp.id(n), '917' || lpad(n::text, 9, '0'), statement_timestamp() - interval '1 day'
-from generate_series(1, 8) n;
+with fixture_users as (
+  insert into auth.users (id, phone, phone_confirmed_at)
+  select pg_temp.id(n), '917' || lpad(n::text, 9, '0'), statement_timestamp() - interval '1 day'
+  from generate_series(1, 8) n
+  returning id
+)
+insert into auth.sessions (id, user_id, created_at, updated_at)
+select id, id, now(), now() from fixture_users;
 
 insert into zooget_private.hubs (slug, city_slug, name_en, name_ta)
 values ('other-count-hub', 'ramanathapuram', 'Other count hub', 'மற்றொரு மையம்');
@@ -230,6 +235,8 @@ set local request.jwt.claim.sub = '45300000-0000-4000-8000-000000000004';
 select throws_ok($$select pg_temp.approve('count_with_hold',79)$$, 'P0001', 'stale_cycle_count',
   'A released hold invalidates the exact approval allocation snapshot');
 set local request.jwt.claim.sub = '45300000-0000-4000-8000-000000000002';
+select set_config('request.jwt.claims', (coalesce(auth.jwt(), '{}'::jsonb) ||
+  jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid()))::text, true);
 select pg_temp.save_preview('before_pick',13);
 insert into snapshots values ('count_before_pick',pg_temp.report('before_pick',13,9,56));
 select status from public.advance_order_fulfillment_v1(

@@ -43,7 +43,12 @@ select ok((select relrowsecurity from pg_class where oid = 'zooget_private.deliv
   and not has_table_privilege('service_role', 'zooget_private.delivery_reassignment_requests', 'DELETE'),
   'Reassignment audit has RLS and no direct caller access');
 
-insert into auth.users (id) select pg_temp.reassignment_user(n) from generate_series(1, 10) n;
+with fixture_users as (
+  insert into auth.users (id) select pg_temp.reassignment_user(n) from generate_series(1, 10) n
+  returning id
+)
+insert into auth.sessions (id, user_id, created_at, updated_at)
+select id, id, now(), now() from fixture_users;
 insert into zooget_private.hubs (slug, city_slug, name_en, name_ta)
 values ('reassignment-other-hub', 'ramanathapuram', 'Other hub', 'மற்றவை');
 
@@ -142,20 +147,25 @@ select throws_ok($$select pg_temp.reassign(1,3,4,1,'Partner unavailable')$$,
 reset role;
 set local role authenticated;
 set local request.jwt.claim.sub = '19000000-0000-4000-8000-000000000008';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select throws_ok($$select pg_temp.reassign(1,3,4,1,'Partner unavailable')$$,
   'P0001', 'forbidden', 'The order owner cannot reassign the delivery');
 set local request.jwt.claim.sub = '19000000-0000-4000-8000-000000000001';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select throws_ok($$select pg_temp.reassign(1,3,4,1,'Partner unavailable')$$,
   'P0001', 'forbidden', 'An admin without dispatcher membership cannot reassign');
 set local request.jwt.claim.sub = '19000000-0000-4000-8000-000000000010';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select throws_ok($$select pg_temp.reassign(1,3,4,1,'Partner unavailable')$$,
   'P0001', 'forbidden', 'An inactive dispatcher cannot reassign');
 set local request.jwt.claim.sub = '19000000-0000-4000-8000-000000000007';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select throws_ok($$select pg_temp.reassign(1,3,4,1,'Partner unavailable')$$,
   'P0001', 'forbidden', 'Other hub dispatcher cannot reassign a city-center order');
 select throws_ok($$select pg_temp.reassign(8,3,5,1,'Partner unavailable')$$,
   'P0001', 'forbidden', 'This staging transition is unavailable at another hub');
 set local request.jwt.claim.sub = '19000000-0000-4000-8000-000000000002';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select throws_ok($$select pg_temp.reassign(3,3,4,1,'Partner unavailable')$$,
   'P0001', 'forbidden', 'Live order is outside the staging transition');
 select throws_ok($$select pg_temp.reassign(4,3,4,1,'Partner unavailable')$$,
@@ -185,6 +195,7 @@ insert into reassignment_results values ('initial', pg_temp.reassign(1,3,4,1,'  
 set local request.jwt.claim.sub = '19000000-0000-4000-8000-000000000008';
 insert into reassignment_results values ('PIN before retry', to_jsonb(public.get_order_delivery_pin_v1(pg_temp.reassignment_order(1))));
 set local request.jwt.claim.sub = '19000000-0000-4000-8000-000000000002';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is(pg_temp.reassign(1,3,4,1,'Partner unavailable'),
   (select value from reassignment_results where label = 'initial'), 'An identical normalized retry replays its original response');
 select throws_ok($$select pg_temp.reassign(1,3,4,1,'Different reason')$$,
@@ -227,12 +238,14 @@ select isnt((select value #>> '{}' from reassignment_results where label = 'new 
   'The customer reads the rotated PIN from the existing native API');
 
 set local request.jwt.claim.sub = '19000000-0000-4000-8000-000000000003';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is(pg_temp.reassignment_queue(pg_temp.reassignment_order(1)), null, 'Prior rider no longer sees the assignment');
 select throws_ok($$select * from public.advance_order_fulfillment_v1(pg_temp.reassignment_order(1), 'deliver',
   pg_temp.reassignment_request(20), null, (select value #>> '{}' from reassignment_results where label = 'new PIN'))$$,
   'P0001', 'forbidden', 'Prior rider cannot complete handoff even with the new PIN');
 
 set local request.jwt.claim.sub = '19000000-0000-4000-8000-000000000004';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is(pg_temp.reassignment_queue(pg_temp.reassignment_order(1))->'delivery_address',
   '{"address_line":"Fixture Address","landmark":"Fixture Landmark"}'::jsonb, 'Replacement receives the existing drop-off');
 select is((select error_code from public.advance_order_fulfillment_v1(pg_temp.reassignment_order(1), 'deliver',
@@ -242,6 +255,7 @@ select is((select status from public.advance_order_fulfillment_v1(pg_temp.reassi
   'delivered', 'Replacement can complete handoff with the rotated PIN');
 
 set local request.jwt.claim.sub = '19000000-0000-4000-8000-000000000002';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is(pg_temp.reassign(1,3,4,1,'Partner unavailable'), (select value from reassignment_results where label = 'initial'),
   'Retry after delivery returns the original response without changing the terminal order');
 reset role;

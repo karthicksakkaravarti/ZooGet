@@ -22,9 +22,14 @@ select throws_ok($$select * from public.pilot_safety_order_cancellation_v2(
   pg_temp.held_id(2), pg_temp.held_id(99), 'status')$$, 'P0001', 'cancellation_disabled',
   'The extended writer stays off in an undesignated database');
 
-insert into auth.users (id, phone, phone_confirmed_at)
-select pg_temp.held_id(n), '916' || lpad(n::text, 9, '0'), statement_timestamp() - interval '1 day'
-from generate_series(1, 5) n;
+with fixture_users as (
+  insert into auth.users (id, phone, phone_confirmed_at)
+  select pg_temp.held_id(n), '916' || lpad(n::text, 9, '0'), statement_timestamp() - interval '1 day'
+  from generate_series(1, 5) n
+  returning id
+)
+insert into auth.sessions (id, user_id, created_at, updated_at)
+select id, id, now(), now() from fixture_users;
 insert into zooget_private.hubs (slug, city_slug, name_en, name_ta)
 values ('other-safety-hub', 'ramanathapuram', 'Other safety hub', 'மற்றொரு மையம்');
 insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, active, display_name) values
@@ -129,6 +134,8 @@ $$;
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.held_id(3)::text, true);
+select set_config('request.jwt.claims', (coalesce(auth.jwt(), '{}'::jsonb) ||
+  jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid()))::text, true);
 select is(pg_temp.held_transition('Picking', 'start_picking'), 'picking', 'The stock-review fixture enters picking');
 select * from public.report_pilot_stock_discrepancy_v1(pg_temp.held_order('Picking'), pg_temp.held_id(11), 1, pg_temp.held_id(31));
 select is(pg_temp.held_transition('RecallOnly', 'start_picking'), 'picking', 'The undated recall fixture enters picking');
@@ -152,6 +159,8 @@ begin
       v_pin := public.get_order_delivery_pin_v1(pg_temp.held_order(v_label));
       if (v_pin ~ '^[0-9]{6}$') is not true then raise exception 'Fixture PIN missing'; end if;
       perform set_config('request.jwt.claim.sub', pg_temp.held_id(3)::text, true);
+  perform set_config('request.jwt.claims', (coalesce(auth.jwt(), '{}'::jsonb) ||
+    jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid()))::text, true);
       if v_label = 'Delivered' then
         perform pg_temp.held_transition(v_label, 'deliver', null, v_pin);
       end if;

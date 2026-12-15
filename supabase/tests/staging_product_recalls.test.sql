@@ -28,7 +28,12 @@ returns uuid language sql immutable as $$
   select '2a000000-0000-4000-8000-000000000001'::uuid
 $$;
 
-insert into auth.users (id) select pg_temp.recall_user(n) from generate_series(1, 12) as s(n);
+with fixture_users as (
+  insert into auth.users (id) select pg_temp.recall_user(n) from generate_series(1, 12) as s(n)
+  returning id
+)
+insert into auth.sessions (id, user_id, created_at, updated_at)
+select id, id, now(), now() from fixture_users;
 insert into zooget_private.staging_checkout_testers (user_id)
 select pg_temp.recall_user(n) from generate_series(4, 10) as s(n);
 insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, active, display_name)
@@ -130,6 +135,7 @@ select is(pg_temp.recall_edit(0, false)->>'enabled', 'false', 'Admin disables th
 select throws_ok($$select pg_temp.recall_receive('Lot-A')$$, 'P0001', 'lot_not_eligible',
   'Cannot attach a lot to an existing nonterminal untraced order');
 set local request.jwt.claim.sub = '1a000000-0000-4000-8000-000000000002';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is(pg_temp.recall_queue('Legacy')->'trace_lots', '[]'::jsonb, 'Legacy order keeps its untraced inventory');
 select is(pg_temp.recall_action('Legacy', 'start_picking'), 'picking', 'Ordinary picking continues');
 select is(pg_temp.recall_action('Legacy', 'pack'), 'packed', 'Ordinary packing does not require a lot');
@@ -164,6 +170,7 @@ reset role;
 select pg_temp.make_recall_order('Control', 5);
 set local role authenticated;
 set local request.jwt.claim.sub = '1a000000-0000-4000-8000-000000000002';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is(pg_temp.recall_action('Control', 'start_picking'), 'picking', 'Tracked order can enter Picking');
 select ok(pg_temp.recall_queue('Control')->'trace_lots' = jsonb_build_array(jsonb_build_object(
     'product_id', pg_temp.recall_product(), 'lot_code', 'Lot-A', 'quantity', 1, 'pick_verified', false))
@@ -211,6 +218,7 @@ select ok((select p.status = 'refund_required' and p.order_id is null
 
 set local role authenticated;
 set local request.jwt.claim.sub = '1a000000-0000-4000-8000-000000000002';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is(pg_temp.recall_action('Outbound','start_picking'), 'picking', 'Second lot order can start normally');
 select ok(pg_temp.verify_recall_pick('Outbound','Lot-B'), 'Picked order records the second physical lot');
 select is(pg_temp.recall_action('Outbound','pack'), 'packed', 'Verified second batch order packs');
@@ -245,6 +253,7 @@ select throws_ok($$select pg_temp.recall_list('B',-1)$$, 'P0001', 'invalid_reque
   'Negative offsets are invalid');
 
 set local request.jwt.claim.sub = '1a000000-0000-4000-8000-000000000002';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select ok(pg_temp.recall_queue('Picking')->'recall_hold' = 'true'::jsonb
   and pg_temp.recall_queue('Picking')->'allowed_actions' = '[]'::jsonb,
   'A recalled picking order has no advancing actions in the staff queue');
@@ -255,6 +264,7 @@ select throws_ok($$select pg_temp.recall_action('Picking','pack')$$, 'P0001', 'p
 select throws_ok($$select pg_temp.recall_list('B')$$, 'P0001', 'forbidden',
   'Picker cannot read the admin order evidence');
 set local request.jwt.claim.sub = '1a000000-0000-4000-8000-000000000003';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select ok(pg_temp.recall_queue('Outbound')->'recall_hold' = 'true'::jsonb
   and pg_temp.recall_queue('Outbound')->'trace_lots' = '[]'::jsonb
   and pg_temp.recall_queue('Outbound')->'allowed_actions' = '[]'::jsonb,

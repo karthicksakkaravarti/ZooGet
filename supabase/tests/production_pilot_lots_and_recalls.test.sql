@@ -38,9 +38,20 @@ returns uuid language sql immutable as $$
   select 'c3611000-0000-4000-8000-000000000001'::uuid
 $$;
 
-insert into auth.users (id, phone, phone_confirmed_at)
-select pg_temp.paid_lot_actor(n), '916' || lpad(n::text, 9, '0'), statement_timestamp() - interval '1 day'
-from generate_series(1, 7) n;
+with fixture_users as (
+  insert into auth.users (id, phone, phone_confirmed_at)
+  select pg_temp.paid_lot_actor(n), '916' || lpad(n::text, 9, '0'), statement_timestamp() - interval '1 day'
+  from generate_series(1, 7) n
+  returning id
+)
+insert into auth.sessions (id, user_id, created_at, updated_at)
+select id, id, now(), now() from fixture_users;
+
+-- Preserve the assurance under test when binding the staff session.
+create function pg_temp.bind_fulfillment_session() returns void language sql as $$
+  select set_config('request.jwt.claims', (coalesce(auth.jwt(), '{}'::jsonb) ||
+    jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid()))::text, true);
+$$;
 insert into zooget_private.hubs (slug, city_slug, name_en, name_ta)
 values ('other-paid-lot-hub', 'ramanathapuram', 'Other lot hub', 'மற்றொரு மையம்');
 insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, active, display_name) values
@@ -59,6 +70,7 @@ insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, activ
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 select throws_ok($$select public.reassign_pilot_delivery_v1(gen_random_uuid(), pg_temp.paid_lot_actor(4),
   pg_temp.paid_lot_actor(7), gen_random_uuid(), 'Vehicle unavailable')$$,
   'P0001', 'fulfillment_disabled', 'An authenticated dispatcher cannot use the paid route in staging');
@@ -95,6 +107,7 @@ select throws_ok($$select public.admin_catalog_v1('ramanathapuram-city-center')$
 select throws_ok($$select public.admin_save_product_v1('ramanathapuram-city-center', '{}'::jsonb)$$,
   '42501', 'mfa_required', 'Single-factor admins cannot save catalog data');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 select throws_ok($$select public.hub_fulfillment_v1('ramanathapuram-city-center')$$,
   '42501', 'mfa_required', 'The legacy fulfillment queue enforces MFA for a picker and dispatcher');
 select throws_ok($$select public.hub_pilot_fulfillment_v1('ramanathapuram-city-center')$$,
@@ -303,6 +316,7 @@ select ok((select bool_and(t.lot_id = (select id from paid_lot_receipt) and t.qu
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 select is(pg_temp.paid_lot_action('Delivered', 'start_picking'), 'picking', 'Verified paid order can enter picking');
 select throws_ok($$select pg_temp.paid_lot_action('Delivered', 'pack')$$, 'P0001', 'lot_confirmation_required',
   'A paid order cannot pack before verifying its physical lot');
@@ -316,6 +330,7 @@ select throws_ok($$select pg_temp.confirm_paid_lot('Delivered')$$, 'P0001', 'for
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(6)::text, true);
 select throws_ok($$select pg_temp.confirm_paid_lot('Delivered')$$, 'P0001', 'forbidden', 'A picker from another hub cannot verify');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 select ok(pg_temp.confirm_paid_lot('Delivered'), 'The city-center picker confirms the authoritative paid lot');
 select is(pg_temp.paid_lot_action('Delivered', 'pack'), 'packed', 'The verified order can pack');
 select ok(pg_temp.confirm_paid_lot('Delivered'), 'A retry after packing returns the recorded verification');
@@ -331,9 +346,11 @@ select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(1)::text, true
 insert into paid_lot_handoff
 select label, public.get_order_delivery_pin_v1(order_id) from paid_lot_purchases where label = 'Delivered';
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(7)::text, true);
+select pg_temp.bind_fulfillment_session();
 select is(public.hub_pilot_fulfillment_v1('ramanathapuram-city-center')->'orders', '[]'::jsonb,
   'Another active rider receives neither the assigned paid order nor unassigned paid orders');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(4)::text, true);
+select pg_temp.bind_fulfillment_session();
 with queue as (
   select public.hub_pilot_fulfillment_v1('ramanathapuram-city-center') as payload
 )
@@ -364,18 +381,23 @@ insert into paid_lot_replacement values ('evidence', pg_temp.paid_lot_delivery_e
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(4)::text, true);
+select pg_temp.bind_fulfillment_session();
 select throws_ok($$select pg_temp.replace_paid_lot_rider('Delivered', 4, 7)$$,
   'P0001', 'forbidden', 'A paid order rider cannot replace themselves');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(2)::text, true);
+select pg_temp.bind_fulfillment_session();
 select throws_ok($$select pg_temp.replace_paid_lot_rider('Delivered', 4, 7)$$,
   'P0001', 'forbidden', 'A pilot admin needs dispatcher membership to replace a rider');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(5)::text, true);
+select pg_temp.bind_fulfillment_session();
 select throws_ok($$select pg_temp.replace_paid_lot_rider('Delivered', 4, 7)$$,
   'P0001', 'forbidden', 'An inactive dispatcher cannot replace a rider');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(6)::text, true);
+select pg_temp.bind_fulfillment_session();
 select throws_ok($$select pg_temp.replace_paid_lot_rider('Delivered', 4, 7)$$,
   'P0001', 'forbidden', 'A different hub dispatcher cannot replace a city-center rider');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 select throws_ok($$select public.reassign_staging_delivery_v1(
   (select order_id from paid_lot_purchases where label = 'Delivered'), pg_temp.paid_lot_actor(4),
   pg_temp.paid_lot_actor(7), gen_random_uuid(), 'Vehicle unavailable')$$,
@@ -393,6 +415,7 @@ select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(1)::text, true
 insert into paid_lot_handoff
 select 'Delivered rotated', public.get_order_delivery_pin_v1(order_id) from paid_lot_purchases where label = 'Delivered';
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 select is(pg_temp.replace_paid_lot_rider('Delivered', 4, 7),
   (select value from paid_lot_replacement where label = 'response'), 'An identical retry returns the original replacement');
 select throws_ok($$select pg_temp.replace_paid_lot_rider('Delivered', 4, 7, 'Different reason')$$,
@@ -424,6 +447,7 @@ select ok((select actor_id = pg_temp.paid_lot_actor(3) and previous_rider_id = p
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(4)::text, true);
+select pg_temp.bind_fulfillment_session();
 select is(public.hub_pilot_fulfillment_v1('ramanathapuram-city-center')->'orders', '[]'::jsonb,
   'The prior rider loses access to the reassigned route');
 select throws_ok($$select pg_temp.paid_lot_action('Delivered', 'deliver', null,
@@ -431,6 +455,7 @@ select throws_ok($$select pg_temp.paid_lot_action('Delivered', 'deliver', null,
   'P0001', 'forbidden', 'The prior rider cannot complete delivery with the rotated PIN');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(7)::text, true);
 set local request.jwt.claims = '{"aal":"aal1"}';
+select pg_temp.bind_fulfillment_session();
 select ok(public.hub_pilot_fulfillment_v1('ramanathapuram-city-center')->'orders' @> jsonb_build_array(jsonb_build_object(
   'order_id', (select order_id from paid_lot_purchases where label = 'Delivered'),
   'rider_id', pg_temp.paid_lot_actor(7), 'status', 'out_for_delivery', 'allowed_actions', '["deliver"]'::jsonb,
@@ -450,6 +475,7 @@ select is((select value->>'status' from paid_lot_replacement where label = 'deli
 
 set local request.jwt.claims = '{"aal":"aal2"}';
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 select is(pg_temp.replace_paid_lot_rider('Delivered', 4, 7),
   (select value from paid_lot_replacement where label = 'response'), 'A delivered order replays its committed replacement');
 select is(pg_temp.paid_lot_action('Active', 'start_picking'), 'picking', 'The recall fixture reaches picking');
@@ -497,6 +523,7 @@ insert into zooget_private.order_delivery_challenges (order_id, pin)
 select order_id, '456789' from paid_lot_purchases where label = 'Review';
 set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 select throws_ok($$select pg_temp.replace_paid_lot_rider('Review', 4, 7)$$,
   'P0001', 'forbidden', 'A bound quote with a payment in review cannot be reassigned');
 reset role;
@@ -539,6 +566,7 @@ select is((select status from public.resolve_pilot_stock_discrepancy_v1(
     where order_id = (select order_id from paid_lot_purchases where label = 'Active')))), 'resolved',
   'The admin resolves the held order with a valid replacement from the same active lot');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 select throws_ok($$select pg_temp.paid_lot_action('Active', 'pack')$$, 'P0001', 'lot_confirmation_required',
   'Replacement stock requires a new physical lot check before packing');
 select ok(pg_temp.confirm_paid_lot('Active'), 'The picker checks the replacement against the original lot');
@@ -547,6 +575,7 @@ select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(1)::text, true
 select is(pg_temp.paid_lot_buyer_receipt('Active')->>'fulfillment_notice', null,
   'The buyer shortage notice clears when the replacement is allocated');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 select ok(pg_temp.confirm_paid_lot('Evidence'), 'The restored evidence can now verify');
 select is(pg_temp.paid_lot_action('Evidence', 'pack'), 'packed', 'The verified evidence fixture can pack');
 select is(pg_temp.paid_lot_action('Evidence', 'assign_rider', pg_temp.paid_lot_actor(4)), 'packed',
@@ -568,9 +597,11 @@ select is(pg_temp.paid_lot_buyer_receipt('Evidence')->>'fulfillment_notice', 'lo
 select is(public.get_order_delivery_pin_v1((select order_id from paid_lot_purchases where label = 'Evidence')),
   null::text, 'The paid order owner cannot reveal the PIN after cutoff');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 select throws_ok($$select pg_temp.replace_paid_lot_rider('Evidence', 4, 7, p_request => gen_random_uuid())$$,
   'P0001', 'lot_date_hold', 'A cutoff prevents replacing the rider of a paid order');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(4)::text, true);
+select pg_temp.bind_fulfillment_session();
 select ok(public.hub_pilot_fulfillment_v1('ramanathapuram-city-center')->'orders' @>
   jsonb_build_array(jsonb_build_object('order_id', (select order_id from paid_lot_purchases where label = 'Evidence'),
     'lot_date_hold', true, 'allowed_actions', '[]'::jsonb, 'is_paid_pilot_order', true)),
@@ -580,6 +611,7 @@ select is((select error_code from public.advance_order_fulfillment_v1(
   (select pin from paid_lot_handoff where label = 'Evidence'))), 'lot_date_hold',
   'A captured paid order cannot complete handoff using the PIN obtained before the cutoff');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(7)::text, true);
+select pg_temp.bind_fulfillment_session();
 select is((select to_jsonb(f) from public.advance_order_fulfillment_v1(
   (select order_id from paid_lot_purchases where label = 'Delivered'), 'deliver', 'c3615000-0000-4000-8000-000000000002',
   null, (select pin from paid_lot_handoff where label = 'Delivered rotated')) f),
@@ -612,6 +644,7 @@ select is(jsonb_array_length(public.hub_pilot_recall_orders_v1((select recall_id
 select ok(not (public.hub_pilot_recall_orders_v1((select recall_id from paid_lot_receipt))::text
   like '%Fixture private address%'), 'Recall summary excludes the delivery address');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 select throws_ok($$select public.hub_pilot_recall_orders_v1((select recall_id from paid_lot_receipt))$$,
   'P0001', 'forbidden', 'Picker cannot access the admin recall case list');
 select throws_ok($$select pg_temp.confirm_paid_lot('Active')$$, 'P0001', 'product_recall_hold',
@@ -633,6 +666,7 @@ select ok(pg_temp.paid_lot_buyer_receipt('Delivered')::text not like '%Fixture r
   and pg_temp.paid_lot_buyer_receipt('Delivered')::text not like '%Fixture supply%',
   'The buyer receives a typed notice without private staff or supplier details');
 select set_config('request.jwt.claim.sub', pg_temp.paid_lot_actor(4)::text, true);
+select pg_temp.bind_fulfillment_session();
 select throws_ok($$select pg_temp.paid_lot_action('Evidence', 'deliver', null,
   (select pin from paid_lot_handoff where label = 'Evidence'))$$,
   'P0001', 'product_recall_hold', 'A valid PIN captured before a paid recall cannot complete the handoff');

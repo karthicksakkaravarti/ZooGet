@@ -5,8 +5,13 @@ set local search_path = public, extensions;
 
 select plan(53);
 
-insert into auth.users (id)
-select ('16000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid from generate_series(1, 11) s(i);
+with fixture_users as (
+  insert into auth.users (id)
+  select ('16000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid from generate_series(1, 11) s(i)
+  returning id
+)
+insert into auth.sessions (id, user_id, created_at, updated_at)
+select id, id, now(), now() from fixture_users;
 
 insert into zooget_private.hubs (slug, city_slug, name_en, name_ta, enabled, checkout_enabled)
 values ('checkout-controls-other-hub', 'ramanathapuram', 'Other', 'மற்றவை', true, true);
@@ -202,6 +207,7 @@ select ok((select status = 'open' from public.customer_open_order_support_v1(
   (select order_id from public.customer_orders_v2()), 'delivery', gen_random_uuid())),
   'The owner can open order support during checkout pause');
 set local request.jwt.claim.sub = '16000000-0000-4000-8000-000000000008';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select ok(jsonb_array_length(public.hub_fulfillment_v1('ramanathapuram-city-center')->'orders') >= 1,
   'The dispatcher can still access accepted orders');
 reset role;

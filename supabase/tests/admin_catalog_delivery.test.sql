@@ -16,11 +16,16 @@ select ok((select bool_and(
 select ok(not has_schema_privilege('authenticated', 'zooget_private', 'USAGE'),
   'Authenticated clients have no direct access to private tables');
 
-insert into auth.users(id) values
-  ('51000000-0000-4000-8000-000000000001'),
-  ('51000000-0000-4000-8000-000000000002'),
-  ('51000000-0000-4000-8000-000000000003'),
-  ('51000000-0000-4000-8000-000000000004');
+with fixture_users as (
+  insert into auth.users(id) values
+    ('51000000-0000-4000-8000-000000000001'),
+    ('51000000-0000-4000-8000-000000000002'),
+    ('51000000-0000-4000-8000-000000000003'),
+    ('51000000-0000-4000-8000-000000000004')
+  returning id
+)
+insert into auth.sessions (id, user_id, created_at, updated_at)
+select id, id, now(), now() from fixture_users;
 insert into zooget_private.hubs(slug, city_slug, name_en, name_ta)
 values ('admin-test-other-hub', 'ramanathapuram', 'Other', 'மற்றவை');
 insert into zooget_private.hub_staff_memberships(hub_slug,user_id,role,active) values
@@ -48,6 +53,7 @@ select throws_ok($$select public.admin_save_delivery_area_v1('ramanathapuram-cit
 set local request.jwt.claim.sub = '51000000-0000-4000-8000-000000000003';
 select is(public.admin_hub_access_v1('ramanathapuram-city-center'), false, 'Inactive admin cannot manage the hub');
 set local request.jwt.claim.sub = '51000000-0000-4000-8000-000000000001';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is(public.admin_hub_access_v1('ramanathapuram-city-center'), true, 'Active admin can manage the pilot hub');
 select is(public.admin_hub_access_v1('admin-test-other-hub'), false, 'An admin cannot manage another hub');
 select throws_ok($$select public.hub_fulfillment_v1('ramanathapuram-city-center')$$,

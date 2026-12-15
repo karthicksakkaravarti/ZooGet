@@ -8,9 +8,14 @@ returns uuid language sql immutable as $$
   select ('f3400000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid;
 $$;
 
-insert into auth.users (id, phone, phone_confirmed_at)
-select pg_temp.safety_actor(n), '918' || lpad(n::text, 9, '0'), statement_timestamp() - interval '1 day'
-from generate_series(1, 5) n;
+with fixture_users as (
+  insert into auth.users (id, phone, phone_confirmed_at)
+  select pg_temp.safety_actor(n), '918' || lpad(n::text, 9, '0'), statement_timestamp() - interval '1 day'
+  from generate_series(1, 5) n
+  returning id
+)
+insert into auth.sessions (id, user_id, created_at, updated_at)
+select id, id, now(), now() from fixture_users;
 insert into zooget_private.hubs (slug, city_slug, name_en, name_ta)
 values ('other-aftercare-hub', 'ramanathapuram', 'Other aftercare hub', 'மற்றொரு மையம்');
 insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, active) values
@@ -143,6 +148,8 @@ $$;
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.safety_actor(3)::text, true);
+select set_config('request.jwt.claims', (coalesce(auth.jwt(), '{}'::jsonb) ||
+  jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid()))::text, true);
 select is(pg_temp.advance_safety('Packed', 'start_picking'), 'picking', 'First synthetic paid order enters picking');
 select is(pg_temp.advance_safety('Dispatched', 'start_picking'), 'picking', 'Second synthetic paid order enters picking');
 select ok(public.confirm_pilot_picked_lot_v1(pg_temp.safety_order('Packed'),

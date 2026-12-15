@@ -28,9 +28,20 @@ returns uuid language sql immutable as $$
   select ('f3620000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid;
 $$;
 
-insert into auth.users (id, phone, phone_confirmed_at)
-select pg_temp.stock_actor(n), '919' || lpad(n::text, 9, '0'), statement_timestamp() - interval '1 day'
-from generate_series(1, 8) n;
+with fixture_users as (
+  insert into auth.users (id, phone, phone_confirmed_at)
+  select pg_temp.stock_actor(n), '919' || lpad(n::text, 9, '0'), statement_timestamp() - interval '1 day'
+  from generate_series(1, 8) n
+  returning id
+)
+insert into auth.sessions (id, user_id, created_at, updated_at)
+select id, id, now(), now() from fixture_users;
+
+-- Preserve the assurance under test when binding the staff session.
+create function pg_temp.bind_fulfillment_session() returns void language sql as $$
+  select set_config('request.jwt.claims', (coalesce(auth.jwt(), '{}'::jsonb) ||
+    jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid()))::text, true);
+$$;
 insert into zooget_private.hubs (slug, city_slug, name_en, name_ta)
 values ('pilot-stock-other-hub', 'ramanathapuram', 'Other hub', 'மற்றொரு மையம்');
 insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, active, display_name) values
@@ -66,6 +77,7 @@ grant insert on paid_stock_cases to authenticated;
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.stock_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 select throws_ok($$select public.hub_pilot_fulfillment_v1('ramanathapuram-city-center')$$,
   'P0001', 'fulfillment_disabled', 'The paid queue refuses a staging request');
 select throws_ok($$select * from public.hub_pilot_stock_discrepancies_v1('ramanathapuram-city-center')$$,
@@ -199,6 +211,7 @@ $$;
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.stock_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 select is(jsonb_array_length(public.hub_pilot_fulfillment_v1('ramanathapuram-city-center')->'orders'), 2,
   'Paid queue admits the two captured pilot orders and excludes the original non-pilot order');
 select ok(pg_temp.stock_queue('Replace')->'is_paid_pilot_order' = 'true'::jsonb
@@ -241,6 +254,7 @@ update zooget_private.order_inventory_lots set picked_at = statement_timestamp()
 where order_id = (select id from paid_stock_orders where label = 'Replace');
 set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.stock_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 insert into paid_stock_cases values
   ('Rice', (pg_temp.stock_report('Replace', 1, 2, 1)->>'case_id')::uuid),
   ('Dal', (pg_temp.stock_report('Recalled', 2, 1, 2)->>'case_id')::uuid);
@@ -266,12 +280,14 @@ select ok(exists (select 1 from jsonb_array_elements(pg_temp.stock_queue('Replac
 select throws_ok($$select pg_temp.stock_resolve('Rice')$$,
   'P0001', 'forbidden', 'The picker cannot spend replacement inventory');
 select set_config('request.jwt.claim.sub', pg_temp.stock_actor(4)::text, true);
+select pg_temp.bind_fulfillment_session();
 select throws_ok($$select * from public.hub_pilot_stock_discrepancies_v1('ramanathapuram-city-center')$$,
   'P0001', 'forbidden', 'Dispatch staff cannot read the private exception ledger');
 select ok(pg_temp.stock_queue('Replace')->'stock_discrepancy' = 'true'::jsonb
   and pg_temp.stock_queue('Replace')->'trace_lots' = '[]'::jsonb,
   'Dispatch sees the hold without picker lot data');
 select set_config('request.jwt.claim.sub', pg_temp.stock_actor(5)::text, true);
+select pg_temp.bind_fulfillment_session();
 select is(jsonb_array_length(public.hub_pilot_fulfillment_v1('ramanathapuram-city-center')->'orders'), 0,
   'A rider cannot read orders assigned to others or still unassigned');
 
@@ -304,6 +320,7 @@ select ok(pg_temp.stock_resolve('Rice')->>'stock_before_units' = '8'
   and pg_temp.stock_resolve('Rice')->>'stock_after_units' = '6',
   'Replacement replay returns the original allocation audit without spending twice');
 select set_config('request.jwt.claim.sub', pg_temp.stock_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 select throws_ok($$select pg_temp.stock_transition('Replace', 'pack')$$,
   'P0001', 'lot_confirmation_required', 'Resolving the case still requires a physical check of the replacement');
 select ok(public.confirm_pilot_picked_lot_v1((select id from paid_stock_orders where label = 'Replace'),
@@ -335,6 +352,7 @@ select ok(pg_temp.stock_resolve('RiceRepeat')->>'stock_before_units' = '6'
   and pg_temp.stock_resolve('Rice')->>'stock_after_units' = '6',
   'The new case allocates separately and the original replacement audit stays intact');
 select set_config('request.jwt.claim.sub', pg_temp.stock_actor(3)::text, true);
+select pg_temp.bind_fulfillment_session();
 select throws_ok($$select pg_temp.stock_transition('Replace', 'pack')$$,
   'P0001', 'lot_confirmation_required', 'The second replacement needs a fresh physical confirmation');
 select ok(public.confirm_pilot_picked_lot_v1((select id from paid_stock_orders where label = 'Replace'),

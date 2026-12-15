@@ -13,9 +13,14 @@ select ok((
     ('public.record_staging_razorpay_capture_v1(text,text,bigint,text)')) as f(signature)
 ), 'Only the server can prepare, read, or settle a staged Razorpay payment');
 
-insert into auth.users (id)
-select ('14000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid
-from generate_series(1, 6) as s(i);
+with fixture_users as (
+  insert into auth.users (id)
+  select ('14000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid
+  from generate_series(1, 6) as s(i)
+  returning id
+)
+insert into auth.sessions (id, user_id, created_at, updated_at)
+select id, id, now(), now() from fixture_users;
 
 insert into zooget_private.staging_checkout_testers (user_id)
 values ('14000000-0000-4000-8000-000000000001'), ('14000000-0000-4000-8000-000000000003'),
@@ -185,6 +190,7 @@ select is((select order_id::text from public.customer_orders_v2()),
   (select result->>'order_id' from gateway_results where label = 'capture'), 'The staged order appears in customer tracking');
 
 set local request.jwt.claim.sub = '14000000-0000-4000-8000-000000000006';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select ok((select count(*) = 2 and bool_and(o->>'is_test_order' = 'true')
   from jsonb_array_elements(public.hub_fulfillment_v1('ramanathapuram-city-center')->'orders') o),
   'Dispatch labels both staged Razorpay and simulated orders as test orders');

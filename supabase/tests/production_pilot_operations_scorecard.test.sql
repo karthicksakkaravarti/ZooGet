@@ -21,9 +21,14 @@ select ok(has_function_privilege('authenticated', 'public.get_pilot_operations_s
   and not has_table_privilege('authenticated', 'zooget_private.pilot_operations_capture_evidence', 'select'),
   'Only an authenticated member can invoke the aggregate and cannot read its underlying payment evidence');
 
-insert into auth.users (id, phone, phone_confirmed_at)
-select pg_temp.scorecard_actor(n), '91738' || lpad(n::text, 7, '0'), statement_timestamp()
-from generate_series(1, 8) n;
+with fixture_users as (
+  insert into auth.users (id, phone, phone_confirmed_at)
+  select pg_temp.scorecard_actor(n), '91738' || lpad(n::text, 7, '0'), statement_timestamp()
+  from generate_series(1, 8) n
+  returning id
+)
+insert into auth.sessions (id, user_id, created_at, updated_at)
+select id, id, now(), now() from fixture_users;
 insert into zooget_private.hubs (slug, city_slug, name_en, name_ta)
 values ('other-scorecard-hub', 'ramanathapuram', 'Other scorecard hub', 'மற்றொரு மையம்');
 insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, active, display_name) values
@@ -181,6 +186,8 @@ returns text language sql as $$
 $$;
 
 select set_config('request.jwt.claim.sub', pg_temp.scorecard_actor(3)::text, true);
+select set_config('request.jwt.claims', (coalesce(auth.jwt(), '{}'::jsonb) ||
+  jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid()))::text, true);
 select is(pg_temp.scorecard_step('Fast', 'start_picking'), 'picking', 'The picker enters the paid fulfillment path');
 select lives_ok($$select public.confirm_pilot_picked_lot_v1(order_id, 'f3820000-0000-4000-8000-000000000001',
   'SCORECARD-LOT') from scorecard_orders where label = 'Fast'$$, 'A staff pick produces lot evidence for the exact two units');
@@ -191,11 +198,15 @@ select set_config('request.jwt.claim.sub', pg_temp.scorecard_actor(1)::text, tru
 create temporary table scorecard_pin as
 select public.get_order_delivery_pin_v1(order_id) as pin from scorecard_orders where label = 'Fast';
 select set_config('request.jwt.claim.sub', pg_temp.scorecard_actor(4)::text, true);
+select set_config('request.jwt.claims', (coalesce(auth.jwt(), '{}'::jsonb) ||
+  jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid()))::text, true);
 select is(pg_temp.scorecard_step('Fast', 'deliver', null, (select case when pin = '000000' then '111111' else '000000' end
   from scorecard_pin)), 'pin_invalid', 'A rejected PIN must not count as a successful handoff');
 select is(pg_temp.scorecard_step('Fast', 'deliver', null, (select pin from scorecard_pin)), 'delivered',
   'A real successful PIN transition supplies the handoff log');
 select set_config('request.jwt.claim.sub', pg_temp.scorecard_actor(3)::text, true);
+select set_config('request.jwt.claims', (coalesce(auth.jwt(), '{}'::jsonb) ||
+  jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid()))::text, true);
 select is(pg_temp.scorecard_step('Overdue', 'start_picking'), 'picking', 'A picking order can be in stock review');
 
 -- Preserve the production shapes and shift their clock values to exercise IST

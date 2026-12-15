@@ -250,6 +250,8 @@ select set_config('request.jwt.claim.sub',pg_temp.deletion_id(1)::text,true);
 select is((select status from public.customer_open_pilot_order_support_v1((select id from deletion_fulfillment),'delivery',gen_random_uuid())),
   'open','Owner support remains available for the pending deletion account');
 select set_config('request.jwt.claim.sub',pg_temp.deletion_id(14)::text,true);
+select set_config('request.jwt.claims', (coalesce(auth.jwt(), '{}'::jsonb) ||
+  jsonb_build_object('sub', auth.uid(), 'session_id', pg_temp.deletion_id(114)))::text, true);
 select is((select status from public.advance_order_fulfillment_v1((select id from deletion_fulfillment),'start_picking',gen_random_uuid())),
   'picking','Staff fulfillment continues for the already accepted paid order');
 select ok(public.confirm_pilot_picked_lot_v1((select id from deletion_fulfillment),pg_temp.deletion_id(21),'DELETE-FIXTURE'),
@@ -269,6 +271,8 @@ begin
   perform set_config('request.jwt.claim.sub',pg_temp.deletion_id(1)::text,true);
   v_pin := public.get_order_delivery_pin_v1(v_order);
   perform set_config('request.jwt.claim.sub',pg_temp.deletion_id(14)::text,true);
+  perform set_config('request.jwt.claims', (coalesce(auth.jwt(), '{}'::jsonb) ||
+    jsonb_build_object('sub', auth.uid(), 'session_id', pg_temp.deletion_id(114)))::text, true);
   if (select status from public.advance_order_fulfillment_v1(v_order,'deliver',gen_random_uuid(),null,v_pin))
     is distinct from 'delivered' then raise exception 'Existing paid delivery lost its original handoff'; end if;
 end;

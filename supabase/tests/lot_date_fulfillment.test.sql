@@ -41,9 +41,14 @@ begin
 end;
 $$;
 
-insert into auth.users (id, phone, phone_confirmed_at)
-select pg_temp.fulfillment_date_id(n), '91910442' || lpad(n::text, 4, '0'), statement_timestamp()
-from generate_series(1, 5) n;
+with fixture_users as (
+  insert into auth.users (id, phone, phone_confirmed_at)
+  select pg_temp.fulfillment_date_id(n), '91910442' || lpad(n::text, 4, '0'), statement_timestamp()
+  from generate_series(1, 5) n
+  returning id
+)
+insert into auth.sessions (id, user_id, created_at, updated_at)
+select id, id, now(), now() from fixture_users;
 insert into zooget_private.staging_checkout_testers (user_id) values (pg_temp.fulfillment_date_id(1));
 insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, active, display_name) values
   ('ramanathapuram-city-center', pg_temp.fulfillment_date_id(2), 'admin', true, null),
@@ -80,6 +85,7 @@ select ok(not has_function_privilege('authenticated', 'zooget_private.order_lot_
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.fulfillment_date_id(2)::text, true);
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 do $$
 declare
   v_label text;
@@ -108,6 +114,7 @@ insert into date_facts values ('out_pin', to_jsonb(public.get_order_delivery_pin
 select ok((select value #>> '{}' from date_facts where name = 'out_pin') ~ '^[0-9]{6}$',
   'An assigned customer can see the PIN before cutoff');
 select set_config('request.jwt.claim.sub', pg_temp.fulfillment_date_id(3)::text, true);
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 insert into date_facts select 'delivery_result', pg_temp.date_action('delivered', 'deliver', null, value #>> '{}',
   pg_temp.fulfillment_date_id(41)) from date_facts where name = 'delivered_pin';
 select is((select value->>'status' from date_facts where name = 'delivery_result'), 'delivered',
@@ -122,6 +129,7 @@ where product_id = pg_temp.fulfillment_date_id(11);
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.fulfillment_date_id(2)::text, true);
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is(pg_temp.date_action('confirmed', 'start_picking', p_request => pg_temp.fulfillment_date_id(42))->>'error_code',
   'lot_date_hold', 'Cutoff blocks a new picking transition');
 select is(pg_temp.date_action('confirmed', 'start_picking', p_request => pg_temp.fulfillment_date_id(42))->>'error_code',
@@ -152,6 +160,7 @@ select ok(public.customer_order_receipt_v1(pg_temp.date_order('out')) @> '{"fulf
   and public.customer_order_receipt_v1(pg_temp.date_order('out'))::text not like '%PRIVATE-QA-442%',
   'Staging receipt shows the typed hold without exposing internal lot evidence or claiming a refund');
 select set_config('request.jwt.claim.sub', pg_temp.fulfillment_date_id(3)::text, true);
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is(pg_temp.date_action('out', 'deliver', null, (select value #>> '{}' from date_facts where name = 'out_pin'))->>'error_code',
   'lot_date_hold', 'A cached correct PIN cannot complete an expired handoff');
 select is(pg_temp.date_action('out', 'deliver', null, 'wrong')->>'error_code', 'lot_date_hold',
@@ -185,6 +194,7 @@ set sell_through_on = (clock_timestamp() at time zone 'Asia/Kolkata')::date + 1,
 where lot_id = pg_temp.fulfillment_date_id(21);
 set local role authenticated;
 select set_config('request.jwt.claim.sub', pg_temp.fulfillment_date_id(2)::text, true);
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is(pg_temp.date_action('packed', 'dispatch')->>'error_code', 'lot_date_hold',
   'A physically quarantined lot cannot dispatch even before its cutoff');
 reset role;

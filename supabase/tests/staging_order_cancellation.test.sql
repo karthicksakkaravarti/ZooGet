@@ -27,9 +27,14 @@ select ok(
   'The cancellation ledger has RLS and can only be updated through a scoped function'
 );
 
-insert into auth.users (id)
-select ('16000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid
-from generate_series(1, 8) as s(i);
+with fixture_users as (
+  insert into auth.users (id)
+  select ('16000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid
+  from generate_series(1, 8) as s(i)
+  returning id
+)
+insert into auth.sessions (id, user_id, created_at, updated_at)
+select id, id, now(), now() from fixture_users;
 
 update zooget_private.hubs set enabled = true, checkout_enabled = true where slug = 'ramanathapuram-city-center';
 insert into zooget_private.service_zones (hub_slug, area, enabled)
@@ -125,6 +130,7 @@ select ok((select not can_cancel from public.customer_orders_v4()),
 reset role;
 
 set local request.jwt.claim.sub = '16000000-0000-4000-8000-000000000007';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 set local role authenticated;
 select lives_ok($$select * from public.advance_order_fulfillment_v1(
   (select id from cancellation_orders where label = 'Picking'), 'start_picking', gen_random_uuid())$$,
@@ -179,6 +185,7 @@ select is((select disposition from zooget_private.checkout_captures where provid
   'confirmed', 'The original payment capture is retained unchanged');
 
 set local request.jwt.claim.sub = '16000000-0000-4000-8000-000000000007';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 set local role authenticated;
 select throws_ok($$select * from public.advance_order_fulfillment_v1(
   (select id from cancellation_orders where label = 'Refund'), 'start_picking', gen_random_uuid())$$,

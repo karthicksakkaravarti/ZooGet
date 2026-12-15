@@ -22,8 +22,13 @@ select ok(
 );
 select is_empty($$select * from zooget_private.hub_staff_memberships$$, 'No hub staff access is seeded');
 
-insert into auth.users (id)
-select ('10000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid from generate_series(1, 10) as s(i);
+with fixture_users as (
+  insert into auth.users (id)
+  select ('10000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid from generate_series(1, 10) as s(i)
+  returning id
+)
+insert into auth.sessions (id, user_id, created_at, updated_at)
+select id, id, now(), now() from fixture_users;
 
 update zooget_private.hubs set enabled = true, checkout_enabled = true where slug = 'ramanathapuram-city-center';
 insert into zooget_private.hubs (slug, city_slug, name_en, name_ta, enabled)
@@ -85,6 +90,7 @@ values
   ('ramanathapuram-city-center', '10000000-0000-4000-8000-000000000010', 'rider', true, 'Picker and rider');
 
 set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000001';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is((select status from public.customer_orders_v2()), 'confirmed', 'A newly confirmed order starts at confirmed');
 select is(public.get_order_delivery_pin_v1((select order_id from fulfillment_cases where label = 'main')), null::text,
   'A delivery PIN is unavailable before dispatch');
@@ -92,10 +98,12 @@ select throws_ok($$select public.hub_fulfillment_v1('ramanathapuram-city-center'
   'P0001', 'forbidden', 'A customer cannot read the hub operations queue');
 
 set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000010';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is(public.hub_fulfillment_v1('ramanathapuram-city-center')->'roles', '["picker","rider"]'::jsonb,
   'A staff member can hold both roles at the same hub');
 
 set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000004';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select throws_ok($$select public.hub_fulfillment_v1('fulfillment-other-hub')$$,
   'P0001', 'forbidden', 'A picker cannot inspect a different hub');
 
@@ -153,6 +161,7 @@ select is(
 );
 
 set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000005';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 insert into fulfillment_results values ('dispatcher_view', public.hub_fulfillment_v1('ramanathapuram-city-center'));
 select ok(
   (select jsonb_array_length(result->'riders') = 3 and result->'roles' = '["dispatcher"]'::jsonb
@@ -189,6 +198,7 @@ select throws_ok(
 );
 
 set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000006';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 insert into fulfillment_results values ('rider_view', public.hub_fulfillment_v1('ramanathapuram-city-center'));
 select ok(
   (select result->'riders' = '[]'::jsonb and jsonb_array_length(result->'orders') = 1
@@ -198,10 +208,12 @@ select ok(
   'A rider sees only assigned orders and only their assigned coordinates'
 );
 set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000007';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is(public.hub_fulfillment_v1('ramanathapuram-city-center')->'orders', '[]'::jsonb,
   'A different rider sees no assigned order');
 
 set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000005';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 update zooget_private.hub_staff_memberships set active = false where user_id = '10000000-0000-4000-8000-000000000006';
 select is(
   (select o.data->>'rider_name'
@@ -240,6 +252,7 @@ select ok(
 );
 
 set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000005';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is(
   (select to_jsonb(a) from public.advance_order_fulfillment_v1((select order_id from fulfillment_cases where label = 'main'),
     'dispatch', '30000000-0000-4000-8000-000000000003') as a),
@@ -251,12 +264,14 @@ select is(public.get_order_delivery_pin_v1((select order_id from fulfillment_cas
   'Another customer cannot read the delivery PIN');
 
 set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000007';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select throws_ok(
   $$select * from public.advance_order_fulfillment_v1((select order_id from fulfillment_cases where label = 'main'), 'deliver', gen_random_uuid(), null, '000000')$$,
   'P0001', 'forbidden', 'An unassigned rider cannot attempt delivery'
 );
 
 set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000006';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is(
   (select error_code from public.advance_order_fulfillment_v1((select order_id from fulfillment_cases where label = 'main'),
     'deliver', '30000000-0000-4000-8000-000000000004', null, 'wrong')),

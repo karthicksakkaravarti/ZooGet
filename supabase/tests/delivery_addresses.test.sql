@@ -21,9 +21,14 @@ select ok(
   'The address snapshot table is private and has RLS'
 );
 
-insert into auth.users (id)
-select ('15000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid
-from generate_series(1, 8) as s(i);
+with fixture_users as (
+  insert into auth.users (id)
+  select ('15000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid
+  from generate_series(1, 8) as s(i)
+  returning id
+)
+insert into auth.sessions (id, user_id, created_at, updated_at)
+select id, id, now(), now() from fixture_users;
 
 update zooget_private.hubs set enabled = true, checkout_enabled = true where slug = 'ramanathapuram-city-center';
 insert into zooget_private.service_zones (hub_slug, area, enabled)
@@ -140,6 +145,7 @@ end;
 $$;
 
 set local request.jwt.claim.sub = '15000000-0000-4000-8000-000000000001';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 set local role authenticated;
 select is((select delivery_address from public.customer_orders_v3()),
   (select result->'delivery_address' from address_holds where label = 'addressed'),
@@ -154,10 +160,12 @@ select ok((select order_id = (select id from address_orders where label = 'legac
   from public.customer_orders_v3()), 'A different owner sees only their own legacy order with no address');
 
 set local request.jwt.claim.sub = '15000000-0000-4000-8000-000000000008';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select throws_ok($$select public.hub_fulfillment_v1('ramanathapuram-city-center')$$,
   'P0001', 'forbidden', 'Catalog admins alone cannot inspect addresses');
 
 set local request.jwt.claim.sub = '15000000-0000-4000-8000-000000000004';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select ok((select count(*) = 2 and bool_and(o->'delivery_address' = 'null'::jsonb)
   from jsonb_array_elements(public.hub_fulfillment_v1('ramanathapuram-city-center')->'orders') o),
   'A picker gets orders without address details');
@@ -171,6 +179,7 @@ end;
 $$;
 
 set local request.jwt.claim.sub = '15000000-0000-4000-8000-000000000005';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select ok((select o->'delivery_address' = (select result->'delivery_address' from address_holds where label = 'addressed')
   and o->>'is_test_order' = 'true' and o->>'status' = 'packed'
   from jsonb_array_elements(public.hub_fulfillment_v1('ramanathapuram-city-center')->'orders') o
@@ -191,6 +200,7 @@ end;
 $$;
 
 set local request.jwt.claim.sub = '15000000-0000-4000-8000-000000000006';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select ok((select count(*) = 1 and bool_and(o->'delivery_address' =
     (select result->'delivery_address' from address_holds where label = 'addressed')
     and o->'allowed_actions' = '["deliver"]'::jsonb)
@@ -198,6 +208,7 @@ select ok((select count(*) = 1 and bool_and(o->'delivery_address' =
   'The assigned rider sees the exact address and retains the usual delivery action');
 
 set local request.jwt.claim.sub = '15000000-0000-4000-8000-000000000007';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select is(public.hub_fulfillment_v1('ramanathapuram-city-center')->'orders', '[]'::jsonb,
   'An active rider assigned elsewhere cannot see the order or address');
 reset role;
@@ -207,6 +218,7 @@ where user_id = '15000000-0000-4000-8000-000000000006' and role = 'rider';
 insert into zooget_private.hub_staff_memberships (hub_slug, user_id, role, active)
 values ('ramanathapuram-city-center', '15000000-0000-4000-8000-000000000006', 'picker', true);
 set local request.jwt.claim.sub = '15000000-0000-4000-8000-000000000006';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 set local role authenticated;
 select ok((select count(*) = 2 and bool_and(o->'delivery_address' = 'null'::jsonb)
   from jsonb_array_elements(public.hub_fulfillment_v1('ramanathapuram-city-center')->'orders') o),

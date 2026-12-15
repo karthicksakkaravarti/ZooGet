@@ -18,8 +18,13 @@ select ok((select relrowsecurity from pg_class where oid = 'zooget_private.stock
   and not has_table_privilege('service_role', 'zooget_private.stock_discrepancies', 'UPDATE'),
   'The ledger and projection stay private');
 
-insert into auth.users (id)
-select ('19000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid from generate_series(1, 9) as s(i);
+with fixture_users as (
+  insert into auth.users (id)
+  select ('19000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid from generate_series(1, 9) as s(i)
+  returning id
+)
+insert into auth.sessions (id, user_id, created_at, updated_at)
+select id, id, now(), now() from fixture_users;
 
 insert into zooget_private.hubs (slug, city_slug, name_en, name_ta)
 values ('stock-review-other-hub', 'ramanathapuram', 'Other hub', 'மற்றொரு மையம்');
@@ -150,6 +155,7 @@ set local request.jwt.claim.sub = '19000000-0000-4000-8000-000000000005';
 select throws_ok($$select pg_temp.stock_report('Sandbox', 1, 1, 1)$$,
   'P0001', 'forbidden', 'Admin access alone does not grant picker actions');
 set local request.jwt.claim.sub = '19000000-0000-4000-8000-000000000003';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select throws_ok($$select pg_temp.stock_report('Sandbox', 1, 1, 1)$$,
   'P0001', 'stale_transition', 'The picker must start picking before reporting');
 select ok(pg_temp.stock_queue('Sandbox')->'can_report_stock_discrepancy' = 'false'::jsonb
@@ -190,6 +196,7 @@ select throws_ok($$select pg_temp.stock_action('Sandbox', 'pack')$$,
 select throws_ok($$select pg_temp.stock_resolve('Salt')$$,
   'P0001', 'forbidden', 'A picker cannot allocate replacement stock');
 set local request.jwt.claim.sub = '19000000-0000-4000-8000-000000000004';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select throws_ok($$select * from public.hub_stock_discrepancies_v1('ramanathapuram-city-center')$$,
   'P0001', 'forbidden', 'Dispatch access alone does not grant access to the exception ledger');
 select is(pg_temp.stock_queue('Sandbox')->'stock_discrepancy', 'true'::jsonb,
@@ -213,6 +220,7 @@ select ok(pg_temp.stock_resolve('Salt')->>'stock_before_units' = '2'
   'Resolution records original counts and an exact replay preserves them');
 
 set local request.jwt.claim.sub = '19000000-0000-4000-8000-000000000003';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select throws_ok($$select pg_temp.stock_action('Sandbox', 'pack')$$,
   'P0001', 'stock_discrepancy_open', 'Resolving one line does not release the remaining hold');
 set local request.jwt.claim.sub = '19000000-0000-4000-8000-000000000002';
@@ -224,6 +232,7 @@ select ok(pg_temp.stock_resolve('Rice')->>'stock_before_units' = '3'
   and pg_temp.stock_resolve('Rice')->>'stock_after_units' = '1',
   'The same case retry does not allocate the same units twice');
 set local request.jwt.claim.sub = '19000000-0000-4000-8000-000000000003';
+select set_config('request.jwt.claims', jsonb_build_object('sub', auth.uid(), 'session_id', auth.uid())::text, true);
 select ok(pg_temp.stock_queue('Sandbox')->'stock_discrepancy' = 'false'::jsonb
   and pg_temp.stock_queue('Sandbox')->'allowed_actions' = '["pack"]'::jsonb,
   'Pack returns to the picking queue after all cases on the order are reconciled');
