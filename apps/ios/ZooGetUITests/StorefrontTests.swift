@@ -626,6 +626,136 @@ final class StorefrontTests: XCTestCase {
     }
 
     @MainActor
+    func testAddressBookOutsideCoverageAndSavedPlaceRecovery() {
+        continueAfterFailure = false
+        let app = launch("--uitest-outside-address")
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+        let header = app.buttons["open-delivery-address"]
+        let add = app.buttons["add-delivery-address"]
+        let search = app.textFields["delivery-place-search"]
+        let current = app.buttons["use-device-delivery-location"]
+        let outside = app.staticTexts["outside-delivery-title"]
+        let confirm = app.buttons["confirm-delivery-address"]
+        let selected = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'delivery-select-'")).firstMatch
+        let pin = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'delivery-pin-'")).firstMatch
+        tapVisible(header, in: app)
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        capture("ZooGet Location picker", app)
+        tapVisible(current, in: app)
+        XCTAssertTrue(outside.waitForExistence(timeout: 7))
+        XCTAssertFalse(app.buttons["reserve-basket"].exists)
+        capture("ZooGet Outside delivery area", app)
+        tapVisible(app.buttons["change-outside-location"], in: app)
+        tapVisible(add, in: app)
+        tapVisible(app.buttons["expand-delivery-map"], in: app)
+        capture("ZooGet Delivery pin", app)
+        tapVisible(app.buttons["apply-delivery-pin"], in: app)
+        let street = app.textFields["delivery-address-line"]
+        tapVisible(street, in: app)
+        street.typeText("12 Market Street\n")
+        let landmark = app.textFields["delivery-landmark"]
+        XCTAssertTrue(landmark.waitForExistence(timeout: 5))
+        landmark.typeText("Clock tower\n")
+        tapVisible(app.buttons["delivery-label-work"], in: app)
+        tapVisible(confirm, in: app)
+        XCTAssertTrue(header.waitForExistence(timeout: 6))
+        XCTAssertTrue(header.label.contains("Work"))
+        XCTAssertFalse(outside.exists)
+        capture("ZooGet Shop with address", app)
+        tapVisible(header, in: app)
+        tapVisible(pin, in: app)
+        XCTAssertTrue(pin.label.contains("Unpin"))
+        capture("ZooGet Saved addresses", app)
+        tapVisible(search, in: app)
+        search.typeText("clock\n")
+        XCTAssertTrue(selected.exists)
+        XCTAssertFalse(add.exists)
+        tapVisible(app.buttons["clear-delivery-place-search"], in: app)
+        tapVisible(current, in: app)
+        XCTAssertTrue(outside.waitForExistence(timeout: 6))
+        XCTAssertTrue(selected.waitForExistence(timeout: 5))
+        capture("ZooGet Outside with saved place", app)
+        tapVisible(selected, in: app)
+        XCTAssertTrue(outside.waitForNonExistence(timeout: 6))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(header.waitForExistence(timeout: 7))
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "Work"), evaluatedWith: header)
+        waitForExpectations(timeout: 6)
+        selectTab("Account", in: app)
+        tapVisible(app.buttons["account-address"], in: app)
+        XCTAssertTrue(pin.waitForExistence(timeout: 5))
+        XCTAssertTrue(pin.label.contains("Unpin"))
+        let edit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'delivery-edit-'")).firstMatch
+        tapVisible(edit, in: app)
+        let homeLabel = app.buttons["delivery-label-home"]
+        XCTAssertTrue(homeLabel.waitForExistence(timeout: 5))
+        if homeLabel.frame.maxY > confirm.frame.minY {
+            let field = app.textFields["delivery-address-line"]
+            field.swipeUp(velocity: .slow)
+        }
+        tapVisible(homeLabel, in: app)
+        XCTAssertTrue(homeLabel.isSelected)
+        tapVisible(confirm, in: app)
+        tapVisible(app.buttons["account-address"], in: app)
+        XCTAssertTrue(pin.waitForExistence(timeout: 5))
+        XCTAssertTrue(pin.label.contains("Home"))
+        let remove = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'delivery-remove-'")).firstMatch
+        tapVisible(remove, in: app)
+        tapVisible(app.alerts.firstMatch.buttons.matching(identifier: "confirm-remove-delivery-place").firstMatch, in: app)
+        XCTAssertTrue(selected.waitForNonExistence(timeout: 5))
+        tapVisible(app.buttons["close-delivery-address"], in: app)
+        selectTab("Home", in: app)
+        XCTAssertFalse(header.label.contains("Market Street"))
+    }
+
+    @MainActor
+    func testInsideCurrentLocationStillNeedsHouseDetailsAndExplicitConfirmation() {
+        continueAfterFailure = false
+        let app = launch("--uitest-delivery-address")
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+        tapVisible(app.buttons["open-delivery-address"], in: app)
+        tapVisible(app.buttons["use-device-delivery-location"], in: app)
+        let confirm = app.buttons["confirm-delivery-address"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 7))
+        XCTAssertFalse(confirm.isEnabled)
+        XCTAssertTrue(app.textFields["delivery-address-line"].exists)
+        XCTAssertFalse(app.buttons["reserve-basket"].exists)
+        capture("ZooGet Confirm current location", app)
+        app.terminate()
+        app.launch()
+        let header = app.buttons["open-delivery-address"]
+        XCTAssertTrue(header.waitForExistence(timeout: 7))
+        XCTAssertTrue(header.label.contains("Set location"))
+        tapVisible(header, in: app)
+        let search = app.textFields["delivery-place-search"]
+        tapVisible(search, in: app)
+        search.typeText("z\n")
+        tapVisible(app.buttons["delivery-search-manual"], in: app)
+        XCTAssertTrue(confirm.waitForExistence(timeout: 6))
+        XCTAssertFalse(confirm.isEnabled)
+    }
+
+    @MainActor
+    func testTamilOutsideAreaAtLargeText() {
+        continueAfterFailure = false
+        let app = launch("--uitest-outside-address", largeText: true)
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+        tapVisible(app.buttons["language-toggle"], in: app)
+        tapVisible(app.buttons["open-delivery-address"], in: app)
+        XCTAssertTrue(app.textFields["delivery-place-search"].waitForExistence(timeout: 6))
+        capture("ZooGet Tamil location picker", app)
+        tapVisible(app.buttons["use-device-delivery-location"], in: app)
+        XCTAssertTrue(app.staticTexts["outside-delivery-title"].waitForExistence(timeout: 7))
+        capture("ZooGet Tamil outside area", app)
+        tapVisible(app.buttons["change-outside-location"], in: app)
+        XCTAssertTrue(app.buttons["add-delivery-address"].waitForExistence(timeout: 6))
+    }
+
+    @MainActor
     func testDeliveryAddressAllowsAManualPinAndAppearsOnThePaidOrder() {
         let app = launch("--uitest-delivery-address")
         defer { app.terminate() }
@@ -645,6 +775,7 @@ final class StorefrontTests: XCTestCase {
         XCTAssertTrue(edit.waitForExistence(timeout: 6))
         XCTAssertFalse(reserve.exists)
         edit.tap()
+        tapVisible(app.buttons["add-delivery-address"], in: app)
 
         let line = app.textFields["delivery-address-line"]
         let landmark = app.textFields["delivery-landmark"]

@@ -4,6 +4,21 @@ import XCTest
 
 final class BasketReservationTests: XCTestCase {
     @MainActor
+    func testRetryShowsOnlyTheFrozenAddressToItsOwner() async throws {
+        let fixture = CheckoutFixture([
+            .init("reserve_checkout_v2", status: 503, body: "{}")
+        ])
+        let model = BasketReservation(client: fixture.pilotClient)
+        let address = try XCTUnwrap(DeliveryAddressDetails(addressLine: "12 Market Street", landmark: "Clock tower"))
+        await model.reserve(for: "owner", accessToken: "test-session", location: location,
+                            items: items, deliveryAddress: address)
+        XCTAssertEqual(model.state(for: "owner").deliveryAddress, address)
+        XCTAssertNil(model.state(for: "other-owner").deliveryAddress)
+        model.clearLocalState(for: "owner")
+        XCTAssertNil(model.state(for: "owner").deliveryAddress)
+    }
+
+    @MainActor
     func testRetriesIdenticalRequestAndReleasesOnlyTheOwnersHold() async throws {
         let fixture = CheckoutFixture([
             .init("reserve_checkout_v1", status: 503, body: "{}"),

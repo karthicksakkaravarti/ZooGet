@@ -24,6 +24,8 @@ Use the system typeface with Dynamic Type. Reserve heavy titles for screen headi
 
 Use a cream canvas with 16 points of outer spacing, white cards, warm borders and corners of 16–24 points. Navy highlights the selected destination, delivery location, live order and basket. Use marigold for the primary action or a verified saving. A discount needs a higher verified printed price. Place photos on a neutral background and use a category icon when the exact photo is missing. Keep the pack size, cost and quantity controls adjacent.
 
+The location header shows the shop mark, current place and a change control. Keep the outside-area illustration free of text. Provide a clear route back to a saved place or a new pin. A failed lookup and a confirmed out-of-area pin have different messages. Place selection and pinning are distinct actions. Only the server can confirm serviceability.
+
 Use a written status and an icon for each order stage. Keep delivery PINs hidden until requested. Explain a failed or pending action in context, preserve recoverable work, and provide a safe way to try again. When a feature depends on an unavailable service, explain which information is missing. Never display invented delivery times, prices or earnings.
 
 ## Logo files

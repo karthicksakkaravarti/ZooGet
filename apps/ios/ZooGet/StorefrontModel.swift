@@ -24,6 +24,11 @@ final class StorefrontModel {
     var isRefreshingCatalog: Bool { catalogRequestID != nil }
     private var locationCheck: (sessionID: UUID, status: LocationStatus, coordinate: CLLocationCoordinate2D?)?
     private var addressValidation: (sessionID: UUID, requestID: UUID)?
+    private var checkedPlace: SavedDeliveryPlace?
+    private var placeStorageFailure: String?
+    private var revokedPlaceSession: UUID?
+    private let placeStore = SavedDeliveryPlaceStore.shared
+    @ObservationIgnored private var cachedPlaces: (scope: String, session: UUID, revision: Int, book: SavedDeliveryPlaces?)?
     private var previewLocationChecked = false
     private var savedBaskets: [String: [String: Int]] = [:]
     private var readUpdateKeys: [String: Set<String>] = [:]
@@ -32,9 +37,14 @@ final class StorefrontModel {
     private var testOrderResult: (sessionID: UUID, state: StagingTestCheckoutState)?
     private let defaults: UserDefaults
     private let locationRequest = LocationRequest()
+    private let locationProvider: (() async throws -> CLLocationCoordinate2D)?
     private static let basketKey = "zooget.basket.v1"
 
-    init(defaults: UserDefaults = .standard, configuration: StorefrontConfiguration = .read()) {
+    init(
+        defaults: UserDefaults = .standard, configuration: StorefrontConfiguration = .read(),
+        locationProvider: (() async throws -> CLLocationCoordinate2D)? = nil
+    ) {
+        self.locationProvider = locationProvider
         self.defaults = defaults
         self.configuration = configuration
         switch configuration {
@@ -66,6 +76,27 @@ final class StorefrontModel {
         account?.onRevokedStagingDeletionReturn = { [weak self] ownerID in
             self?.clearRevokedCheckoutData(for: ownerID)
         }
+        observePlaceSession()
+    }
+
+    // Sign-out can remove the entire storefront before the address views read their
+    // next value. Release the in-memory copy even when no view is observing it.
+    private func observePlaceSession() {
+        guard let account else { return }
+        withObservationTracking {
+            _ = account.session
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                cachedPlaces = nil
+                if activeSessionID == nil {
+                    locationCheck = nil
+                    checkedPlace = nil
+                    addressValidation = nil
+                }
+                observePlaceSession()
+            }
+        }
     }
 
     private var activeSessionID: UUID? {
@@ -93,14 +124,17 @@ final class StorefrontModel {
         guard case let .connected(client) = configuration else { return }
         let scope = Self.basketKey(for: ownerID, baseURL: client.baseURL)
         defaults.removeObject(forKey: scope)
-        defaults.removeObject(forKey: "\(scope).delivery-address")
+        cachedPlaces = nil
+        try? placeStore.remove(scope: scope, defaults: defaults)
         defaults.removeObject(forKey: "\(scope).favourites")
         defaults.removeObject(forKey: "\(scope).read-updates")
         readUpdateKeys.removeValue(forKey: scope)
         savedFavourites.removeValue(forKey: scope)
         savedBaskets.removeValue(forKey: scope)
         locationCheck = nil
+        checkedPlace = nil
         addressValidation = nil
+        if account?.activeSession?.ownerID == ownerID { revokedPlaceSession = account?.sessionID }
         checkout?.clearLocalState(for: ownerID)
         // Revocation can also happen without deletion. Keep payment attempts available for reconciliation.
     }
@@ -143,7 +177,17 @@ final class StorefrontModel {
     var locationStatus: LocationStatus? {
         if case .preview = configuration { return previewLocationChecked ? .preview : nil }
         if isCheckingDeliveryAddress { return .checking }
+        if currentLocationCheck?.status == .inside && !hasVerifiedDeliveryLocation { return nil }
         return currentLocationCheck?.status
+    }
+
+    private var hasVerifiedDeliveryLocation: Bool {
+        guard let check = currentLocationCheck, check.status == .inside, let coordinate = check.coordinate else { return false }
+        if !addressEnabled { return true }
+        guard let place = selectedDeliveryPlace, place.id == checkedPlace?.id,
+              place.destination == checkedPlace?.destination else { return false }
+        return place.destination.coordinate.latitude == coordinate.latitude &&
+            place.destination.coordinate.longitude == coordinate.longitude
     }
 
     private var currentLocationCheck: (sessionID: UUID, status: LocationStatus, coordinate: CLLocationCoordinate2D?)? {
@@ -156,15 +200,58 @@ final class StorefrontModel {
         return false
     }
 
-    private var deliveryAddressKey: String? {
-        guard addressEnabled, let basketKey else { return nil }
-        return "\(basketKey).delivery-address"
+    private var deliveryPlaceScope: String? {
+        guard addressEnabled, let sessionID = activeSessionID, sessionID != revokedPlaceSession,
+              account?.needsSessionRecovery == false else { return nil }
+        return basketKey
     }
 
-    var selectedDeliveryAddress: DeliveryDestination? {
-        guard let deliveryAddressKey, let data = defaults.data(forKey: deliveryAddressKey) else { return nil }
-        return try? JSONDecoder().decode(DeliveryDestination.self, from: data)
+    private var deliveryPlaces: SavedDeliveryPlaces? {
+        guard let scope = deliveryPlaceScope, let session = activeSessionID else {
+            cachedPlaces = nil
+            return nil
+        }
+        let revision = placeStore.revision
+        if let cachedPlaces, cachedPlaces.session == session, cachedPlaces.scope == scope,
+           cachedPlaces.revision == revision { return cachedPlaces.book }
+        let book = try? placeStore.load(scope: scope, defaults: defaults)
+        cachedPlaces = (scope, session, placeStore.revision, book)
+        return book
     }
+
+    private func readCurrentPlaces() -> SavedDeliveryPlaces? {
+        cachedPlaces = nil
+        return deliveryPlaces
+    }
+
+    var deliveryPlaceStorageFailed: Bool {
+        guard let scope = deliveryPlaceScope else { return false }
+        return placeStorageFailure == scope || deliveryPlaces == nil
+    }
+
+    @discardableResult
+    func retryDeliveryPlaceStorage() -> Bool {
+        guard canEditDeliveryAddress else { return false }
+        placeStore.invalidateCache()
+        guard deliveryPlaces != nil else { return false }
+        placeStorageFailure = nil
+        return true
+    }
+
+    var savedDeliveryPlaces: [SavedDeliveryPlace] { deliveryPlaces?.pinnedFirst ?? [] }
+    var selectedDeliveryPlace: SavedDeliveryPlace? {
+        guard let places = deliveryPlaces else { return nil }
+        if places.pendingSelection != nil {
+            // Only show the previous details as context for this session's error.
+            // A fresh session or another window must ask the customer to choose.
+            switch currentLocationCheck?.status {
+            case .failed, .outside, .permissionDenied: break
+            default: return nil
+            }
+        }
+        return places.selected
+    }
+    var selectedDeliveryAddress: DeliveryDestination? { selectedDeliveryPlace?.destination }
 
     private var isCheckingDeliveryAddress: Bool {
         guard let activeSessionID else { return false }
@@ -172,7 +259,7 @@ final class StorefrontModel {
     }
 
     var canEditDeliveryAddress: Bool {
-        deliveryAddressKey != nil && !checkoutLocked && !isCheckingDeliveryAddress && account?.isBusy == false
+        deliveryPlaceScope != nil && !checkoutLocked && !isCheckingDeliveryAddress && account?.isBusy == false
     }
 
     var products: [Product] {
@@ -228,9 +315,7 @@ final class StorefrontModel {
               pendingRazorpayPayment == nil, !razorpayPaymentBusy, !isCheckingDeliveryAddress else { return false }
         switch checkoutState {
         case .retry: return true
-        case .idle:
-            return currentLocationCheck?.coordinate != nil && !basket.isEmpty &&
-                (!addressEnabled || selectedDeliveryAddress != nil)
+        case .idle: return hasVerifiedDeliveryLocation && !basket.isEmpty
         default: return false
         }
     }
@@ -438,38 +523,170 @@ final class StorefrontModel {
     }
 
     func suggestedDeliveryCoordinate() async -> CLLocationCoordinate2D? {
-        guard canEditDeliveryAddress, let sessionID = activeSessionID else { return nil }
-        let coordinate = try? await currentCoordinate()
-        guard activeSessionID == sessionID, !checkoutLocked, !Task.isCancelled else { return nil }
-        return coordinate
+        guard canEditDeliveryAddress, let sessionID = activeSessionID, let scope = deliveryPlaceScope,
+              !Task.isCancelled else { return nil }
+        let requestID = UUID()
+        guard beginPlaceChoice(scope: scope, sessionID: sessionID, requestID: requestID) != nil else { return nil }
+        let revision = placeStore.revision
+        addressValidation = (sessionID, requestID)
+        defer { if addressValidation?.requestID == requestID { addressValidation = nil } }
+        do {
+            let coordinate = try await currentCoordinate()
+            guard CLLocationCoordinate2DIsValid(coordinate) else { throw LocationRequest.Failure.unavailable }
+            guard addressRequestIsCurrent(sessionID, requestID), revision == placeStore.revision else { return nil }
+            return coordinate
+        } catch {
+            guard addressRequestIsCurrent(sessionID, requestID), revision == placeStore.revision else { return nil }
+            let denied = (error as? LocationRequest.Failure) == .permissionDenied || (error as? CLError)?.code == .denied
+            locationCheck = (sessionID, denied ? .permissionDenied : .failed, nil)
+            return nil
+        }
+    }
+
+    private func addressRequestIsCurrent(_ sessionID: UUID, _ requestID: UUID) -> Bool {
+        !Task.isCancelled && activeSessionID == sessionID && addressValidation?.requestID == requestID &&
+            deliveryPlaceScope != nil && !checkoutLocked && account?.isBusy == false
+    }
+
+    // Write the interruption marker before the first suspension, not after a
+    // response. A later operation must not be overwritten by an older check.
+    private func beginPlaceChoice(
+        scope: String, sessionID: UUID, requestID: UUID, expected: SavedDeliveryPlaces? = nil
+    ) -> SavedDeliveryPlaces? {
+        checkedPlace = nil
+        locationCheck = nil
+        guard var current = readCurrentPlaces(), expected == nil || current == expected else {
+            locationCheck = (sessionID, .failed, nil)
+            return nil
+        }
+        if current.selectedID != nil {
+            current.pendingSelection = requestID
+            guard persist(current, scope: scope) else {
+                locationCheck = (sessionID, .failed, nil)
+                return nil
+            }
+        }
+        return current
+    }
+
+    @discardableResult
+    func checkDeliveryCoverage(at coordinate: CLLocationCoordinate2D) async -> LocationStatus? {
+        await verifyDeliveryCoverage(at: coordinate, selection: nil)
+    }
+
+    @discardableResult
+    func saveDeliveryPlace(
+        _ destination: DeliveryDestination, label: SavedDeliveryPlace.Label, editing id: UUID? = nil
+    ) async -> LocationStatus? {
+        guard canEditDeliveryAddress else { return nil }
+        guard var places = readCurrentPlaces() else { return .failed }
+        let original = places
+        guard places.save(destination, label: label, editing: id) else { return .failed }
+        return await verifyDeliveryCoverage(at: destination.coordinate, selection: (original, places))
+    }
+
+    @discardableResult
+    func selectDeliveryPlace(_ id: UUID) async -> LocationStatus? {
+        guard canEditDeliveryAddress else { return nil }
+        guard var places = readCurrentPlaces(), let place = places.places.first(where: { $0.id == id }) else { return .failed }
+        let original = places
+        places.selectedID = id
+        return await verifyDeliveryCoverage(at: place.destination.coordinate, selection: (original, places))
+    }
+
+    @discardableResult
+    func toggleDeliveryPlacePin(_ id: UUID) -> Bool {
+        guard canEditDeliveryAddress, let scope = deliveryPlaceScope, var places = readCurrentPlaces(),
+              let index = places.places.firstIndex(where: { $0.id == id }) else { return false }
+        places.places[index].isPinned.toggle()
+        return persist(places, scope: scope)
+    }
+
+    @discardableResult
+    func deleteDeliveryPlace(_ id: UUID) -> Bool {
+        guard canEditDeliveryAddress, let scope = deliveryPlaceScope, var places = readCurrentPlaces(),
+              let index = places.places.firstIndex(where: { $0.id == id }) else { return false }
+        places.places.remove(at: index)
+        let wasSelected = places.selectedID == id
+        if wasSelected {
+            places.selectedID = nil
+            places.pendingSelection = nil
+        }
+        guard persist(places, scope: scope) else { return false }
+        if wasSelected {
+            checkedPlace = nil
+            locationCheck = nil
+        }
+        return true
+    }
+
+    private func persist(_ places: SavedDeliveryPlaces, scope: String) -> Bool {
+        do {
+            try placeStore.save(places, scope: scope)
+            placeStorageFailure = nil
+            return true
+        } catch {
+            cachedPlaces = nil
+            placeStorageFailure = scope
+            return false
+        }
     }
 
     @discardableResult
     func validateDeliveryAddress(_ destination: DeliveryDestination) async -> LocationStatus? {
-        guard canEditDeliveryAddress, let sessionID = activeSessionID, let deliveryAddressKey, let account,
-              case let .connected(client) = configuration,
-              let data = try? JSONEncoder().encode(destination), !Task.isCancelled else { return nil }
+        // Automatic foreground revalidation must never recreate a deleted place
+        // or override an interrupted explicit choice in this or another window.
+        guard let current = deliveryPlaces, current.pendingSelection == nil,
+              current.selected?.destination == destination else { return nil }
+        return await verifyDeliveryCoverage(at: destination.coordinate, selection: (current, current))
+    }
+
+    private func verifyDeliveryCoverage(
+        at coordinate: CLLocationCoordinate2D,
+        selection: (before: SavedDeliveryPlaces, after: SavedDeliveryPlaces)?
+    ) async -> LocationStatus? {
+        guard canEditDeliveryAddress, let sessionID = activeSessionID, let scope = deliveryPlaceScope, let account,
+              case let .connected(client) = configuration, !Task.isCancelled else { return nil }
         let requestID = UUID()
+        guard let pending = beginPlaceChoice(scope: scope, sessionID: sessionID, requestID: requestID,
+                                             expected: selection?.before) else { return .failed }
+        let revision = placeStore.revision
         addressValidation = (sessionID, requestID)
-        defer {
-            if addressValidation?.requestID == requestID { addressValidation = nil }
-        }
+        defer { if addressValidation?.requestID == requestID { addressValidation = nil } }
 
         await account.restoreSession()
-        guard activeSessionID == sessionID, let session = account.activeSession, !Task.isCancelled else { return nil }
+        guard addressRequestIsCurrent(sessionID, requestID), deliveryPlaceScope == scope,
+              let session = account.activeSession else { return nil }
         let status: LocationStatus
         do {
-            let inside = try await client.isServiceable(at: destination.coordinate, accessToken: session.accessToken)
+            guard CLLocationCoordinate2DIsValid(coordinate) else { throw LocationRequest.Failure.unavailable }
+            let inside = try await client.isServiceable(at: coordinate, accessToken: session.accessToken)
             status = inside ? .inside : .outside
         } catch {
             status = .failed
         }
-        guard activeSessionID == sessionID, !checkoutLocked, !Task.isCancelled else { return nil }
-        if status == .inside {
-            defaults.set(data, forKey: deliveryAddressKey)
-            locationCheck = (sessionID, .inside, destination.coordinate)
+        guard addressRequestIsCurrent(sessionID, requestID), deliveryPlaceScope == scope else { return nil }
+        guard revision == placeStore.revision else { return .failed }
+        guard status == .inside else {
+            // The wrong pin or an unavailable server must never silently fall back to another address.
+            locationCheck = (sessionID, status, nil)
+            return status
         }
-        return status
+        guard let selection else {
+            // A map/search preview needs no house details. It cannot authorize a new destination.
+            return .inside
+        }
+        var verified = selection.after
+        verified.pendingSelection = nil
+        guard readCurrentPlaces() == pending, let selected = verified.selected,
+              persist(verified, scope: scope) else {
+            locationCheck = (sessionID, .failed, nil)
+            return .failed
+        }
+        checkedPlace = selected
+        placeStorageFailure = nil
+        locationCheck = (sessionID, .inside, coordinate)
+        return .inside
     }
 
     func reserveBasket() async {
@@ -477,13 +694,18 @@ final class StorefrontModel {
         testOrderResult = nil
         if let basketKey { razorpayCheckout?.resetResult(scope: basketKey) }
         await account.restoreSession()
+        if addressEnabled { cachedPlaces = nil }
         guard canReserve, sessionID == activeSessionID, let session = account.activeSession else { return }
+        let revision = placeStore.revision
         let items = basket.map { CheckoutAttempt.Item(productID: $0.product.id, quantity: $0.quantity) }
         await checkout?.reserve(
             for: session.ownerID, accessToken: session.accessToken, location: currentLocationCheck?.coordinate,
             items: items, deliveryAddress: selectedDeliveryAddress?.details
         )
         if sessionID == activeSessionID, case .idle(.outsideZone) = checkoutState {
+            if let scope = deliveryPlaceScope, revision == placeStore.revision {
+                _ = beginPlaceChoice(scope: scope, sessionID: sessionID, requestID: UUID())
+            }
             locationCheck = (sessionID, .outside, nil)
         }
     }
@@ -632,6 +854,7 @@ final class StorefrontModel {
     func expireReservation() { checkout?.expireIfNeeded() }
 
     private func currentCoordinate() async throws -> CLLocationCoordinate2D {
+        if let locationProvider { return try await locationProvider() }
 #if DEBUG
         if let coordinate = StorefrontFixture.checkoutCoordinate { return coordinate }
 #endif
@@ -647,7 +870,7 @@ struct BasketLine: Identifiable {
 
 @MainActor
 private final class LocationRequest: NSObject, CLLocationManagerDelegate {
-    enum Failure: Error { case permissionDenied, unavailable }
+    enum Failure: Error, Equatable { case permissionDenied, unavailable }
 
     private let manager = CLLocationManager()
     private var pending: CheckedContinuation<CLLocationCoordinate2D, Error>?
@@ -714,6 +937,7 @@ private final class LocationRequest: NSObject, CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        Task { @MainActor in finish(.failure(Failure.unavailable)) }
+        let failure = (error as? CLError)?.code == .denied ? Failure.permissionDenied : .unavailable
+        Task { @MainActor in finish(.failure(failure)) }
     }
 }

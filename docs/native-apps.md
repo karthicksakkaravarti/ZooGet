@@ -181,14 +181,23 @@ Set `ZOOGET_ENABLE_STAGING_RAZORPAY_CHECKOUT=1` and `ZOOGET_ENABLE_STAGING_EMAIL
 
 ## Verify delivery address and handoff
 
-Use customer iOS **0.1.0 (9)**, **ZooGet Delivery 0.1.0 (2)**, and the staging Hub Operations portal. Install both apps through their internal TestFlight groups.
+Use customer iOS **0.1.0 (21)**, **ZooGet Delivery 0.1.0 (5)**, and [Hub Operations](https://zoo-get.vercel.app/operations) on staging. Install both apps through their internal TestFlight groups. Use synthetic details for these checks.
 
-1. In the customer app, tap **Set delivery address**. Move the map so the pin marks the drop-off, or use **Use my location** to center it. Enter the house number and street and a nearby landmark, then tap **Confirm delivery address**. Try a pin outside Ramanathapuram city center and verify that the app rejects it.
+1. In **Home → Set location**, select **Use current location** or **Add new address**. You can also search for an area or street. Expand the map and move it under the pin. Enter a house number and street and a nearby landmark. Pick **Home**, **Work** or **Other** and tap **Confirm delivery address**. The server checks the pin before enabling checkout.
 2. Add an in-stock item, hold the basket, and complete a [Razorpay Test Mode payment](#pay-for-a-staging-order-on-iphone). Verify the address and landmark in the order details. Change the saved address after checkout and verify the placed order keeps its original address.
-3. In Hub Operations, match the order reference, verify the address as a dispatcher, and assign it to the staging rider. In **ZooGet Delivery**, open the assignment and verify the address, landmark, and Maps route.
+3. In Hub Operations, match the order reference, pick and pack the order, verify the address as a dispatcher, and assign it to the staging rider. In **ZooGet Delivery**, open the assignment and verify the address, landmark, and Maps route. Match the parcel and confirm pickup.
 4. Dispatch the order. Reveal the six-digit PIN in customer **Orders** and enter it in **ZooGet Delivery**. Refresh customer **Orders** to verify **Delivered** and check that the rider's active assignment is gone.
 
 Apply migration `20261210000800_delivery_addresses.sql` to staging before distributing the customer build. Archive the customer scheme with `ZOOGET_ENABLE_DELIVERY_ADDRESS=1` and the existing staging sign-in and payment settings. Checkout uses `reserve_checkout_v2` and validates the pin again while holding stock. The customer reads the snapshot with `customer_orders_v3`. The existing `hub_fulfillment_v1` includes address details for the dispatcher and the active rider assigned to that order. Older orders may only have a Maps pin.
+
+### Change delivery location
+
+- Tap the location header, the address action in **Account**, or the delivery address in **Basket**. Save two serviceable locations. Pin one, search by label or landmark across both languages, and relaunch. Check that pinning changes the order of the list and keeps the confirmed destination. Edit and remove an entry. Confirm that removing the selected place requires a new choice.
+- Try a pin outside the staging boundary. The Home screen explains coverage, shows up to two saved addresses, and offers **Choose another location**. Browsing and the basket remain available. Select a saved address and check that it must pass the hub check again. If an address change fails or is interrupted, relaunch and confirm the previous address cannot authorize a new order automatically.
+- Deny location permission. The manual map remains available. Test poor connectivity and a search with no results. Saved matches use local lookup. Unmatched search terms of two or more characters go to Apple Maps after a pause. A local match also offers explicit Apple Maps search. The pin still requires confirmation with house details.
+- Confirm that addresses stay hidden in the app switcher and when signing into a second account. Check VoiceOver, large text and Tamil. Move the pin with the directional accessibility actions. Do not attach customer addresses, credentials, payment identifiers or handoff PINs to QA reports.
+
+The customer app stores saved addresses in this iPhone's Keychain, separated by backend project and customer. A previous single address migrates on first read. Device sync is disabled. A protected write records an interrupted selection before checking a replacement. Stock holds and retries use their original address. A recovered payment with no local address snapshot shows a neutral message.
 
 ## Verify cancellation and a test refund
 

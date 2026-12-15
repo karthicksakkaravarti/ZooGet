@@ -23,6 +23,11 @@ final class BasketReservation {
             if case .idle = self { return false }
             return true
         }
+
+        var deliveryAddress: DeliveryAddressDetails? {
+            if case let .retry(attempt) = self { return attempt.deliveryAddress }
+            return reservation?.deliveryAddress
+        }
     }
 
     private let client: StorefrontClient

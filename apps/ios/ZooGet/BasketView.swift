@@ -54,7 +54,9 @@ struct BasketView: View {
                 paymentClock = .now
             } catch { }
         }
-        .sheet(isPresented: $addressPresented) {
+        .sheet(isPresented: $addressPresented, onDismiss: {
+            if model.locationStatus == .outside && !model.checkoutLocked { dismiss() }
+        }) {
             DeliveryAddressView(model: model, language: language)
         }
     }
@@ -62,7 +64,7 @@ struct BasketView: View {
     @ViewBuilder
     private var deliveryAddress: some View {
         let copy = language.deliveryAddressCopy
-        let held = model.reservation?.deliveryAddress
+        let held = model.checkoutState.deliveryAddress
         let saved = model.selectedDeliveryAddress
         VStack(alignment: .leading, spacing: 9) {
             Label(copy.title, systemImage: "mappin.and.ellipse")
@@ -70,13 +72,18 @@ struct BasketView: View {
                 .accessibilityAddTraits(.isHeader)
             if let held {
                 DeliveryAddressLines(addressLine: held.addressLine, landmark: held.landmark, language: language)
-            } else if let saved, model.reservation == nil {
+            } else if model.checkoutLocked {
+                checkoutMessage(language == .english ? "Uses the address confirmed at checkout."
+                                : "ஆர்டருக்கு உறுதிசெய்த முகவரி பயன்படுத்தப்படும்.")
+            } else if model.locationStatus == .outside {
+                checkoutMessage(copy.outside)
+            } else if let saved {
                 DeliveryAddressLines(addressLine: saved.addressLine, landmark: saved.landmark, language: language)
-                if !model.checkoutLocked, model.locationStatus != .inside {
+                if model.locationStatus != .inside {
                     if model.locationStatus == .checking {
                         ProgressView(copy.checking).font(.footnote)
                     } else {
-                        checkoutMessage(model.locationStatus == .outside ? copy.outside : copy.failed)
+                        checkoutMessage(copy.failed)
                     }
                 }
             }

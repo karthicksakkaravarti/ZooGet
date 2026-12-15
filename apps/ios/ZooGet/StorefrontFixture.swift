@@ -7,7 +7,8 @@ enum StorefrontFixture {
     private static let restockingCatalog = process.arguments.contains("--uitest-catalog-refresh")
     private static let packDetails = process.arguments.contains("--uitest-pack-details")
     private static let testCheckout = process.arguments.contains("--uitest-staging-checkout")
-    private static let deliveryAddress = process.arguments.contains("--uitest-delivery-address")
+    private static let outsideAddress = process.arguments.contains("--uitest-outside-address")
+    private static let deliveryAddress = outsideAddress || process.arguments.contains("--uitest-delivery-address")
     private static let orderCancellation = process.arguments.contains("--uitest-order-cancellation")
     private static let tracking = process.arguments.contains("--uitest-delivery-target")
     private static let orderAftercare = tracking || process.arguments.contains("--uitest-order-aftercare")
@@ -44,7 +45,7 @@ enum StorefrontFixture {
     """
 
     static var checkoutCoordinate: CLLocationCoordinate2D? {
-        checkoutFixture ? .init(latitude: 9.37, longitude: 78.83) : nil
+        checkoutFixture ? .init(latitude: outsideAddress ? 9.55 : 9.37, longitude: 78.83) : nil
     }
 
     static var client: StorefrontClient? {
@@ -99,7 +100,8 @@ enum StorefrontFixture {
              ("/rest/v1/rpc/storefront_catalog_v5", nil) where authenticated:
             result = (200, await catalogResponse(version: url.lastPathComponent))
         case ("/rest/v1/rpc/check_serviceability_v1", nil) where authenticated && checkoutFixture:
-            result = (200, #"[{"serviceable":true}]"#)
+            let outside = outsideAddress && (body?["p_latitude"] as? Double ?? 0) > 9.5
+            result = (200, outside ? #"[{"serviceable":false}]"# : #"[{"serviceable":true}]"#)
         case ("/rest/v1/rpc/reserve_checkout_v1", nil) where authenticated && checkoutFixture && !deliveryAddress,
              ("/rest/v1/rpc/reserve_checkout_v2", nil) where authenticated && deliveryAddress:
             guard let items = body?["p_items"] as? [[String: Any]], items.count == 1,

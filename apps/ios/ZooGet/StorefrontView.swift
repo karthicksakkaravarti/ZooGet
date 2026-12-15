@@ -20,6 +20,7 @@ struct StorefrontView: View {
     @State private var basketPresented = false
     @State private var openOrdersAfterBasket = false
     @State private var deliveryAddressPresented = false
+    @State private var outsideDeliveryArea = false
     @State private var packDetailsProduct: Product?
 
     private var labels: StorefrontCopy { language.copy }
@@ -63,11 +64,22 @@ struct StorefrontView: View {
         }
         .tint(Brand.navy)
         .foregroundStyle(Brand.navy)
+        .onChange(of: model.locationStatus, initial: true) { _, status in
+            // Keep the current screen stable while the next pin is being checked.
+            guard model.addressEnabled, status != .checking else { return }
+            if status == .outside {
+                outsideDeliveryArea = true
+                if !basketPresented && !deliveryAddressPresented { tab = .home }
+            } else {
+                outsideDeliveryArea = false
+            }
+        }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             async let catalog: Void = model.loadCatalog()
             await model.reconcileRazorpayPayment()
-            if model.locationStatus == nil, let saved = model.selectedDeliveryAddress {
+            if !deliveryAddressPresented, !basketPresented, model.locationStatus == nil,
+               let saved = model.selectedDeliveryAddress {
                 await model.validateDeliveryAddress(saved)
             }
             await catalog
@@ -86,6 +98,8 @@ struct StorefrontView: View {
                 openOrdersAfterBasket = false
                 ordersEntry = UUID()
                 tab = .orders
+            } else if model.locationStatus == .outside {
+                tab = .home
             }
         }) {
             BasketView(model: model, language: language, openOrders: { openOrdersAfterBasket = true })
@@ -96,7 +110,9 @@ struct StorefrontView: View {
         .sheet(item: $reorder, onDismiss: finishReview) { order in
             review(order)
         }
-        .sheet(isPresented: $deliveryAddressPresented) {
+        .sheet(isPresented: $deliveryAddressPresented, onDismiss: {
+            if model.locationStatus == .outside { tab = .home }
+        }) {
             DeliveryAddressView(model: model, language: language)
         }
         .sheet(item: $packDetailsProduct) { product in
@@ -134,7 +150,7 @@ struct StorefrontView: View {
         .background {
             Brand.cream.ignoresSafeArea()
             if tab == .home {
-                LinearGradient(colors: [Brand.gold.opacity(0.32), Brand.cream],
+                LinearGradient(colors: [Brand.gold.opacity(outsideDeliveryArea ? 0.16 : 0.26), Brand.cream],
                                startPoint: .top, endPoint: .bottom)
                     .frame(height: 260)
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -145,36 +161,58 @@ struct StorefrontView: View {
 
     private var home: some View {
         shop {
-            VStack(spacing: 12) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 4) {
-                        wordmark
-                        Spacer(minLength: 0)
-                        headerActions
+            if model.addressEnabled {
+                let layout = typeSize >= .xxLarge || !english
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+                    : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+                layout {
+                    DeliveryLocationHeader(model: model, language: language, outside: outsideDeliveryArea) {
+                        deliveryAddressPresented = true
                     }
-                    VStack(alignment: .leading, spacing: 6) {
-                        wordmark
-                        headerActions
-                    }
+                    .redacted(reason: scenePhase == .active ? [] : .privacy)
+                    .accessibilityHidden(scenePhase != .active)
+                    headerActions.fixedSize(horizontal: true, vertical: false)
                 }
-                deliveryHeader
-                Button { tab = .search } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "magnifyingglass").fontWeight(.semibold)
-                        Text(typeSize.isAccessibilitySize ? labels.shortSearch : labels.search)
-                            .foregroundStyle(Brand.muted)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 52)
-                    .background(.white, in: .rect(cornerRadius: 16))
-                    .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Brand.line) }
+                if outsideDeliveryArea {
+                    DeliveryAreaNotice(model: model, language: language,
+                                       open: { deliveryAddressPresented = true },
+                                       onRecovery: { outsideDeliveryArea = false })
+                        .redacted(reason: scenePhase == .active ? [] : .privacy)
+                        .accessibilityHidden(scenePhase != .active)
+                    Divider()
+                } else if model.locationStatus == .checking {
+                    ProgressView(language.deliveryAddressCopy.checking).font(.footnote)
+                } else if let status = model.locationStatus, status == .permissionDenied || status == .failed {
+                    Label(status == .permissionDenied ? language.deliveryAddressCopy.moveMap :
+                            language.deliveryAddressCopy.failed, systemImage: "info.circle")
+                        .font(.footnote.weight(.medium))
+                        .accessibilityIdentifier("delivery-result")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("open-search")
+            } else {
+                VStack(spacing: 12) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 4) { wordmark; Spacer(minLength: 0); headerActions }
+                        VStack(alignment: .leading, spacing: 6) { wordmark; headerActions }
+                    }
+                    deliveryHeader
+                }
             }
+            Button { tab = .search } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "magnifyingglass").fontWeight(.semibold)
+                    Text(typeSize.isAccessibilitySize ? labels.shortSearch : labels.search)
+                        .foregroundStyle(Brand.muted)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .frame(minHeight: 52)
+                .background(.white, in: .rect(cornerRadius: 18))
+                .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Brand.line) }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("open-search")
             if !model.products.isEmpty {
-                promotion
+                if !outsideDeliveryArea { promotion }
                 categoryTiles(onHome: true)
             }
             catalogHeading
@@ -325,24 +363,7 @@ struct StorefrontView: View {
 
     private var deliveryHeader: some View {
         VStack(alignment: .leading, spacing: 9) {
-            if model.addressEnabled {
-                let copy = language.deliveryAddressCopy
-                let address = model.selectedDeliveryAddress
-                Button {
-                    deliveryAddressPresented = true
-                } label: {
-                    deliveryRow(
-                        caption: address == nil ? labels.area : labels.deliverTo,
-                        title: address?.addressLine ?? copy.setAddress,
-                        actionIcon: "chevron.right"
-                    )
-                    .privacySensitive(address != nil)
-                }
-                .buttonStyle(.plain)
-                .disabled(!model.canEditDeliveryAddress)
-                .accessibilityIdentifier("open-delivery-address")
-                .accessibilityHint(address == nil ? "" : copy.editAddress)
-            } else if model.canCheckLocation {
+            if model.canCheckLocation {
                 Button {
                     Task { await model.checkLocation() }
                 } label: {
@@ -635,6 +656,9 @@ struct StorefrontView: View {
     }
 
     private var checkoutCaption: String {
+        if outsideDeliveryArea && !model.checkoutLocked {
+            return english ? "Choose another location to check out" : "வாங்குவதற்கு வேறு இடத்தைத் தேர்ந்தெடுங்கள்"
+        }
         let status: String
         if model.pilotQuoteEnabled {
             status = model.pilotPaymentConfigured ? language.pilotRazorpayCheckoutCopy.label : language.pilotQuoteCopy.unavailable
