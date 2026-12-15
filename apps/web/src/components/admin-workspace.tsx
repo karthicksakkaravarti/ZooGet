@@ -13,7 +13,10 @@ import {
 import { CatalogAliasEditor, catalogAliasCopy } from "./catalog-alias-editor";
 import { CatalogDraftImport, catalogDraftImportCopy } from "./catalog-draft-import";
 import { CatalogPackEditor, catalogPackCopy } from "./catalog-pack-editor";
+import { HubIcon } from "./hub-icon";
+import { ProductImage } from "./storefront-phone-preview";
 import "./admin.css";
+import "./catalog-workspace.css";
 
 type HubAdminProps = {
   client: SupabaseClient;
@@ -38,6 +41,7 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
   const [result, setResult] = useState<LoadResult<AdminProduct[]>>({ state: "loading" });
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
+  const [listing, setListing] = useState<"allListings" | "enabled" | "hidden">("allListings");
   const [editor, setEditor] = useState<CatalogEditor>();
   const [saved, setSaved] = useState<CatalogSaved>();
 
@@ -75,7 +79,10 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
       data: [...current.data.filter((item) => item.id !== product.id), product]
         .sort((a, b) => a.name_en.localeCompare(b.name_en))
     } : current);
-    if (editor?.kind === "product" && !editor.product) setSearch("");
+    if (editor?.kind === "product" && !editor.product) {
+      setSearch("");
+      setListing("allListings");
+    }
     setEditor(undefined);
     setSaved("product");
   }
@@ -83,6 +90,7 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
   function onImported(counts: { created: number; preserved: number }) {
     setEditor(undefined);
     setSearch("");
+    setListing("allListings");
     reload();
     setSaved(counts);
   }
@@ -100,18 +108,23 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
 
   const needle = search.trim().toLowerCase();
   const items = result.state === "ready" ? result.data : [];
-  const filtered = items.filter((item) => [item.name_en, item.name_ta, item.slug].some((part) => part.toLowerCase().includes(needle)));
+  const matches = items.filter(item => [item.name_en, item.name_ta, item.slug].some(part => part.toLowerCase().includes(needle)));
+  const listed = matches.filter(item => item.enabled).length;
+  const counts = { allListings: matches.length, enabled: listed, hidden: matches.length - listed };
+  const filtered = listing === "allListings" ? matches : matches.filter(item => item.enabled === (listing === "enabled"));
 
-  return <section className="admin-workspace" aria-label={labels.catalog}>
+  return <section className="admin-workspace catalog-workspace" aria-label={labels.catalog}>
     <header className="admin-section-heading">
       <div><h2>{labels.catalog}</h2><p className="admin-help">{labels.catalogIntro}</p></div>
-      {result.state === "ready" && <div className="admin-button-group">
-        <button type="button" className="quiet" onClick={reload}>{labels.refreshCatalog}</button>
+      {result.state === "ready" && <div className="admin-button-group catalog-actions">
+        <button type="button" className="quiet" aria-label={labels.refreshCatalog} title={labels.refreshCatalog} onClick={reload}>
+          <HubIcon name="refresh" />
+        </button>
         <button type="button" className="quiet" onClick={() => {
           setSaved(undefined);
           setEditor({ kind: "import" });
-        }}>{catalogDraftImportCopy[language].open}</button>
-        <button type="button" className="primary" onClick={() => openEditor(null)}>{labels.addProduct}</button>
+        }}><HubIcon name="upload" />{catalogDraftImportCopy[language].open}</button>
+        <button type="button" className="primary" onClick={() => openEditor(null)}><HubIcon name="add" />{labels.addProduct}</button>
       </div>}
     </header>
     {saved && <p role="status" className="admin-notice">
@@ -125,39 +138,60 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
       <p className="error" role="alert">{labels.catalogError}</p>
       <div><button type="button" className="quiet" onClick={reload}>{labels.retry}</button></div>
     </div>}
-    {result.state === "ready" && (items.length === 0 ? <p className="empty">{labels.emptyCatalog}</p> :
-      <div className="admin-panel">
-        <input type="search" aria-label={labels.search} placeholder={labels.search} value={search}
-          onChange={(event) => setSearch(event.target.value)} />
-        {filtered.length === 0 ? <p className="admin-help">{labels.noMatches}</p> :
-          <table className="admin-table" aria-label={labels.catalog}>
-            <thead><tr><th scope="col">{labels.product}</th><th scope="col">{labels.price}</th><th scope="col">{labels.units}</th>
-              <th scope="col">{labels.status}</th><th scope="col">{labels.editProduct}</th></tr></thead>
+    {result.state === "ready" && (items.length === 0 ? <p className="catalog-empty"><HubIcon name="catalog" />{labels.emptyCatalog}</p> :
+      <div className="catalog-panel">
+        <div className="catalog-toolbar">
+          <div className="catalog-filters" role="group" aria-label={labels.status}>
+            {(["allListings", "enabled", "hidden"] as const).map(key => <button type="button" key={key}
+              aria-pressed={listing === key} onClick={() => setListing(key)}>{labels[key]} <span>{counts[key]}</span></button>)}
+          </div>
+          <label className="catalog-search">
+            <HubIcon name="search" />
+            <input type="search" aria-label={labels.search} placeholder={labels.searchHint} value={search}
+              onChange={event => setSearch(event.target.value)} />
+          </label>
+        </div>
+        {filtered.length === 0 ? <div className="catalog-empty">
+          <p role="status">{labels.noMatches}</p>
+          <button type="button" className="quiet" onClick={() => { setSearch(""); setListing("allListings"); }}>{labels.clearSearch}</button>
+        </div> :
+          <table className="catalog-table" aria-label={labels.catalog}>
+            <thead><tr><th scope="col">{labels.product}</th><th scope="col">{labels.category}</th>
+              <th scope="col">{labels.price}</th><th scope="col">{labels.units}</th>
+              <th scope="col">{labels.status}</th><th scope="col">{labels.actions}</th></tr></thead>
             <tbody>{filtered.map((item) => {
               const name = language === "ta" ? item.name_ta : item.name_en;
               return <tr key={item.id}>
-                <td>{name} <span className="admin-product-code">{item.pack_size} · {item.slug}</span></td>
-                <td data-mobile-label={labels.price}>{formatPrice(item.price_paise, language)}</td>
-                <td data-mobile-label={labels.units}>{item.available_units}</td>
-                <td><span className={item.enabled ? "admin-listing admin-listing-on" : "admin-listing"}>
+                <td className="catalog-product">
+                  <button type="button" onClick={() => openEditor(item)} aria-haspopup="dialog">
+                    <ProductImage product={item} />
+                    <span><strong>{name}</strong><small>{item.pack_size} · {item.slug}</small></span>
+                  </button>
+                </td>
+                <td className="catalog-category">{labels.categories[item.category]}</td>
+                <td className="catalog-number" data-mobile-label={labels.price}>{formatPrice(item.price_paise, language)}</td>
+                <td className="catalog-number" data-mobile-label={labels.units}>
+                  {item.available_units === 0 ? <span className="catalog-depleted">0 · {labels.outOfStock}</span> : item.available_units}
+                </td>
+                <td className="catalog-status"><span className={item.enabled ? "admin-listing admin-listing-on" : "admin-listing"}>
                   {item.enabled ? labels.enabled : labels.hidden}
                 </span></td>
-                <td><div className="admin-button-group">
+                <td className="catalog-manage"><div className="admin-button-group">
                   <button type="button" className="quiet" aria-label={`${labels.editProduct}: ${name}`} onClick={() => openEditor(item)}>
-                    {labels.editProduct}
+                    <HubIcon name="edit" />{labels.edit}
                   </button>
-                  <button type="button" className="quiet" aria-label={`${aliasCopy.button}: ${name}`} onClick={() => openDetails("aliases", item)}>
-                    {aliasCopy.button}
+                  <button type="button" className="quiet" title={aliasCopy.button} aria-label={`${aliasCopy.button}: ${name}`} onClick={() => openDetails("aliases", item)}>
+                    <HubIcon name="search" /><span>{aliasCopy.button}</span>
                   </button>
-                  <button type="button" className="quiet" aria-label={`${packCopy.button}: ${name}`} onClick={() => openDetails("pack", item)}>
-                    {packCopy.button}
+                  <button type="button" className="quiet" title={packCopy.button} aria-label={`${packCopy.button}: ${name}`} onClick={() => openDetails("pack", item)}>
+                    <HubIcon name="catalog" /><span>{packCopy.button}</span>
                   </button>
                 </div></td>
               </tr>;
             })}</tbody>
           </table>}
       </div>)}
-    {editor?.kind === "product" && <ProductEditor client={client} hubSlug={hubSlug} labels={labels} product={editor.product}
+    {editor?.kind === "product" && <ProductEditor client={client} hubSlug={hubSlug} labels={labels} language={language} product={editor.product}
       close={() => setEditor(undefined)} onSaved={onSaved} />}
     {editor?.kind === "aliases" && <CatalogAliasEditor client={client} hubSlug={hubSlug} language={language}
       productId={editor.product.id} productName={language === "ta" ? editor.product.name_ta : editor.product.name_en}
@@ -170,7 +204,8 @@ function CatalogWorkspace({ client, hubSlug, labels, language }: SharedProps & {
   </section>;
 }
 
-function ProductEditor({ client, hubSlug, labels, product, close, onSaved }: SharedProps & {
+function ProductEditor({ client, hubSlug, labels, language, product, close, onSaved }: SharedProps & {
+  language: Language;
   product: AdminProduct | null;
   close: () => void;
   onSaved: (product: AdminProduct) => void;
@@ -226,13 +261,19 @@ function ProductEditor({ client, hubSlug, labels, product, close, onSaved }: Sha
     }
   }
 
-  return <dialog ref={dialog} className="admin-product-dialog" aria-labelledby="admin-product-heading"
+  return <dialog ref={dialog} className="admin-product-dialog catalog-edit" aria-labelledby="admin-product-heading"
     onClose={close} onCancel={(event) => { if (writing.current) event.preventDefault(); }}>
     <div className="dialog-head">
-      <h2 id="admin-product-heading">{product ? labels.editProduct : labels.addProduct}</h2>
-      <button type="button" className="quiet" disabled={saving} onClick={() => dialog.current?.close()}>{labels.close}</button>
+      {product && <ProductImage product={product} />}
+      <div>
+        <h2 id="admin-product-heading">{product ? labels.editProduct : labels.addProduct}</h2>
+        {product && <p className="admin-help">{language === "ta" ? product.name_ta : product.name_en} · {product.pack_size}</p>}
+      </div>
+      <button type="button" className="quiet" aria-label={labels.close} title={labels.close} disabled={saving}
+        onClick={() => dialog.current?.close()}><HubIcon name="close" /></button>
     </div>
     <form className="admin-form" onSubmit={submit}>
+      <h3>{labels.productDetails}</h3>
       <div className="admin-fields">
         <label className="admin-field">{labels.nameEn}<input name="name_en" maxLength={120} required defaultValue={product?.name_en} disabled={saving} /></label>
         <label className="admin-field">{labels.nameTa}<input name="name_ta" lang="ta" maxLength={120} required defaultValue={product?.name_ta} disabled={saving} /></label>
@@ -241,12 +282,6 @@ function ProductEditor({ client, hubSlug, labels, product, close, onSaved }: Sha
           <select name="category" defaultValue={product?.category ?? "pantry"} disabled={saving}>
             {adminCategories.map((category) => <option key={category} value={category}>{labels.categories[category]}</option>)}
           </select>
-        </label>
-        <label className="admin-field">{labels.price}
-          <input name="price" inputMode="decimal" required maxLength={11} defaultValue={product ? (product.price_paise / 100).toFixed(2) : undefined} disabled={saving} />
-        </label>
-        <label className="admin-field">{labels.units}
-          <input name="available_units" inputMode="numeric" maxLength={10} required defaultValue={product?.available_units ?? 0} disabled={saving} />
         </label>
       </div>
       <label className="admin-field">{labels.slug}
@@ -260,16 +295,26 @@ function ProductEditor({ client, hubSlug, labels, product, close, onSaved }: Sha
           defaultValue={product?.image_url ?? undefined} disabled={saving} />
       </label>
       <p className="admin-help" id="admin-product-image-help">{labels.productImageHelp}</p>
-      <div>
+      <h3>{labels.pricing}</h3>
+      <div className="admin-fields">
+        <label className="admin-field">{labels.price}
+          <input name="price" inputMode="decimal" required maxLength={11} defaultValue={product ? (product.price_paise / 100).toFixed(2) : undefined} disabled={saving} />
+        </label>
+        <label className="admin-field">{labels.units}
+          <input name="available_units" inputMode="numeric" maxLength={10} required defaultValue={product?.available_units ?? 0} disabled={saving} />
+        </label>
+      </div>
+      <div className="catalog-visibility">
         <label className="admin-checkbox"><input type="checkbox" name="enabled" defaultChecked={product?.enabled ?? false} disabled={saving} />
           {labels.listProduct}
         </label>
         <p className="admin-help">{labels.listingNote}</p>
       </div>
-      {error && <p role="alert" className="admin-notice error">{labels.errors[error]}</p>}
-      <div className="admin-save-row"><button type="submit" className="primary" disabled={saving}>
-        {saving ? labels.saving : labels.saveProduct}
-      </button></div>
+      <div className="admin-save-row">
+        {error && <p role="alert" className="admin-notice error">{labels.errors[error]}</p>}
+        <button type="button" className="quiet" disabled={saving} onClick={() => dialog.current?.close()}>{labels.cancel}</button>
+        <button type="submit" className="primary" disabled={saving}>{saving ? labels.saving : labels.saveProduct}</button>
+      </div>
     </form>
   </dialog>;
 }

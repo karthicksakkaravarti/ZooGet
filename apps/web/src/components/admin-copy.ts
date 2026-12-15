@@ -1,6 +1,9 @@
 export const adminCopy = {
   en: {
     catalog: "Catalog", catalogIntro: "Manage products, selling prices, and stock for the city-center shop.",
+    allListings: "All", actions: "Actions", edit: "Edit", clearSearch: "Clear filters",
+    outOfStock: "Out of stock", searchHint: "Search by product name or code",
+    productDetails: "Product details", pricing: "Price and stock", cancel: "Cancel",
     addProduct: "Add product", editProduct: "Edit product", product: "Product", price: "Price (₹)",
     importedDrafts: (created: number, preserved: number) => `Added ${created} draft${created === 1 ? "" : "s"} and kept ${preserved} matching draft${preserved === 1 ? "" : "s"}.`,
     units: "Stock units", status: "Listing", search: "Search products", enabled: "Listed", hidden: "Hidden",
@@ -53,6 +56,9 @@ export const adminCopy = {
   },
   ta: {
     catalog: "விற்பனைப் பட்டியல்", catalogIntro: "நகர மையக் கடைக்கான பொருட்கள், விலை மற்றும் இருப்பை நிர்வகிக்கவும்.",
+    allListings: "அனைத்தும்", actions: "செயல்கள்", edit: "திருத்து", clearSearch: "வடிகட்டிகளை நீக்கு",
+    outOfStock: "இருப்பு இல்லை", searchHint: "பெயர் அல்லது குறியீட்டால் தேடுங்கள்",
+    productDetails: "பொருளின் விவரங்கள்", pricing: "விலை மற்றும் இருப்பு", cancel: "ரத்து செய்",
     addProduct: "பொருளைச் சேர்", editProduct: "பொருளைத் திருத்து", product: "பொருள்", price: "விலை (₹)",
     importedDrafts: (created: number, preserved: number) => `சேர்க்கப்பட்ட வரைவுகள் ${created}. ஏற்கெனவே இருந்த பொருந்தும் வரைவுகள் ${preserved}.`,
     units: "இருப்பு எண்ணிக்கை", status: "பட்டியல் நிலை", search: "பொருட்களைத் தேடு", enabled: "பட்டியலில் உள்ளது", hidden: "மறைக்கப்பட்டது",

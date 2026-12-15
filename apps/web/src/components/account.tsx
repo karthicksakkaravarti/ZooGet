@@ -5,8 +5,9 @@ import { copy } from "./copy";
 
 type Labels = (typeof copy)[Language];
 
-export function Account({ labels, client, signedIn, checkoutLocked = false, allowSignup = true, stagingEmail, settings }: {
+export function Account({ labels, client, signedIn, checkoutLocked = false, allowSignup = true, stagingEmail, settings, inline = false }: {
   labels: Labels; client: SupabaseClient; signedIn: boolean; checkoutLocked?: boolean; allowSignup?: boolean;
+  inline?: boolean;
   stagingEmail?: { email: string; password: string; retry: string };
   settings?: { title: string; deleteLabel: string; deleteHref: string; openDeleteInNewTab?: boolean };
 }) {
@@ -80,6 +81,33 @@ export function Account({ labels, client, signedIn, checkoutLocked = false, allo
     if (showSettings) dialog.current?.close();
   }
 
+  const signInForm = <form onSubmit={submit} className="account-form">
+    {stagingEmail ? <>
+      <label>{stagingEmail.email}
+        <input type="email" name="email" autoComplete="username" required maxLength={254} />
+      </label>
+      <label>{stagingEmail.password}
+        <input type="password" name="password" autoComplete="current-password" required />
+      </label>
+    </> : submittedPhone ? <label>{labels.code}
+      <input key="code" autoComplete="one-time-code" inputMode="numeric" required minLength={6} maxLength={6}
+        value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} />
+    </label> : <label>{labels.phone}
+      <input key="phone" placeholder="+91" autoComplete="tel" inputMode="tel" maxLength={20} required
+        value={phone} onChange={(event) => setPhone(event.target.value)} />
+    </label>}
+    {!stagingEmail && submittedPhone && <button type="button" className="quiet" disabled={working} onClick={() => {
+      setSubmittedPhone("");
+      setCode("");
+      setError(undefined);
+    }}>{labels.changePhone}</button>}
+    {error && <p role="alert" className="error">{stagingEmail?.retry ?? labels[error]}</p>}
+    <button className="primary" disabled={working} type="submit">
+      {working ? labels.working : stagingEmail ? labels.signIn : submittedPhone ? labels.verifyCode : labels.sendCode}
+    </button>
+  </form>;
+  if (inline && !signedIn) return signInForm;
+
   return <>
     {showSettings ? <button className="quiet" disabled={checkoutLocked}
       onClick={() => dialog.current?.showModal()}>{showSettings.title}</button>
@@ -97,31 +125,7 @@ export function Account({ labels, client, signedIn, checkoutLocked = false, allo
           rel={showSettings.openDeleteInNewTab ? "noopener noreferrer" : undefined}>{showSettings.deleteLabel}</a>
         <button className="quiet" onClick={signOut} disabled={checkoutLocked}>{labels.signOut}</button>
         {error && <p role="alert" className="error">{labels[error]}</p>}
-      </div> : <form onSubmit={submit} className="account-form">
-        {stagingEmail ? <>
-          <label>{stagingEmail.email}
-            <input type="email" name="email" autoComplete="username" required maxLength={254} />
-          </label>
-          <label>{stagingEmail.password}
-            <input type="password" name="password" autoComplete="current-password" required />
-          </label>
-        </> : submittedPhone ? <label>{labels.code}
-          <input key="code" autoComplete="one-time-code" inputMode="numeric" required minLength={6} maxLength={6}
-            value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} />
-        </label> : <label>{labels.phone}
-          <input key="phone" placeholder="+91" autoComplete="tel" inputMode="tel" maxLength={20} required
-            value={phone} onChange={(event) => setPhone(event.target.value)} />
-        </label>}
-        {!stagingEmail && submittedPhone && <button type="button" className="quiet" disabled={working} onClick={() => {
-          setSubmittedPhone("");
-          setCode("");
-          setError(undefined);
-        }}>{labels.changePhone}</button>}
-        {error && <p role="alert" className="error">{stagingEmail?.retry ?? labels[error]}</p>}
-        <button className="primary" disabled={working} type="submit">
-          {working ? labels.working : stagingEmail ? labels.signIn : submittedPhone ? labels.verifyCode : labels.sendCode}
-        </button>
-      </form>}
+      </div> : signInForm}
     </dialog>
   </>;
 }

@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import type { createStorefrontClient, HubOperationsOverview, Language, OperationsOverviewQueueKey } from "@zooget/core";
 import { getCaptureWorkerAlerts, type CaptureWorkerAlert } from "./capture-worker-alerts";
 import { copy } from "./copy";
+import { HubIcon } from "./hub-icon";
 import { DeliveryDeadlines } from "./operation-delivery-deadlines";
+import "./operation-overview.css";
 
 const captureWorkerAlertCopy = {
   en: {
@@ -30,7 +32,8 @@ export const operationsOverviewCopy = {
     title: "Operations overview", refresh: "Refresh overview", loading: "Loading operations overview…",
     loadError: "We couldn’t load the operations overview. Refresh to try again.",
     ordering: "Storefront ordering", open: "Accepting new orders", closed: "New orders are closed",
-    observed: "Snapshot as of", queues: "Queues", count: "In queue", oldest: "Oldest in queue", empty: "No entries",
+    observed: "Snapshot as of", queues: "Review queues", count: "In queue", oldest: "Oldest in queue", empty: "No entries",
+    active: "Active orders", stage: "Stage", oldestEntry: "Oldest",
     captureWorker: {
       title: "Capture worker", noData: "Capture worker details unavailable.",
       pending: "Pending", ready: "Ready", needsReview: "Needs review", oldestPending: "Oldest pending",
@@ -46,7 +49,8 @@ export const operationsOverviewCopy = {
     title: "செயல்பாடுகளின் மேலோட்டம்", refresh: "மேலோட்டத்தைப் புதுப்பி", loading: "செயல்பாடுகளின் மேலோட்டம் ஏற்றப்படுகிறது…",
     loadError: "செயல்பாடுகளின் மேலோட்டத்தை ஏற்ற முடியவில்லை. புதுப்பித்து மீண்டும் முயலுங்கள்.",
     ordering: "கடையின் ஆர்டர் நிலை", open: "புதிய ஆர்டர்கள் ஏற்கப்படுகின்றன", closed: "புதிய ஆர்டர்கள் நிறுத்தப்பட்டுள்ளன",
-    observed: "நிலை பதிவான நேரம்", queues: "செயல்பாட்டுப் பட்டியல்கள்", count: "பட்டியலில் உள்ளவை",
+    observed: "நிலை பதிவான நேரம்", queues: "ஆய்வுப் பட்டியல்கள்", count: "பட்டியலில் உள்ளவை",
+    active: "செயலில் உள்ள ஆர்டர்கள்", stage: "நிலை", oldestEntry: "மிகப் பழைய பதிவு",
     oldest: "பட்டியலில் உள்ள பழைய பதிவு", empty: "பதிவுகள் இல்லை",
     captureWorker: {
       title: "கட்டணப் பதிவு செயலாக்கம்", noData: "கட்டணப் பதிவு செயலாக்க விவரங்கள் கிடைக்கவில்லை.",
@@ -68,6 +72,33 @@ const queueDestinations = {
   confirmed: "orders", picking: "orders", packed: "orders", out_for_delivery: "orders",
   stock_discrepancies: "stockDiscrepancies", payment_review: "paymentReview", order_support: "orderSupport"
 } as const satisfies Record<OperationsOverviewQueueKey, Destination>;
+
+type Queue = HubOperationsOverview["queues"][number];
+const stageColors = {
+  confirmed: "#eda008", picking: "#4475cb", packed: "#7958bd", out_for_delivery: "#0c917c"
+};
+type Stage = Queue & { key: keyof typeof stageColors };
+
+function OrderRing({ stages, number, label }: { stages: Stage[]; number: Intl.NumberFormat; label: string }) {
+  // Only the mutually exclusive order stages contribute to this total. Review queues can overlap.
+  const total = stages.reduce((sum, stage) => sum + stage.count, 0);
+  const segments = [];
+  let offset = 0;
+  for (const { key, count } of stages) {
+    if (!count) continue;
+    const share = 100 * count / total;
+    segments.push(<circle key={key} cx="60" cy="60" r="53" pathLength="100" stroke={stageColors[key]}
+      strokeDasharray={`${share} 100`} strokeDashoffset={-offset} />);
+    offset += share;
+  }
+  return <div className="overview-ring">
+    <svg viewBox="0 0 120 120" aria-hidden="true" fill="none" strokeWidth="13">
+      <circle cx="60" cy="60" r="53" stroke="#eaf0f7" />
+      {segments}
+    </svg>
+    <span><strong>{number.format(total)}</strong>{label}</span>
+  </div>;
+}
 
 export function OperationsOverview({ storefront, accessToken, language, sectionLabels, openSection }: {
   storefront: ReturnType<typeof createStorefrontClient>;
@@ -114,28 +145,80 @@ export function OperationsOverview({ storefront, accessToken, language, sectionL
   const worker = overview?.captureWorker;
   const workerLabels = labels.captureWorker;
   const workerAlerts = overview && worker ? getCaptureWorkerAlerts(worker, overview.observedAt) : [];
-  return <section className="operation-queue" aria-labelledby="operations-overview-title">
-    <div className="operation-card-heading operation-overview-heading">
-      <h2 id="operations-overview-title">{labels.title}</h2>
-      <button type="button" className="quiet" onClick={refresh} disabled={snapshot.state === "loading"}>{labels.refresh}</button>
-    </div>
-    {snapshot.state === "loading" && <p role="status">{labels.loading}</p>}
-    {snapshot.state === "failed" && <p className="error" role="alert">{labels.loadError}</p>}
+  const stages = overview?.queues.filter((queue): queue is Stage => queueDestinations[queue.key] === "orders") ?? [];
+  const reviews = overview?.queues.filter(queue => queueDestinations[queue.key] !== "orders") ?? [];
+  return <section className="hub-overview" lang={language} aria-labelledby="operations-overview-title">
+    <header className="overview-heading">
+      <div>
+        <h2 id="operations-overview-title">{labels.title}</h2>
+        {overview && <p>{labels.observed} {indiaTime(overview.observedAt, runDates)}</p>}
+      </div>
+      <button type="button" className="quiet" onClick={refresh} disabled={snapshot.state === "loading"}>
+        <HubIcon name="refresh" size={16} />{labels.refresh}
+      </button>
+    </header>
+    {snapshot.state === "loading" && <p className="overview-panel overview-loading" role="status">{labels.loading}</p>}
+    {snapshot.state === "failed" && <p className="overview-panel error" role="alert">{labels.loadError}</p>}
     {overview && <>
-      <section className="operation-card operation-overview-status" aria-labelledby="operations-overview-ordering">
-        <div>
-          <h3 id="operations-overview-ordering">{labels.ordering}</h3>
-          <p><strong>{overview.orderingOpen ? labels.open : labels.closed}</strong></p>
-          <p className="operation-overview-observed">{labels.observed} {indiaTime(overview.observedAt)}</p>
+      <section className="overview-panel overview-ordering" aria-labelledby="operations-overview-ordering">
+        <div className="overview-store">
+          <h3 id="operations-overview-ordering"><HubIcon name="storefront" size={19} />{labels.ordering}</h3>
+          <strong className="overview-status" data-active={overview.orderingOpen}>
+            {overview.orderingOpen ? labels.open : labels.closed}
+          </strong>
         </div>
-        <button type="button" className="quiet" onClick={() => openSection("checkoutControls")}>
-          {sectionLabels.checkoutControls}
+        <button type="button" className="overview-link" onClick={() => openSection("checkoutControls")}>
+          {sectionLabels.checkoutControls}<HubIcon name="arrowRight" size={16} />
         </button>
       </section>
-      <section className="operation-card operation-overview-worker" aria-labelledby="operations-overview-worker">
-        <div className="operation-card-heading">
-          <h3 id="operations-overview-worker">{workerLabels.title}</h3>
-          {worker && <strong>{workerLabels.scheduler[worker.schedulerState]}</strong>}
+      <div className="overview-columns">
+        <section className="overview-panel overview-orders" aria-labelledby="operations-overview-active">
+          <div className="overview-heading">
+            <h3 id="operations-overview-active">{labels.active}</h3>
+            <button type="button" className="overview-link" onClick={() => openSection("orders")}>
+              {sectionLabels.orders}<HubIcon name="arrowRight" size={16} />
+            </button>
+          </div>
+          <div className="overview-stages">
+            <OrderRing stages={stages} number={number} label={labels.count} />
+            <table aria-labelledby="operations-overview-active">
+              <thead><tr><th scope="col">{labels.stage}</th><th scope="col">{labels.count}</th>
+                <th scope="col">{labels.oldest}</th></tr></thead>
+              <tbody>{stages.map(({ key, count, oldestAt }) =>
+                <tr key={key}>
+                  <th scope="row"><span><i style={{ backgroundColor: stageColors[key] }} />{queueLabels[key]}</span></th>
+                  <td>{number.format(count)}</td>
+                  <td>{oldestAt ? indiaTime(oldestAt) : labels.empty}</td>
+                </tr>)}</tbody>
+            </table>
+          </div>
+        </section>
+        <section className="overview-panel overview-reviews" aria-labelledby="operations-overview-queues">
+          <h3 id="operations-overview-queues">{labels.queues}</h3>
+          <ul>{reviews.map(({ key, count, oldestAt }) => {
+            const destination = queueDestinations[key];
+            return <li key={key}>
+              <button type="button" onClick={() => openSection(destination)}
+                aria-labelledby={`overview-${key}`} aria-describedby={`overview-count-${key} overview-oldest-${key}`}>
+                <span className="overview-icon" data-queue={key}><HubIcon name={destination} size={18} /></span>
+                <span className="overview-review-name"><strong id={`overview-${key}`}>{queueLabels[key]}</strong>
+                  <span id={`overview-oldest-${key}`}>{oldestAt ? <>{labels.oldestEntry} {indiaTime(oldestAt)}</> : labels.empty}</span>
+                </span>
+                <strong className="overview-review-count" data-empty={count === 0} id={`overview-count-${key}`}>
+                  {number.format(count)}
+                </strong>
+                <HubIcon name="arrowRight" size={15} />
+              </button>
+            </li>;
+          })}</ul>
+        </section>
+      </div>
+      <section className="overview-panel overview-worker" aria-labelledby="operations-overview-worker">
+        <div className="overview-heading">
+          <h3 id="operations-overview-worker"><HubIcon name="clock" size={18} />{workerLabels.title}</h3>
+          {worker && <strong className="overview-status" data-active={worker.schedulerState === "active"}>
+            {workerLabels.scheduler[worker.schedulerState]}
+          </strong>}
         </div>
         {workerAlerts.length > 0 && <div className="operation-overview-worker-alerts" role="alert">
           <ul>{workerAlerts.map(alert => <li key={alert}>{captureWorkerAlertCopy[language][alert]}</li>)}</ul>
@@ -155,31 +238,6 @@ export function OperationsOverview({ storefront, accessToken, language, sectionL
           </div>
         </dl> : <p className="operation-overview-observed">{workerLabels.noData}</p>}
       </section>
-      <div className="operation-card-heading operation-overview-heading">
-        <h3 id="operations-overview-queues">{labels.queues}</h3>
-        <button type="button" className="quiet" onClick={() => openSection("orders")}>{sectionLabels.orders}</button>
-      </div>
-      <ul className="operation-overview-queues" aria-labelledby="operations-overview-queues">
-        {overview.queues.map(({ key, count, oldestAt }) => {
-          const destination = queueDestinations[key];
-          return <li className="operation-overview-queue" key={key}>
-            <h4>{destination === "orders" ? queueLabels[key] :
-              <button type="button" className="operation-overview-link" onClick={() => openSection(destination)}>
-                {queueLabels[key]}
-              </button>}</h4>
-            <dl>
-              <div>
-                <dt>{labels.count}</dt>
-                <dd className="operation-overview-count">{number.format(count)}</dd>
-              </div>
-              <div>
-                <dt>{labels.oldest}</dt>
-                <dd>{oldestAt ? indiaTime(oldestAt) : labels.empty}</dd>
-              </div>
-            </dl>
-          </li>;
-        })}
-      </ul>
     </>}
     <DeliveryDeadlines storefront={storefront} accessToken={accessToken} language={language} />
   </section>;

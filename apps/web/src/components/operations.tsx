@@ -13,6 +13,9 @@ import { HubAdmin } from "./admin-workspace";
 import { StorefrontEditor } from "./storefront-editor";
 import { storefrontEditorCopy } from "./storefront-editor-copy";
 import { Brand } from "./brand";
+import { HubIcon } from "./hub-icon";
+import { HubNavigation, type HubSection, type HubSections } from "./hub-navigation";
+import "./hub-shell.css";
 import { copy } from "./copy";
 import { CancellationLedger, cancellationCopy, pilotCancellationReportCopy } from "./operation-cancellations";
 import { CheckoutControls, checkoutControlCopy, pilotCheckoutControlCopy } from "./operation-checkout-controls";
@@ -424,11 +427,10 @@ function HubWorkspace({ storefront, authClient, session, language }: {
   storefront: NonNullable<typeof client>; authClient: SupabaseClient; session: Session; language: Language;
 }) {
   const [access, setAccess] = useState<"loading" | "admin" | "staff" | "error">("loading");
-  const [section, selectSection] = useState<
-    "overview" | "catalog" | "storefront" | "delivery" | "orders" | "cancellations" | "itemRefunds" | "paymentReview" |
-    "paymentReconciliation" | "pilotPaymentExceptions" | "pilotSettlements" | "stockDiscrepancies" | "productRecalls" |
-    "orderSupport" | "checkoutControls" | "pilotScorecard" | "inventoryCycleCounts" | "privacyReview"
-  >("catalog");
+  const [section, selectSection] = useState<HubSection>(() => {
+    if (typeof window !== "undefined" && window.location.hash === "#storefront") return "storefront";
+    return isStaging ? "overview" : "catalog";
+  });
   const [pilotCaseId, setPilotCaseId] = useState<string>();
   const [safetyOrderId, setSafetyOrderId] = useState<string>();
   const [cancellationRevision, setCancellationRevision] = useState(0);
@@ -557,65 +559,23 @@ function HubWorkspace({ storefront, authClient, session, language }: {
       onAccessLost={removePrivacyAccess} />;
   }
 
-  function setSection(view: typeof section) {
+  function openStaffSection(view: HubSection) {
     if (section === "storefront" && view !== section && editingHome &&
-        !window.confirm(storefrontEditorCopy[language].discardConfirm)) return;
+        !window.confirm(storefrontEditorCopy[language].discardConfirm)) return false;
     selectSection(view);
+    if (view === "storefront" || window.location.hash === "#storefront") {
+      const target = new URL(window.location.href);
+      target.hash = view === "storefront" ? "storefront" : "";
+      window.history.replaceState(window.history.state, "", target);
+    }
+    requestAnimationFrame(() => {
+      document.getElementById("hub-panel")?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: "instant" });
+    });
+    return true;
   }
 
-  function openStaffSection(view: typeof section) {
-    setSection(view);
-    document.getElementById(`staff-section-${view}`)?.focus();
-  }
-
-  return <>
-    {access === "admin" && <nav className="workspace-sections" aria-label={labels.sections}>
-      {isStaging && <button type="button" className="quiet" aria-pressed={section === "overview"}
-        onClick={() => setSection("overview")}>{operationsOverviewCopy[language].title}</button>}
-      {(isStaging || pilotScorecardEnabled) && <button id="staff-section-pilotScorecard" type="button" className="quiet"
-        aria-pressed={section === "pilotScorecard"} onClick={() => setSection("pilotScorecard")}>
-        {pilotOperationsScorecardCopy[language].title}
-      </button>}
-      {(["catalog", "storefront", "delivery", "orders"] as const).map(view =>
-        <button key={view} id={`staff-section-${view}`} type="button" className="quiet" aria-pressed={section === view}
-          onClick={() => setSection(view)}>{view === "storefront" ? storefrontEditorCopy[language].title : labels[view]}</button>)}
-      {(isStaging || pilotCheckoutControlEnabled) && <button id="staff-section-checkoutControls" type="button" className="quiet"
-        aria-pressed={section === "checkoutControls"} onClick={() => setSection("checkoutControls")}>
-        {(pilotCheckoutControlEnabled ? pilotCheckoutControlCopy : checkoutControlCopy)[language].title}
-      </button>}
-      {(isStaging || pilotCancellationEnabled || pilotSafetyCancellationEnabled) && <button id="staff-section-cancellations" type="button"
-        className="quiet" aria-pressed={section === "cancellations"} onClick={() => {
-          setSafetyOrderId(undefined);
-          setSection("cancellations");
-        }}>
-        {(pilotCancellationEnabled || pilotSafetyCancellationEnabled ? pilotCancellationReportCopy : cancellationCopy)[language].title}
-      </button>}
-      {(isStaging || pilotItemRefundEnabled) && <button type="button" className="quiet" aria-pressed={section === "itemRefunds"}
-        onClick={() => setSection("itemRefunds")}>{(pilotItemRefundEnabled ? paidItemRefundCopy : itemRefundCopy)[language].title}</button>}
-      {isStaging && <button id="staff-section-paymentReview" type="button" className="quiet" aria-pressed={section === "paymentReview"}
-        onClick={() => setSection("paymentReview")}>{paymentReviewCopy[language].title}</button>}
-      {isStaging && <button type="button" className="quiet" aria-pressed={section === "paymentReconciliation"}
-        onClick={() => setSection("paymentReconciliation")}>{paymentReconciliationCopy[language].title}</button>}
-      {pilotPaymentExceptionsEnabled && <button id="staff-section-pilotPaymentExceptions" type="button" className="quiet"
-        aria-pressed={section === "pilotPaymentExceptions"} onClick={() => {
-          setPilotCaseId(undefined);
-          setSection("pilotPaymentExceptions");
-        }}>{pilotPaymentCopy[language].title}</button>}
-      {pilotSettlementsEnabled && <button id="staff-section-pilotSettlements" type="button" className="quiet" aria-pressed={section === "pilotSettlements"}
-        onClick={() => setSection("pilotSettlements")}>{pilotSettlementCopy[language].title}</button>}
-      {orderSupportEnabled && <button id="staff-section-orderSupport" type="button" className="quiet" aria-pressed={section === "orderSupport"}
-        onClick={() => setSection("orderSupport")}>{orderAftercareCopy[language].support}</button>}
-      {stockOperationsEnabled && <button id="staff-section-stockDiscrepancies" type="button" className="quiet" aria-pressed={section === "stockDiscrepancies"}
-        onClick={() => setSection("stockDiscrepancies")}>{stockDiscrepancyCopy[language].title}</button>}
-      {stockOperationsEnabled && <button id="staff-section-productRecalls" type="button" className="quiet" aria-pressed={section === "productRecalls"}
-        onClick={() => setSection("productRecalls")}>{productRecallCopy[language].title}</button>}
-      {stockOperationsEnabled && <button id="staff-section-inventoryCycleCounts" type="button" className="quiet"
-        aria-pressed={section === "inventoryCycleCounts"} onClick={() => setSection("inventoryCycleCounts")}>
-        {inventoryCycleCountCopy[language].title}
-      </button>}
-      {privacyAccess && <button id="staff-section-privacyReview" type="button" className="quiet" aria-pressed={section === "privacyReview"}
-        onClick={() => setSection("privacyReview")}>{privacy.title}</button>}
-    </nav>}
+  const workspace = <>
     {access === "error" && <div className="workspace-access" role="status">
       <p>{labels.accessError}</p>
       <button type="button" className="quiet" onClick={() => {
@@ -629,6 +589,35 @@ function HubWorkspace({ storefront, authClient, session, language }: {
     </div>}
     {content}
   </>;
+  if (access !== "admin") return <div className="hub-workspace">{workspace}</div>;
+
+  const sections: HubSections = {
+    overview: isStaging && operationsOverviewCopy[language].title,
+    pilotScorecard: (isStaging || pilotScorecardEnabled) && pilotOperationsScorecardCopy[language].title,
+    catalog: labels.catalog, storefront: storefrontEditorCopy[language].title,
+    delivery: labels.delivery, orders: labels.orders,
+    checkoutControls: (isStaging || pilotCheckoutControlEnabled) &&
+      (pilotCheckoutControlEnabled ? pilotCheckoutControlCopy : checkoutControlCopy)[language].title,
+    cancellations: (isStaging || pilotCancellationEnabled || pilotSafetyCancellationEnabled) &&
+      (pilotCancellationEnabled || pilotSafetyCancellationEnabled ? pilotCancellationReportCopy : cancellationCopy)[language].title,
+    itemRefunds: (isStaging || pilotItemRefundEnabled) && (pilotItemRefundEnabled ? paidItemRefundCopy : itemRefundCopy)[language].title,
+    paymentReview: isStaging && paymentReviewCopy[language].title,
+    paymentReconciliation: isStaging && paymentReconciliationCopy[language].title,
+    pilotPaymentExceptions: pilotPaymentExceptionsEnabled && pilotPaymentCopy[language].title,
+    pilotSettlements: pilotSettlementsEnabled && pilotSettlementCopy[language].title,
+    orderSupport: orderSupportEnabled && orderAftercareCopy[language].support,
+    stockDiscrepancies: stockOperationsEnabled && stockDiscrepancyCopy[language].title,
+    productRecalls: stockOperationsEnabled && productRecallCopy[language].title,
+    inventoryCycleCounts: stockOperationsEnabled && inventoryCycleCountCopy[language].title,
+    privacyReview: privacyAccess && privacy.title
+  };
+  return <HubNavigation sections={sections} title={labels.sections} current={section} language={language}
+    navigate={next => {
+      if (!openStaffSection(next)) return false;
+      if (next === "cancellations") setSafetyOrderId(undefined);
+      if (next === "pilotPaymentExceptions") setPilotCaseId(undefined);
+      return true;
+    }}>{workspace}</HubNavigation>;
 }
 
 function PilotStaffWorkspace({ storefront, authClient, session, language, onVerified }: {
@@ -694,30 +683,56 @@ export function Operations({ deliveryPartner = false }: { deliveryPartner?: bool
     return () => data.subscription.unsubscribe();
   }, [authClient]);
 
+  const switchLanguage = <button className="quiet language" lang={language === "en" ? "ta" : "en"}
+    onClick={() => setLanguage(language === "en" ? "ta" : "en")}>
+    {!deliveryPartner && <HubIcon name="globe" size={16} />}{language === "en" ? "தமிழ்" : "English"}
+  </button>;
+  const account = authClient && <Account labels={labels} client={authClient} signedIn={Boolean(session)}
+    allowSignup={false} stagingEmail={email} inline={!deliveryPartner} />;
+
+  if (!deliveryPartner) {
+    const environment = isStaging && <span className="hub-environment">{language === "en" ? "Staging" : "சோதனை"}</span>;
+    if (!session || !client || !authClient) return <main className="hub-app hub-login">
+      <div className="hub-login-box">
+        <div className="hub-login-form">
+          <div className="hub-login-head"><Brand />{switchLanguage}</div>
+          <div><h1>{labels.fulfillment.title}</h1><p>{signIn}</p></div>
+          {client && authClient ? account : <p className="error" role="alert">{labels.configError}</p>}
+          <div className="hub-location"><HubIcon name="pin" />{labels.market}{environment}</div>
+        </div>
+        <div className="hub-market" aria-hidden="true" />
+      </div>
+    </main>;
+
+    return <div className="hub-app">
+      <header className="hub-bar">
+        <div className="hub-logo"><Brand /></div>
+        <div className="hub-location"><HubIcon name="pin" /><span>{labels.market}</span>{environment}</div>
+        <div className="nav-actions">{switchLanguage}{account}</div>
+      </header>
+      <main className="hub-main">
+        <h1 className="hub-sr-only">{labels.fulfillment.title}</h1>
+        {pilotPaymentExceptionsEnabled ? <PilotStaffWorkspace key={session.user.id} storefront={client} authClient={authClient}
+          session={session} language={language} onVerified={setSession} /> :
+          <HubWorkspace key={session.user.id} storefront={client} authClient={authClient} session={session} language={language} />}
+      </main>
+    </div>;
+  }
+
   return <>
     <header className="topbar">
       <div className="shell nav-inner">
         <Brand />
-        <div className="nav-actions">
-          <button className="quiet language" lang={language === "en" ? "ta" : "en"}
-            onClick={() => setLanguage(language === "en" ? "ta" : "en")}>{language === "en" ? "தமிழ்" : "English"}</button>
-          {authClient && <Account labels={labels} client={authClient} signedIn={Boolean(session)} allowSignup={false}
-            stagingEmail={email} />}
-        </div>
+        <div className="nav-actions">{switchLanguage}{account}</div>
       </div>
     </header>
     <main className="shell operations">
       <p className="area">{labels.market}</p>
-      <h1>{deliveryPartner ? (session ? workspace.partnerOrders : workspace.partnerTitle) : labels.fulfillment.title}</h1>
+      <h1>{session ? workspace.partnerOrders : workspace.partnerTitle}</h1>
       {!client && <p className="error" role="alert">{labels.configError}</p>}
       {client && !session && <p>{signIn}</p>}
-      {client && authClient && session && (deliveryPartner ?
-        <FulfillmentQueue key={session.user.id} storefront={client} accessToken={session.access_token}
-          language={language} partnerId={session.user.id} paidPilot={pilotFulfillmentEnabled} /> :
-        pilotPaymentExceptionsEnabled ? <PilotStaffWorkspace key={session.user.id} storefront={client} authClient={authClient}
-          session={session} language={language} onVerified={setSession} /> :
-          <HubWorkspace key={session.user.id} storefront={client} authClient={authClient} session={session} language={language} />
-      )}
+      {client && authClient && session && <FulfillmentQueue key={session.user.id} storefront={client}
+        accessToken={session.access_token} language={language} partnerId={session.user.id} paidPilot={pilotFulfillmentEnabled} />}
     </main>
   </>;
 }
