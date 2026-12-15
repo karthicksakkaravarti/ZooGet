@@ -1,8 +1,10 @@
 import type { CatalogProduct, Language } from '@zooget/core';
+import { gridLayout } from '@zooget/core/design-page';
 import { useState } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { catalogLayout, tokens } from '../tokens';
+import { tokens } from '../tokens';
+import { useReducedMotion } from './useReducedMotion';
 import type { ChangeQuantity } from './catalogModel';
 import { ProductCard } from './ProductCard';
 
@@ -27,7 +29,11 @@ export function ProductSection({
   const [width, setWidth] = useState(0);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const { fontScale } = useWindowDimensions();
-  const { cardWidth, columns, gap } = catalogLayout(width, fontScale, language);
+  // This host measures the inner grid after horizontal padding.
+  const { cardWidth, columns } = gridLayout(width + 24, fontScale, 3);
+  const reduced = useReducedMotion();
+  const appearance = { tile: tokens.colors.surface, tileInk: tokens.colors.ink, ink: tokens.colors.ink,
+    radius: 14, compact: cardWidth < 162, reduced };
   const favourites = favouriteIDs && onFavourite ? new Set(favouriteIDs) : undefined;
   // A long printed label must not push the adjacent product's controls below the fold.
   const expandedIndex = expandedId === null ? -1 : products.findIndex(product => product.id === expandedId);
@@ -36,16 +42,17 @@ export function ProductSection({
   return (
     <View
       testID="catalog-products"
-      style={[styles.grid, { gap }]}
+      style={styles.grid}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
     >
       {!products.length && (
         <Text accessibilityLanguage={language} accessibilityLiveRegion="polite" style={styles.empty}>{emptyMessage}</Text>
       )}
       {products.map((product, index) => (
-        <View key={product.id} style={[{ width: cardWidth }, Math.floor(index / columns) === expandedRow && styles.naturalHeight]}>
+        <View key={product.id} style={[{ width: columns === 1 ? '100%' : cardWidth }, Math.floor(index / columns) === expandedRow && styles.naturalHeight]}>
           <ProductCard
             product={product}
+            appearance={appearance}
             language={language}
             quantity={quantities[product.id] ?? 0}
             locked={locked}
@@ -64,7 +71,7 @@ export function ProductSection({
 }
 
 const styles = StyleSheet.create({
-  grid: { flexDirection: 'row', flexWrap: 'wrap', width: '100%' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', width: '100%', columnGap: 10, rowGap: 18 },
   naturalHeight: { alignSelf: 'flex-start' },
   empty: { ...tokens.typography.body, color: tokens.colors.muted },
 });

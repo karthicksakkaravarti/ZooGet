@@ -41,7 +41,7 @@ const hook = registerHooks({
     return next(url, context);
   }
 });
-const { PhonePreview } = await import(new URL("storefront-phone-preview.tsx", components)).finally(() => hook.deregister());
+const { PhonePreview, PreviewCart } = await import(new URL("storefront-phone-preview.tsx", components)).finally(() => hook.deregister());
 
 const rice = {
   id: "10000000-0000-4000-8000-000000000001", slug: "ponni-rice", category: "pantry", nameEn: "Ponni Rice", nameTa: "பொன்னி அரிசி",
@@ -53,11 +53,47 @@ const carrot = {
   packSize: "500 g", pricePaise: 3000
 };
 
-function render(layout, language = "en", tabId = layout.defaultTabId) {
+function render(layout, language = "en", tabId = layout.defaultTabId, products = [rice, carrot]) {
   return renderToStaticMarkup(createElement(PhonePreview, {
-    layout, language, tabId, media: mediaUrl, products: [rice, carrot], onTab() {}, onSelect() {}
+    layout, language, tabId, media: mediaUrl, products, onTab() {}, onSelect() {}
   }));
 }
+
+test("compact cards mirror the unit strip, preview-only controls, real pricing and bilingual details", () => {
+  const layout = defaultDesign();
+  layout.blocks = [makeBlock("grid", "products")];
+  const html = render(layout);
+  assert.match(html, /data-compact="true".*grid-template-columns:repeat\(3,/);
+  assert.match(html, /class="ph-heart"[^>]*aria-pressed="false"/);
+  assert.match(html, /class="ph-pack"[^>]*><small>1 kg<\/small>.*class="ph-add" type="button"[^>]*>ADD<\/button>.*<strong>₹55<\/strong><b>Ponni Rice<\/b>/);
+  assert.doesNotMatch(html, /ph-discount|ph-stepper|% off|minutes/);
+  const sale = [{ ...rice, printedMrpPaise: 6000 }];
+  assert.match(render(layout, "en", "all", sale), /class="ph-discount">8% off<.*Printed MRP ₹60/);
+  const ta = render(layout, "ta", "all", sale);
+  assert.match(ta, /சேர்<\/button>.*பொன்னி அரிசி.*8% தள்ளுபடி.*2027-05.*2027-03.*பொதி விவரங்கள்/);
+  layout.blocks[0].columns = 2;
+  layout.blocks[0].background = "#112233";
+  assert.match(render(layout), /data-compact="false" style="color:#FFFFFF;grid-template-columns:repeat\(2,/);
+});
+
+test("the floating cart previews catalog quantities and subtotal without submitting an order", () => {
+  const unavailable = "10000000-0000-4000-8000-000000000003";
+  const cart = (counts, lang = "en") => renderToStaticMarkup(createElement(PreviewCart, {
+    lang, products: [rice, carrot], counts
+  }));
+  assert.equal(cart({}), "");
+  assert.equal(cart({ [unavailable]: 3, [rice.id]: 0 }), "");
+  assert.doesNotMatch(render(defaultDesign()), /ph-cart-pill/);
+  assert.match(cart({ [carrot.id]: 1 }), /View cart, 1 item, Subtotal ₹30, Cart preview/);
+  const counts = { [rice.id]: 2, [carrot.id]: 1, [unavailable]: 18 };
+  const html = cart(counts);
+  assert.match(html, /aria-expanded="false" aria-controls="[^"]+" aria-label="View cart, 3 items, Subtotal ₹140, Cart preview"/);
+  assert.equal(html.split('class="home-img"').length - 1, 2);
+  assert.match(html, /role="region" aria-label="Cart preview".*Close cart preview.*Ponni Rice.*1 kg · 2 × ₹55.*₹110.*Carrot.*500 g · 1 × ₹30.*₹140/);
+  assert.match(html, /Preview only. No order will be placed./);
+  assert.doesNotMatch(html, /<form|type="submit"|checkout|payment/i);
+  assert.match(cart(counts, "ta"), /கூடையைக் காண்க, 3 பொருட்கள்.*₹140.*பொன்னி அரிசி.*கேரட்.*ஆர்டர் செய்யப்படாது/);
+});
 
 test("the search field and filter have no floating edit control over their hit area", () => {
   const html = render(defaultDesign());

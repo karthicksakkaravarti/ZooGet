@@ -40,7 +40,7 @@ const labels: Record<BlockKind, [string, string]> = {
 export function makeBlock(kind: BlockKind, id: string): Block {
   const [en, ta] = labels[kind];
   const size = kind === 'banner' ? 164 : kind === 'text' ? 22 : kind === 'spacer' ? 16 : 18;
-  return { id, kind, en, ta, size, columns: 2, hidden: false, image: '', target: '', source: 'all',
+  return { id, kind, en, ta, size, columns: kind === 'grid' ? 3 : 2, hidden: false, image: '', target: '', source: 'all',
     align: kind === 'banner' || kind === 'campaign' ? 'center' : 'left', productIds: [], tabIds: [],
     background: '', foreground: '' };
 }

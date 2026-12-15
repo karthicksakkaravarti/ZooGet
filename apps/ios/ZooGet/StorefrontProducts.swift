@@ -55,6 +55,68 @@ struct ShopProduct: View {
     private var quantity: Int { model.quantities[product.id] ?? 0 }
 
     var body: some View {
+        if let openDetails, !fullRow, !typeSize.isAccessibilitySize {
+            compactCard(openDetails)
+        } else {
+            expandedCard
+        }
+    }
+
+    private func compactCard(_ open: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            VStack(spacing: 0) {
+                ZStack(alignment: .topTrailing) {
+                    Button(action: open) {
+                        Color.clear.aspectRatio(0.94, contentMode: .fit)
+                            .overlay { productPhoto }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(name)
+                    .accessibilityIdentifier("product-details-\(product.id)")
+                    .overlay(alignment: .bottomLeading) {
+                        if quantity > 0 {
+                            Text(product.packSize)
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 6).padding(.vertical, 3)
+                                .background(.white.opacity(0.96), in: .rect(cornerRadius: 7))
+                                .padding(5)
+                                .allowsHitTesting(false)
+                                .transition(reduceMotion ? .identity : .opacity)
+                        }
+                    }
+                    favourite
+                }
+                HStack(spacing: 3) {
+                    if quantity == 0 {
+                        Text(product.packSize)
+                            .font(.caption.weight(.semibold))
+                            .minimumScaleFactor(0.85)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.leading, 6)
+                    }
+                    stepper
+                }
+                .background(.white)
+            }
+            .background(Brand.cream)
+            .clipShape(.rect(cornerRadius: 15))
+            .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Brand.navy.opacity(0.08)).allowsHitTesting(false) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(language.price(product.pricePaise))
+                    .font(.headline.weight(.heavy)).monospacedDigit()
+                Text(name).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                packInformation
+                if language.packLabel(product) != nil { packButton(open) }
+            }
+            .padding(.horizontal, 2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: quantity > 0)
+    }
+
+    private var expandedCard: some View {
         Group {
             if fullRow, !typeSize.isAccessibilitySize, let openDetails {
                 HStack(alignment: .top, spacing: 14) {
@@ -148,17 +210,18 @@ struct ShopProduct: View {
         .accessibilityIdentifier("favourite-\(product.id)")
     }
 
+    private var productPhoto: some View {
+        StorefrontProductPhoto(url: product.imageURL,
+                               bundledAsset: product.samplePhoto(for: model.configuration),
+                               fallbackSymbol: product.category.placeholderSymbol)
+            .foregroundStyle(Brand.muted)
+    }
+
     private var photo: some View {
         RoundedRectangle(cornerRadius: 14)
             .fill(Brand.cream)
             .aspectRatio(openDetails == nil ? 1.25 : 1.32, contentMode: .fit)
-            .overlay {
-                StorefrontProductPhoto(url: product.imageURL,
-                                       bundledAsset: product.samplePhoto(for: model.configuration),
-                                       fallbackSymbol: product.category.placeholderSymbol)
-                    .foregroundStyle(Brand.muted)
-                    .clipShape(.rect(cornerRadius: 14))
-            }
+            .overlay { productPhoto.clipShape(.rect(cornerRadius: 14)) }
             .accessibilityHidden(true)
     }
 
@@ -170,21 +233,25 @@ struct ShopProduct: View {
             Text(language.price(product.pricePaise))
                 .font(openDetails == nil ? .title2.bold() : .headline.bold())
                 .monospacedDigit()
-            Group {
-                if let printedMRP = product.printedMRPPaise {
-                    Text(language.printedMRP(printedMRP))
-                        .accessibilityIdentifier("printed-mrp-\(product.id)")
-                }
-                if let expiry = product.printedExpiry {
-                    Text("\(product.expiryKind == .useBy ? labels.useBy : labels.expiry) \(expiry)")
-                }
-                if let bestBefore = product.printedBestBefore {
-                    Text("\(labels.bestBefore) \(bestBefore)")
-                }
-            }
-            .font(.footnote)
-            .foregroundStyle(Brand.muted)
+            packInformation
         }
+    }
+
+    private var packInformation: some View {
+        Group {
+            if let printedMRP = product.printedMRPPaise {
+                Text(language.printedMRP(printedMRP))
+                    .accessibilityIdentifier("printed-mrp-\(product.id)")
+            }
+            if let expiry = product.printedExpiry {
+                Text("\(product.expiryKind == .useBy ? labels.useBy : labels.expiry) \(expiry)")
+            }
+            if let bestBefore = product.printedBestBefore {
+                Text("\(labels.bestBefore) \(bestBefore)")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(Brand.muted)
     }
 
     @ViewBuilder
@@ -194,10 +261,17 @@ struct ShopProduct: View {
             Button {
                 model.changeQuantity(for: product, by: 1)
             } label: {
-                Label(labels.add, systemImage: "plus")
-                    .frame(maxWidth: .infinity)
+                Text(language == .english ? "ADD" : labels.add)
+                    .font(.subheadline.weight(.heavy))
+                    .foregroundStyle(Brand.cartDeep)
+                    .padding(.horizontal, 10)
+                    .frame(minWidth: 56, maxWidth: fullRow || openDetails == nil || typeSize.isAccessibilitySize ? .infinity : nil,
+                           minHeight: 44)
+                    .background(.white, in: .rect(cornerRadius: 13))
+                    .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(Brand.cartGreen, lineWidth: 1.5) }
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(Brand.Action())
+            .buttonStyle(.plain)
             .disabled(model.checkoutLocked)
             .accessibilityLabel(add)
             .accessibilityIdentifier("add-\(product.id)")
@@ -218,7 +292,8 @@ struct ShopProduct: View {
                 }
                 .disabled(quantity >= 99)
             }
-            .background(Brand.gold, in: RoundedRectangle(cornerRadius: 12))
+            .foregroundStyle(.white)
+            .background(Brand.cartGreen, in: RoundedRectangle(cornerRadius: 13))
             .disabled(model.checkoutLocked)
         }
     }
@@ -233,7 +308,7 @@ struct ShopProduct: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
-        .tint(Brand.navy)
+        .tint(.white)
         .accessibilityLabel(title)
         .accessibilityIdentifier(id)
     }

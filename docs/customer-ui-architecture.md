@@ -10,13 +10,26 @@ ZooGet keeps its SwiftUI and Kotlin customer apps. Starting with internal Build 
 
 | Surface | Today | Share first | Keep with the existing owner |
 | --- | --- | --- | --- |
-| Customer iPhone | SwiftUI, four tabs | Custom Home with the existing basket on internal Build 26 | Account, Keychain, navigation, location, payment, order recovery |
+| Customer iPhone | SwiftUI, four tabs | Custom Home, compact cards and a floating cart on internal Build 27 | Account, Keychain, navigation, location, payment, order recovery |
 | Customer Android | Kotlin and Compose | Same catalog states and touch targets | Session, permissions, payment callback and lifecycle |
 | Shared shopping code | React Native, TypeScript | Embedded product section and reusable cards | The host passes catalog, language, counts and basket lock |
 | Web and Hub Operations | Next.js | Shared TypeScript catalog rules, colors and price formatting | Staff authorization, order queue and deployment configuration |
 | Delivery iPhone | SwiftUI, five tabs | Typography, spacing, bilingual interaction patterns | Rider access, assignment, navigation, handoff and incident data |
 
 The clients read the same Supabase contracts. Categories, catalog facts, address coverage, inventory holds, final prices and order transitions remain server decisions. Product, price, photo, stock and coverage changes from [Hub Operations](https://zoo-get.vercel.app/operations) appear when the app refreshes that data. Admins can publish a Home layout using the components and fields supported by the installed build. Executable iPhone changes continue to go through internal TestFlight. No over-the-air update channel was introduced.
+
+## Compact shopping and checkout on customer iPhone Build 27
+
+Install ZooGet 0.1.0 (27) through **ZooGet Internal** in TestFlight. Build 26 uses the previous product cards and basket. These changes target the customer iPhone app and the web preview. The delivery app and Play distribution are unchanged.
+
+1. In [Storefront](https://zoo-get.vercel.app/operations#storefront), select **Layout → Product grid → Columns**. New grids start at three. Existing designs keep their published count. Select three for a compact row and check the phone preview in both languages. Smaller screens and larger text can reduce the column count.
+2. Tap **ADD** on two products in the preview. Check the floating **View cart** count, thumbnails and subtotal. Adjust quantities, switch shop tabs, and dismiss the summary. Preview quantities and hearts are temporary and cannot place an order. Publishing only changes the design.
+3. In the iPhone app, refresh Home. Add two products, change a quantity and open **View cart**. Compare its count with the quantities in Checkout. A stock hold and a pending payment can lock edits. Open Search from an editable cart to add more items. Moving a line to Favourites saves the product and removes its full quantity from the cart.
+4. Check recommendations against the available catalog. Offers require a genuine higher printed MRP. The Share button prepares only the shopping list. Never include address, payment or account details in a shared list.
+5. Select a serviceable test address. Review the item subtotal and hold stock, then check the amount and **Test mode** before continuing. An item hold alone does not create an order. The native payment flow still checks server status before showing confirmation. On smaller screens and with large text, scroll to reach the address and payment actions.
+6. Check the return animation, the cart after changing tabs and the larger text and Reduce Motion settings. iOS 18 and later can zoom from the cart into Checkout. Older systems and Reduce Motion use the standard presentation.
+
+The native host remains the single source of cart quantities across embedded Home, native Search, Favourites, repeat orders and Checkout. No new payment endpoints or database migrations are needed. Run the Home scheme checks below, including `testCompactCardsFloatingCartAndCheckoutRoundTrip`. The standard customer scheme also covers the suggestion, Favourites, address, hold and payment flows using isolated simulator data.
 
 ## Storefront on customer iPhone Build 26
 

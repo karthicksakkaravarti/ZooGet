@@ -22,7 +22,9 @@ struct StorefrontView: View {
     @State private var search = ""
     @FocusState private var searchFocused: Bool
     @State private var basketPresented = false
+    @State private var cartOrigin: Namespace.ID?
     @State private var openOrdersAfterBasket = false
+    @State private var openSearchAfterBasket = false
     @State private var deliveryAddressPresented = false
     @State private var outsideDeliveryArea = false
     @State private var packDetailsProduct: Product?
@@ -125,15 +127,27 @@ struct StorefrontView: View {
             } catch {}
         }
         .sheet(isPresented: $basketPresented, onDismiss: {
-            if openOrdersAfterBasket {
+            defer {
+                cartOrigin = nil
                 openOrdersAfterBasket = false
+                openSearchAfterBasket = false
+            }
+            if openOrdersAfterBasket {
                 ordersEntry = UUID()
                 tab = .orders
             } else if model.locationStatus == .outside {
                 tab = .home
+            } else if openSearchAfterBasket {
+                search = ""
+                tab = .search
+                searchFocused = true
             }
         }) {
-            BasketView(model: model, language: language, openOrders: { openOrdersAfterBasket = true })
+            BasketView(model: model, language: language, openOrders: { openOrdersAfterBasket = true },
+                       openSearch: { openSearchAfterBasket = true })
+                .presentationCornerRadius(27)
+                .presentationDragIndicator(.hidden)
+                .cartDestination(cartOrigin)
         }
         .sheet(isPresented: $favouritesPresented, onDismiss: finishReview) {
             review(nil)
@@ -172,12 +186,7 @@ struct StorefrontView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.loadCatalog() }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if showBasket {
-                basketBar.transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: showBasket)
+        .safeAreaInset(edge: .bottom, spacing: 0) { cartShortcut }
         .background {
             Brand.cream.ignoresSafeArea()
             if tab == .home {
@@ -245,8 +254,10 @@ struct StorefrontView: View {
                             onDetails: { packDetailsProduct = $0 },
                             fallback: { useNativeCatalog = true })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if showBasket { basketBar }
         }
+        // The embedded list includes trailing space. Overlaying keeps its scroll
+        // position and full viewport stable when the first item is added.
+        .overlay(alignment: .bottom) { cartShortcut }
         .background(canvas.ignoresSafeArea())
     }
     #endif
@@ -323,16 +334,18 @@ struct StorefrontView: View {
         HStack(spacing: 0) {
             languageButton
             favouriteShortcut
-            if !showBasket {
-                Button { basketPresented = true } label: {
-                    Image(systemName: "basket")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(labels.basket) (0)")
-                .accessibilityIdentifier("open-basket")
+            // Keep the location header the same width when the floating cart appears.
+            Button { basketPresented = true } label: {
+                Image(systemName: showBasket ? "basket.fill" : "basket")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 38, height: 38)
+                    .background(.white.opacity(0.16), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(labels.basket) (\(model.itemCount))")
+            .accessibilityIdentifier(showBasket ? "header-basket" : "open-basket")
         }
     }
 
@@ -340,6 +353,8 @@ struct StorefrontView: View {
         Button { favouritesPresented = true } label: {
             Image(systemName: model.favouriteIDs.isEmpty ? "heart" : "heart.fill")
                 .font(.body.weight(.semibold))
+                    .frame(width: 38, height: 38)
+                    .background(.white.opacity(0.16), in: Circle())
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -395,9 +410,7 @@ struct StorefrontView: View {
             }
             .background(Color.white.ignoresSafeArea())
             .ignoresSafeArea(.container, edges: showBasket ? [] : .bottom)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if showBasket { basketBar }
-            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { cartShortcut }
             .preferredColorScheme(.dark)
             .environment(\.colorScheme, .light)
             .toolbarColorScheme(.light, for: .tabBar)
@@ -419,9 +432,7 @@ struct StorefrontView: View {
                                 fallback: { useNativeCatalog = true })
             }
             .background(Brand.cream)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if showBasket { basketBar }
-            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { cartShortcut }
             #endif
         } else {
             categories
@@ -734,8 +745,9 @@ struct StorefrontView: View {
             } else {
                 let columns = typeSize.isAccessibilitySize || visibleProducts.count == 1
                     ? [GridItem(.flexible())]
-                    : [GridItem(.adaptive(minimum: 140), spacing: 12, alignment: .top)]
-                LazyVGrid(columns: columns, spacing: 12) {
+                    : [GridItem(.adaptive(minimum: typeSize >= .xLarge || !english ? 152 : 110),
+                                spacing: 10, alignment: .top)]
+                LazyVGrid(columns: columns, spacing: 18) {
                     ForEach(visibleProducts) { product in
                         ShopProduct(model: model, language: language, product: product, fullRow: visibleProducts.count == 1) {
                             if inReview { reviewProduct = product } else { packDetailsProduct = product }
@@ -802,7 +814,7 @@ struct StorefrontView: View {
             }
             .accessibilityIdentifier(order == nil ? "saved-products" : "repeat-products")
             .refreshable { await model.loadCatalog() }
-            .safeAreaInset(edge: .bottom) { if showBasket { basketBar } }
+            .safeAreaInset(edge: .bottom, spacing: 0) { cartShortcut }
             .background(Brand.cream.ignoresSafeArea())
             .foregroundStyle(Brand.navy)
             .navigationTitle(order == nil ? favouritesTitle : (english ? "Buy again" : "மீண்டும் வாங்க"))
@@ -858,64 +870,28 @@ struct StorefrontView: View {
         return status
     }
 
-    private var basketBar: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(checkoutCaption)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(Brand.muted)
-            basketButton
-        }
-        .padding(.horizontal, 18)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
-        .frame(maxWidth: 690, alignment: .leading)
-        .frame(maxWidth: .infinity)
-        .background(.ultraThinMaterial)
-    }
-
-    private var basketButton: some View {
-        let title = "\(labels.basket) (\(model.itemCount))"
-        let subtotal = language.price(model.reservation?.subtotalPaise ?? model.subtotal)
-        return Button {
-            if favouritesPresented || reorder != nil {
-                openBasketAfterReview = true
-                favouritesPresented = false
-                reorder = nil
-            } else {
-                basketPresented = true
-            }
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "basket.fill")
-                    .foregroundStyle(Brand.gold)
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        Text(title)
-                        Spacer(minLength: 12)
-                        Text(subtotal).monospacedDigit()
+    private var cartShortcut: some View {
+        ZStack {
+            if showBasket {
+                FloatingCart(model: model, language: language, status: checkoutCaption) { origin in
+                    searchFocused = false
+                    if favouritesPresented || reorder != nil {
+                        openBasketAfterReview = true
+                        favouritesPresented = false
+                        reorder = nil
+                    } else {
+                        cartOrigin = origin
+                        basketPresented = true
                     }
-                    .fixedSize(horizontal: false, vertical: true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(title)
-                        Text(subtotal).monospacedDigit()
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Brand.goldWash)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+                .transition(reduceMotion ? .identity :
+                    .scale(scale: 0.84, anchor: .bottom).combined(with: .offset(y: 12)).combined(with: .opacity))
             }
-            .font(.subheadline.weight(.bold))
-            .foregroundStyle(Brand.cream)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .frame(minHeight: 52)
-            .background(Brand.navy, in: RoundedRectangle(cornerRadius: 18))
-            .shadow(color: Brand.navy.opacity(0.15), radius: 8, y: 4)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(title), \(labels.subtotal) \(subtotal)")
-        .accessibilityIdentifier("open-basket")
+        .frame(maxWidth: .infinity)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: showBasket)
     }
 
     private func notice(_ message: String) -> some View {
@@ -923,5 +899,126 @@ struct StorefrontView: View {
             .font(.subheadline)
             .foregroundStyle(Brand.muted)
             .padding(.vertical, 8)
+    }
+}
+
+// Each visible cart owns a separate origin. Sheets opened from the header,
+// a closed review or with Reduce Motion use the regular system transition.
+private extension View {
+    @ViewBuilder
+    func cartDestination(_ origin: Namespace.ID?) -> some View {
+        if #available(iOS 18.0, *), let origin {
+            navigationTransition(.zoom(sourceID: "cart", in: origin))
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func cartSource(_ origin: Namespace.ID) -> some View {
+        if #available(iOS 18.0, *) {
+            matchedTransitionSource(id: "cart", in: origin)
+        } else {
+            self
+        }
+    }
+}
+
+private struct FloatingCart: View {
+    let model: StorefrontModel
+    let language: Language
+    let status: String
+    let open: (Namespace.ID?) -> Void
+    @Namespace private var origin
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var english: Bool { language == .english }
+
+    private var photos: [Product] {
+        if let held = model.reservation {
+            return held.items.prefix(2).compactMap { line in
+                model.products.first { UUID(uuidString: $0.id) == line.id }
+            }
+        }
+        return model.basket.prefix(2).map(\.product)
+    }
+
+    var body: some View {
+        let count = model.itemCount
+        let total = language.price(model.reservation?.subtotalPaise ?? model.subtotal)
+        let title = count > 0 ? (english ? "View cart" : "கூடையைக் காண்க")
+            : (english ? "Review checkout" : "கட்டண விவரம்")
+        let products = photos
+        let summary = english ? (count == 1 ? "1 item" : "\(count) items")
+            : (count == 1 ? "1 பொருள்" : "\(count) பொருட்கள்")
+        Button(action: { open(reduceMotion ? nil : origin) }) {
+            HStack(spacing: 11) {
+                if !typeSize.isAccessibilitySize {
+                    HStack(spacing: -19) {
+                        if products.isEmpty {
+                            Image(systemName: count == 0 ? "receipt" : "basket.fill")
+                                .font(.headline)
+                                .frame(width: 40, height: 40)
+                                .background(.white.opacity(0.16), in: Circle())
+                        }
+                        ForEach(products) { product in
+                            StorefrontProductPhoto(url: product.imageURL,
+                                bundledAsset: product.samplePhoto(for: model.configuration),
+                                fallbackSymbol: product.category.placeholderSymbol)
+                                .frame(width: 39, height: 39)
+                                .foregroundStyle(Brand.navy)
+                                .background(Brand.cream)
+                                .clipShape(Circle())
+                                .overlay { Circle().strokeBorder(.white, lineWidth: 2) }
+                                .transition(reduceMotion ? .identity : .scale.combined(with: .opacity))
+                        }
+                    }
+                    .accessibilityHidden(true)
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: products.map(\.id))
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.subheadline.weight(.bold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    if count > 0 {
+                        Text(summary)
+                            .font(.caption.weight(.medium))
+                            .monospacedDigit()
+                            .contentTransition(reduceMotion ? .identity : .numericText(value: Double(count)))
+                            .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: count)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .padding(.leading, typeSize.isAccessibilitySize ? 14 : 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 15, weight: .bold))
+                    .frame(width: 38, height: 38)
+                    .background(.black.opacity(0.16), in: Circle())
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 6)
+            .foregroundStyle(.white)
+            .background(LinearGradient(colors: [Brand.cartGreen, Brand.cartDeep],
+                startPoint: .topLeading, endPoint: .bottomTrailing), in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(0.38), lineWidth: 1) }
+            .shadow(color: .black.opacity(0.16), radius: 7, y: 4)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(CartPress())
+        .cartSource(origin)
+        .accessibilityLabel("\(title), \(language.copy.basket) (\(count)), \(language.copy.subtotal) \(total)")
+        .accessibilityHint(status)
+        .accessibilityIdentifier("open-basket")
+    }
+
+    private struct CartPress: ButtonStyle {
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .opacity(configuration.isPressed ? 0.9 : 1)
+                .scaleEffect(!reduceMotion && configuration.isPressed ? 0.96 : 1)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.16), value: configuration.isPressed)
+        }
     }
 }

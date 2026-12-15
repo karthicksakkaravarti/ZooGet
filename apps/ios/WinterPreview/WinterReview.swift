@@ -62,7 +62,7 @@ struct WinterReview: View {
             }
         }
         .sheet(isPresented: $basket) {
-            BasketView(model: sample, language: language, openOrders: {})
+            BasketView(model: sample, language: language, openOrders: {}, openSearch: nil)
                 .safeAreaInset(edge: .top) { previewNotice }
         }
         .sheet(item: $details) { item in

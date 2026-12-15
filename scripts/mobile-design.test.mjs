@@ -147,6 +147,25 @@ test('Large type and long tab headings scroll without obscuring products or hidi
   }
 });
 
+test('New grids and search use three columns when space permits and respect existing staff settings', () => {
+  const layout = defaultDesign();
+  const gridBlock = layout.blocks.find(b => b.kind === 'grid');
+  const columns = (query = '', width = 390, scale = 1) =>
+    page(layout, { query }, catalog, width, scale).rows.find(row => row.kind === 'grid').columns;
+  assert.equal(gridBlock.columns, 3);
+  assert.equal(columns(), 3);
+  assert.equal(columns('Rice'), 3);
+  assert.equal(columns('Rice', 320), 2);
+  assert.equal(columns('', 390, 1.5), 1);
+  for (const n of [1, 2]) {
+    gridBlock.columns = n;
+    assert.equal(columns(), n);
+    assert.equal(columns('Rice'), n);
+  }
+  gridBlock.hidden = true;
+  assert.equal(columns('Rice'), 3);
+});
+
 test('Product rows stay virtualizable at all column counts and leave room for two 44pt compact controls', () => {
   const products = Array.from({ length: 401 }, (_, i) => ({ ...rice, id: id(i) }));
   for (const count of [1, 2, 3]) {

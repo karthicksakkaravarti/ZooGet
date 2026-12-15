@@ -68,7 +68,8 @@ export function designPage(layout: StoreDesign, products: readonly CatalogProduc
   }
   const rows: DesignRow[] = [];
   function addGrid(block: Block | null, selection: CatalogProduct[]) {
-    const { columns } = gridLayout(width, fontScale, block?.columns ?? 2);
+    // Results follow the first visible product grid. A search-only tab uses the new grid default.
+    const { columns } = gridLayout(width, fontScale, block?.columns ?? visible.find(b => b.kind === 'grid')?.columns ?? 3);
     for (let start = 0; start < selection.length; start += columns) {
       const key = [block ? 'grid-' + block.id : 'results', selection[start].id].join(':');
       rows.push({ key, kind: 'grid', block, items: selection.slice(start, start + columns), columns });

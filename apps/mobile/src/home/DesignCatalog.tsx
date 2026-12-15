@@ -1,10 +1,11 @@
 import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, Animated, FlatList, Keyboard, Pressable, RefreshControl, ScrollView, StyleSheet, Text,
+  Animated, FlatList, Keyboard, Pressable, RefreshControl, ScrollView, StyleSheet, Text,
   TextInput, View, useWindowDimensions,
 } from 'react-native';
 import type { CatalogProduct, Language } from '@zooget/core';
 import { contrastColor, isStoreDesign, type Block, type StoreDesign, type Tab, type Theme } from '@zooget/core/store-design';
+import { useReducedMotion } from '../catalog/useReducedMotion';
 import { ProductCard } from '../catalog/ProductCard';
 import type { NativeCatalogProps } from '../catalog/nativeCatalog';
 import { copy } from '../copy';
@@ -23,20 +24,6 @@ const sorts = {
   price: { en: 'Price ↑', ta: 'விலை ↑' },
   deals: { en: 'On sale', ta: 'தள்ளுபடி' },
 };
-
-function useReducedMotion() {
-  const [reduced, setReduced] = useState(true);
-  useEffect(() => {
-    let current = true;
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', value => {
-      current = false;
-      setReduced(value);
-    });
-    void AccessibilityInfo.isReduceMotionEnabled().then(value => { if (current) setReduced(value); }, () => {});
-    return () => { current = false; subscription.remove(); };
-  }, []);
-  return reduced;
-}
 
 type Control = { block: Block; theme: Theme; language: Language };
 function Rail({ block, theme, language, width, tabs, selected, pick, reduced }: Control & {
@@ -151,9 +138,8 @@ function DesignCatalog(props: DesignProps) {
     [layout, props.revision, tab, query, sort, width, fontScale]);
   const saved = useMemo(() => favouriteIDs && new Set(favouriteIDs), [favouriteIDs]);
   const { theme, main, active, shortcuts, rows, pinned, hasSearch } = page;
-  const { ink, canvas, tile, radius, accent } = theme;
+  const { ink, canvas, tile, radius } = theme;
   const tileInk = contrastColor(tile);
-  const accentInk = contrastColor(accent);
   const section = { language, theme, width };
   const actions = { locked, allowSampleArt, details: binding.details };
   const top = rows[0];
@@ -207,7 +193,8 @@ function DesignCatalog(props: DesignProps) {
       {content(item.block, item.items)}
     </View>;
     const { cardWidth } = gridLayout(width, fontScale, item.columns);
-    const appearance = { tile, ink: tileInk, accent, accentInk, radius, compact: cardWidth < 149 };
+    const appearance = { tile, tileInk, ink: item.block?.background ? contrastColor(backgroundColor) : ink,
+      radius, compact: cardWidth < 162, reduced };
     return (
       <View style={[s.grid, { backgroundColor }, item.items.some(product => product.id === expanded) && s.expanded]}>
         {item.items.map(product =>
@@ -265,6 +252,6 @@ const s = StyleSheet.create({
   resultLabel: { fontSize: 18, fontWeight: '800', paddingHorizontal: 6 },
   link: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
   empty: { padding: 16, fontSize: 15 },
-  grid: { flexDirection: 'row', gap: 10, paddingHorizontal: 12, paddingBottom: 10 },
+  grid: { flexDirection: 'row', gap: 10, paddingHorizontal: 12, paddingBottom: 18 },
   expanded: { alignItems: 'flex-start' },
 });

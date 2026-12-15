@@ -889,6 +889,36 @@ final class StorefrontTests: XCTestCase {
     }
 
     @MainActor
+    func testCheckoutSuggestionsSaveForLaterAndSearchPreserveTheRestOfTheCart() {
+        let app = launch("--uitest")
+        defer { app.terminate() }
+        tapVisible(app.buttons["category-produce"], in: app)
+        let add = app.buttons["add-tomatoes"]
+        revealStorefrontAction(add, in: app)
+        add.tap()
+        let cart = app.buttons["open-basket"]
+        tapVisible(cart, in: app)
+        let suggestion = app.buttons["checkout-suggestion-ponni-rice"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["checkout-share"].exists)
+        suggestion.tap()
+        let rice = app.buttons["checkout-save-line-ponni-rice"]
+        XCTAssertTrue(rice.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["basket-subtotal"].label.filter { !$0.isWhitespace }.contains("₹107"))
+        capture("ZooGet Checkout added suggestion", app)
+        tapVisible(rice, in: app)
+        XCTAssertTrue(rice.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["quantity-tomatoes"].exists)
+        app.buttons["checkout-search"].tap()
+        XCTAssertTrue(app.textFields["catalog-search"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Search"].isSelected)
+        XCTAssertTrue(cart.label.filter { !$0.isWhitespace }.contains("₹28"))
+        tapVisible(app.buttons["open-favourites"], in: app)
+        let saved = app.descendants(matching: .any)["saved-products"]
+        XCTAssertTrue(saved.buttons["product-details-ponni-rice"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testStorefrontQuantityControlsKeepTheBasketSubtotalInSync() {
         let app = launch("--uitest")
         defer { app.terminate() }

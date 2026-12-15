@@ -5,6 +5,7 @@ struct PilotCheckoutQuoteView: View {
     let scope: PilotCheckoutQuoteScope
     let reservation: CheckoutReservation
     let language: Language
+    let onAccepted: (PilotCheckoutQuote) -> Void
 
     @State private var state: ReviewState = .ready
 
@@ -71,14 +72,6 @@ struct PilotCheckoutQuoteView: View {
                     if model.canPayPilotQuote(quote) {
                         let payment = language.pilotRazorpayCheckoutCopy
                         Text(payment.note).font(.footnote).foregroundStyle(Brand.muted)
-                        Button {
-                            Task { await model.payWithRazorpay(acceptedQuote: quote) }
-                        } label: {
-                            Label("\(payment.pay) \(language.price(quote.payablePaise))", systemImage: "lock.fill")
-                                .frame(maxWidth: .infinity, minHeight: 34)
-                        }
-                        .buttonStyle(Brand.Action())
-                        .accessibilityIdentifier("pay-pilot-quote")
                     }
                 }
             case let .failed(quote):
@@ -104,7 +97,7 @@ struct PilotCheckoutQuoteView: View {
         } label: {
             Text(title).frame(maxWidth: .infinity, minHeight: 34)
         }
-        .buttonStyle(Brand.Action())
+        .buttonStyle(CheckoutActionStyle())
         .disabled(model.account?.isBusy == true)
         .accessibilityIdentifier(identifier)
     }
@@ -114,6 +107,7 @@ struct PilotCheckoutQuoteView: View {
             let result = try await model.reviewPilotQuote(for: scope, accepting: quote)
             guard model.pilotQuoteScope == scope else { return }
             state = .offered(result)
+            if result.acceptedAt != nil { onAccepted(result) }
         } catch {
             guard model.pilotQuoteScope == scope else { return }
             if case .expired? = error as? PilotCheckoutQuoteError { state = .expired }
