@@ -344,7 +344,8 @@ struct StorefrontView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(labels.basket) (\(model.itemCount))")
+            .accessibilityLabel(model.restoredCheckoutAmountPaise == nil
+                ? "\(labels.basket) (\(model.itemCount))" : language.reviewCheckoutTitle)
             .accessibilityIdentifier(showBasket ? "header-basket" : "open-basket")
         }
     }
@@ -924,6 +925,10 @@ private extension View {
     }
 }
 
+private extension Language {
+    var reviewCheckoutTitle: String { self == .english ? "Review checkout" : "கட்டண விவரம்" }
+}
+
 private struct FloatingCart: View {
     let model: StorefrontModel
     let language: Language
@@ -944,11 +949,15 @@ private struct FloatingCart: View {
     }
 
     var body: some View {
-        let count = model.itemCount
-        let total = language.price(model.reservation?.subtotalPaise ?? model.subtotal)
+        let restored = model.restoredCheckoutAmountPaise
+        let count = restored == nil ? model.itemCount : 0
+        let total = language.price(restored ?? model.reservation?.subtotalPaise ?? model.subtotal)
         let title = count > 0 ? (english ? "View cart" : "கூடையைக் காண்க")
-            : (english ? "Review checkout" : "கட்டண விவரம்")
-        let products = photos
+            : language.reviewCheckoutTitle
+        let products = restored == nil ? photos : []
+        let description = restored == nil
+            ? "\(title), \(language.copy.basket) (\(count)), \(language.copy.subtotal) \(total)"
+            : "\(title), \(language.pilotQuoteCopy.total) \(total)"
         let summary = english ? (count == 1 ? "1 item" : "\(count) items")
             : (count == 1 ? "1 பொருள்" : "\(count) பொருட்கள்")
         Button(action: { open(reduceMotion ? nil : origin) }) {
@@ -1006,7 +1015,7 @@ private struct FloatingCart: View {
         }
         .buttonStyle(CartPress())
         .cartSource(origin)
-        .accessibilityLabel("\(title), \(language.copy.basket) (\(count)), \(language.copy.subtotal) \(total)")
+        .accessibilityLabel(description)
         .accessibilityHint(status)
         .accessibilityIdentifier("open-basket")
     }

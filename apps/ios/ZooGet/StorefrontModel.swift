@@ -379,6 +379,13 @@ final class StorefrontModel {
         pendingRazorpayPayment?.amountPaise ?? reservation?.subtotalPaise
     }
 
+    // A relaunched payment can have a saved total without the original item snapshot.
+    // The refreshed catalog cannot reconstruct the order being reconciled.
+    var restoredCheckoutAmountPaise: Int? {
+        guard reservation == nil else { return nil }
+        return pendingRazorpayPayment?.amountPaise ?? pendingTestOrder?.amountPaise
+    }
+
     var canStartRazorpayPayment: Bool {
         guard usesRazorpayCheckout, !razorpayPaymentBusy, checkout?.inFlight == false,
               account?.isBusy == false else { return false }

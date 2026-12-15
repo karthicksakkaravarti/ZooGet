@@ -20,7 +20,7 @@ The clients read the same Supabase contracts. Categories, catalog facts, address
 
 ## Compact shopping and checkout on customer iPhone Build 27
 
-Install ZooGet 0.1.0 (27) through **ZooGet Internal** in TestFlight. Build 26 uses the previous product cards and basket. These changes target the customer iPhone app and the web preview. The delivery app and Play distribution are unchanged.
+Once assigned to **ZooGet Internal**, install ZooGet 0.1.0 (27) through TestFlight. Build 26 uses the previous product cards and basket. These changes target the customer iPhone app and the web preview. The delivery app and Play distribution are unchanged.
 
 1. In [Storefront](https://zoo-get.vercel.app/operations#storefront), select **Layout → Product grid → Columns**. New grids start at three. Existing designs keep their published count. Select three for a compact row and check the phone preview in both languages. Smaller screens and larger text can reduce the column count.
 2. Tap **ADD** on two products in the preview. Check the floating **View cart** count, thumbnails and subtotal. Adjust quantities, switch shop tabs, and dismiss the summary. Preview quantities and hearts are temporary and cannot place an order. Publishing only changes the design.
@@ -28,6 +28,7 @@ Install ZooGet 0.1.0 (27) through **ZooGet Internal** in TestFlight. Build 26 us
 4. Check recommendations against the available catalog. Offers require a genuine higher printed MRP. The Share button prepares only the shopping list. Never include address, payment or account details in a shared list.
 5. Select a serviceable test address. Review the item subtotal and hold stock, then check the amount and **Test mode** before continuing. An item hold alone does not create an order. The native payment flow still checks server status before showing confirmation. On smaller screens and with large text, scroll to reach the address and payment actions.
 6. Check the return animation, the cart after changing tabs and the larger text and Reduce Motion settings. iOS 18 and later can zoom from the cart into Checkout. Older systems and Reduce Motion use the standard presentation.
+7. If a payment is pending after a restart, **Review checkout** uses the saved payment amount. When the original item list is unavailable, the app hides Share and the item count until the payment is resolved. The simulator test `testRestoredPaymentDoesNotShareOrAnnounceTheRefreshedCart` changes a ₹28 item to ₹42 between launches and verifies that the pending total stays ₹28.
 
 The native host remains the single source of cart quantities across embedded Home, native Search, Favourites, repeat orders and Checkout. No new payment endpoints or database migrations are needed. Run the Home scheme checks below, including `testCompactCardsFloatingCartAndCheckoutRoundTrip`. The standard customer scheme also covers the suggestion, Favourites, address, hold and payment flows using isolated simulator data.
 

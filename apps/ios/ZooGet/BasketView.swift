@@ -24,7 +24,7 @@ struct BasketView: View {
     }
 
     private var hasAddressRow: Bool {
-        model.addressEnabled && (model.reservation != nil || !model.basket.isEmpty)
+        model.addressEnabled && (model.reservation != nil || model.restoredCheckoutAmountPaise != nil || !model.basket.isEmpty)
     }
 
     var body: some View {
@@ -131,6 +131,7 @@ struct BasketView: View {
         if let hold = model.reservation {
             lines = hold.items.map { "\($0.quantity) × \(english ? $0.nameEn : $0.nameTa)" }
         } else {
+            guard !model.checkoutLocked else { return nil }
             lines = model.basket.map { "\($0.quantity) × \(language.productName($0.product)) · \($0.product.packSize)" }
         }
         guard !lines.isEmpty else { return nil }
@@ -303,7 +304,7 @@ struct BasketView: View {
             .disabled(model.account?.isBusy == true)
         case .testOrder(let retry):
             let copy = language.stagingTestCheckoutCopy
-            actionButton(retry ? copy.retry : copy.place, amount: model.reservation?.subtotalPaise,
+            actionButton(retry ? copy.retry : copy.place, amount: model.reservation?.subtotalPaise ?? model.restoredCheckoutAmountPaise,
                          identifier: retry ? "retry-test-order" : "place-test-order") {
                 Task { await model.placeTestOrder() }
             }
@@ -491,7 +492,7 @@ struct BasketView: View {
                 }
             }
             if model.pilotQuoteScope == nil { bill(reservation.subtotalPaise) }
-        } else if model.usesRazorpayCheckout, let amount = model.razorpayAmountPaise {
+        } else if let amount = model.restoredCheckoutAmountPaise {
             bill(amount, payable: true)
         } else {
             let lines = model.basket

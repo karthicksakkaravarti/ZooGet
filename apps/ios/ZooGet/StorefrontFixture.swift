@@ -229,8 +229,9 @@ enum StorefrontFixture {
         let dates = packDetails
             ? #", "expiry_kind":"use_by", "printed_expiry":"2028-02-29", "printed_best_before":"2028-02""#
             : #", "expiry_kind":null, "printed_expiry":null, "printed_best_before":null"#
+        let price = process.arguments.contains("--uitest-repriced") ? 4200 : 2800
         return """
-        [{"id":"\(id)","slug":"tomatoes","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":2800,"category":"produce"\(aliases)\(includesDetails ? details : "")\(version == "storefront_catalog_v5" ? dates : "")}]
+        [{"id":"\(id)","slug":"tomatoes","name_en":"Tomatoes","name_ta":"தக்காளி","pack_size":"500 g","price_paise":\(price),"category":"produce"\(aliases)\(includesDetails ? details : "")\(version == "storefront_catalog_v5" ? dates : "")}]
         """
     }
 
@@ -372,6 +373,11 @@ enum StorefrontFixture {
         case "status" where didPlaceTestOrder:
             return (200, """
             {"reservationId":"\(checkoutReservationID)","orderId":"\(checkoutOrderID)","status":"confirmed",
+             "amountPaise":2800,"currency":"INR","gateway":null}
+            """)
+        case "status" where process.arguments.contains("--uitest-repriced"):
+            return (200, """
+            {"reservationId":"\(checkoutReservationID)","orderId":null,"status":"pending",
              "amountPaise":2800,"currency":"INR","gateway":null}
             """)
         default:

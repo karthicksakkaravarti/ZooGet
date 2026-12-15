@@ -437,6 +437,33 @@ final class StorefrontTests: XCTestCase {
     }
 
     @MainActor
+    func testRestoredPaymentDoesNotShareOrAnnounceTheRefreshedCart() {
+        let app = launch("--uitest-razorpay-checkout")
+        defer { app.terminate() }
+        signInWithStagingFixture(app)
+        holdFixtureBasket(app)
+        let pay = app.buttons["pay-razorpay-test-order"]
+        XCTAssertTrue(pay.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["checkout-share"].exists)
+        tapVisible(pay, in: app)
+        XCTAssertTrue(app.buttons["check-razorpay-payment"].waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launchArguments.append("--uitest-repriced")
+        app.launch()
+        let cart = app.buttons["open-basket"]
+        XCTAssertTrue(app.buttons["header-basket"].waitForExistence(timeout: 7))
+        XCTAssertTrue(cart.label.contains("Review checkout"))
+        XCTAssertTrue(cart.label.filter { !$0.isWhitespace }.contains("₹28"))
+        XCTAssertFalse(cart.label.contains("42"))
+        tapVisible(cart, in: app)
+        XCTAssertTrue(app.buttons["check-razorpay-payment"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["checkout-share"].exists)
+        XCTAssertFalse(app.buttons["checkout-search"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["basket-subtotal"].label.filter { !$0.isWhitespace }.contains("₹28"))
+    }
+
+    @MainActor
     func testOrderCancellationRecoversAfterAnInterruptedResponseAndShowsRefundStatus() {
         let app = launch("--uitest-order-cancellation")
         defer { app.terminate() }
