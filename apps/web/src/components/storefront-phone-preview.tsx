@@ -13,7 +13,7 @@ import care from "../../../mobile/assets/winter-preview/icons/care.png";
 import filter from "../../../mobile/assets/winter-preview/icons/filter.png";
 import search from "../../../mobile/assets/winter-preview/icons/search.png";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { formatPrice, type CatalogProduct, type Language } from "@zooget/core";
+import { catalogPackCopy, formatPrice, lotDateCopy, type CatalogProduct, type Language } from "@zooget/core";
 import { contrastColor, type Block, type Tab, type StoreDesign } from "@zooget/core/store-design";
 import { designPage, type HomeSort, type Shortcut } from "@zooget/core/design-page";
 import { ProductImage } from "./storefront-product-image";
@@ -43,6 +43,25 @@ function Artwork({ tab, media, icon }: { tab: Tab; media: Media; icon?: boolean 
 }
 
 type Media = (id: string) => string;
+
+function Banner({ block, target, src, lang, style, pick }: {
+  block: Block; target?: Tab; src: string; lang: Language; style: CSSProperties; pick: (id: string) => void;
+}) {
+  const [failed, setFailed] = useState("");
+  const show = src && src !== failed;
+  const label = block[lang].trim();
+  const fallback = lang === "en" ? "Image unavailable" : "படம் கிடைக்கவில்லை";
+  const text = label || (!show ? target?.[lang] || fallback : "");
+  const caption = label || target?.[lang] || (show ? lang === "en" ? "Store banner" : "கடை விளம்பரம்" : fallback);
+  const body = <>
+    {show && <img src={src} alt="" onError={() => setFailed(src)} />}
+    {text && <span style={{ background: show ? style.background + "e6" : undefined }}>{text}</span>}
+  </>;
+  return <div className="ph-inset">{target ?
+    <button className="ph-banner" style={style} onClick={() => pick(target.id)} type="button" aria-label={caption}>{body}</button> :
+    <div className="ph-banner" style={style} role="img" aria-label={caption}>{body}</div>}</div>;
+}
+
 type PreviewProps = {
   language: Language; products: CatalogProduct[]; layout: StoreDesign; media: Media;
   tabId: string; onTab: (id: string) => void; selected?: string; onSelect?: (id: string) => void;
@@ -60,8 +79,10 @@ export function PhonePreview({ language, products, layout, media, tabId, onTab, 
   const en = lang === "en";
   const t = storefrontEditorCopy[language];
   const app = storefrontEditorCopy[lang];
-  const { active, main, theme, pinned, rows, shortcuts, back, hasSearch } =
+  const { active, main, theme, pinned, rows, shortcuts, back, hasSearch, filtering } =
     designPage(layout, products, { tabId, query, sort }, 390, 1);
+  const dates = lotDateCopy[lang];
+  const pack = catalogPackCopy[lang];
   const { radius, tile, rail, header, ink, canvas, accent } = theme;
   const tileInk = contrastColor(tile);
   const colors = { "--ph-radius": radius / 3.9 + "cqw", "--ph-tile": tile, "--ph-ink": tileInk,
@@ -117,25 +138,25 @@ export function PhonePreview({ language, products, layout, media, tabId, onTab, 
           placeholder={text || app.search} onChange={e => { setQuery(e.target.value); setOpen(false); scroller.current?.scrollTo(0,0); }} /></div>
         <button type="button" aria-label={en ? "Sort and filter" : "வடிகட்டி"} aria-expanded={open}
           onClick={() => setOpen(!open)} data-active={open || sort !== "default"}><Icon name="filter" /></button>
-        {open && <section>{(["default","offers","price","deals"] as const).map((key,i) => <button key={key}
-          type="button" data-active={sort === key} onClick={() => { setSort(key); setOpen(false); scroller.current?.scrollTo(0,0); }}>
-          {(en ? ["Default","Best offers","Price ↑","Deals"] : ["இயல்பு","சலுகைகள்","விலை ↑","தள்ளுபடி"])[i]}
+        {open && <section>{(["offers","price","deals"] as const).map((key,i) => <button key={key}
+          type="button" data-active={sort === key} aria-pressed={sort === key}
+          onClick={() => { setSort(sort === key ? "default" : key); setOpen(false); scroller.current?.scrollTo(0,0); }}>
+          {(en ? ["Best offers","Price ↑","On sale"] : ["சிறந்த சலுகைகள்","விலை ↑","தள்ளுபடி"])[i]}
         </button>)}</section>}
       </div>;
-      case "tabs": return <div className="ph-rail" style={{ background: bg, color }}>
-        {layout.tabs.map(tab => <button key={tab.id} type="button" aria-pressed={active.id === tab.id}
-          style={{ minWidth: en ? "19.23cqw" : "26.67cqw" }} onClick={() => pick(tab.id)}>
-          <Artwork tab={tab} icon media={media} />{tab[lang]}
-        </button>)}
+      case "tabs": return <div style={{ background: bg, color }}>
+        {text && <div className="ph-title" style={type}>{text}</div>}
+        <div className="ph-rail">
+          {layout.tabs.map(tab => <button key={tab.id} type="button" aria-pressed={active.id === tab.id}
+            style={{ minWidth: en ? "19.23cqw" : "26.67cqw" }} onClick={() => pick(tab.id)}>
+            <Artwork tab={tab} icon media={media} /><span>{tab[lang]}</span>
+          </button>)}
+        </div>
       </div>;
       case "banner": {
-        const src = media(block.image);
         const target = layout.tabs.find(tab => tab.id === block.target);
-        const body = <>{src && <img src={src} alt="" />}{text && <span style={{ background: src ? bg + "e6" : undefined }}>{text}</span>}</>;
         const style = { minHeight: block.size / 3.9 + "cqw", color, background: bg, textAlign: block.align };
-        return <div className="ph-inset">{target ?
-          <button className="ph-banner" style={style} onClick={() => pick(target.id)} type="button" aria-label={text || target[lang]}>{body}</button> :
-          <div className="ph-banner" style={style}>{body}</div>}</div>;
+        return <Banner block={block} target={target} src={media(block.image)} lang={lang} style={style} pick={pick} />;
       }
       case "collections": return <>{title}<div className="ph-tiles"
         style={{ gridTemplateColumns: "repeat(" + Math.min(3,shortcuts.length) + ", minmax(0,1fr))" }}>
@@ -176,7 +197,8 @@ export function PhonePreview({ language, products, layout, media, tabId, onTab, 
         if (!(event.target as HTMLElement).closest("input,button")) onSelect?.(block.id);
       }}>
       {node}
-      {first && onSelect && <button type="button" className="ph-edit" onClick={() => onSelect(block.id)}
+      {/* The search row is all interactive. An overlay would intercept taps on the filter. */}
+      {first && onSelect && block.kind !== "search" && <button type="button" className="ph-edit" onClick={() => onSelect(block.id)}
         aria-label={toolCopy[language].select + " · " + toolCopy[language].library[block.kind]}>✎</button>}
     </div>;
     return insert ? <DropRow key={key} type="block" index={index} insert={insert}>{inner}</DropRow> : <div key={key}>{inner}</div>;
@@ -201,17 +223,26 @@ export function PhonePreview({ language, products, layout, media, tabId, onTab, 
           <path d="M10 18 3 11C-1 6 5 1 10 6 15 1 21 6 17 11Z M33 9h19l-3 9H36z M38 9l4-6M47 9l-4-6M40 12v4m5-4v4" />
         </svg>
       </div>
-      {back && <button type="button" className="ph-link" onClick={() => pick(main.id)}>‹ {main[lang]}</button>}
+      {back && <button type="button" className="ph-link" style={{ color: contrastColor(rail), background: rail }}
+        onClick={() => pick(main.id)}>‹ {main[lang]}</button>}
       {pinned.map(block => wrap(block,blockBody(block,[]),block.id))}
       <div className="ph-scroll" tabIndex={0} ref={scroller} role="region" aria-label={app.preview}>
         {rows.map(row => {
           if (row.kind === "block") return wrap(row.block, blockBody(row.block,row.items),row.key);
-          if (row.kind === "empty") return <div className="ph-title" key={row.key}>{app.empty}</div>;
-          if (row.kind === "results") return <button key={row.key} className="ph-link" type="button" onClick={reset}>
-            {en ? "Results · View all" : "முடிவுகள் · அனைத்தும்"}</button>;
-          const cards = <div className="ph-grid" style={{ gridTemplateColumns: "repeat(" + row.columns + ", minmax(0,1fr))" }}>
-            {row.items.map(p => <div key={p.id}>{photo(p)}<i>♡</i><b>{name(p)}</b>
-              <small>{p.packSize}</small><strong>{price(p)} {mrp(p)}</strong><span>{toolCopy[lang].add}</span></div>)}
+          if (row.kind === "empty") return <div className="ph-empty" key={row.key}>{filtering ? app.emptySearch : app.empty}</div>;
+          if (row.kind === "results") return <div className="ph-results" key={row.key}>
+            <b>{en ? "Results" : "முடிவுகள்"}</b>
+            <button type="button" className="ph-link" onClick={reset}>{en ? "View all" : "அனைத்தும்"}</button>
+          </div>;
+          const cards = <div className="ph-grid" data-compact={row.columns === 3}
+            style={{ gridTemplateColumns: "repeat(" + row.columns + ", minmax(0,1fr))" }}>
+            {row.items.map(p => <div key={p.id}>{photo(p)}<i>♡</i><b>{name(p)}</b><small>{p.packSize}</small>
+              {p.expiryKind && p.printedExpiry && <small>{dates[p.expiryKind]} {p.printedExpiry}</small>}
+              {p.printedBestBefore && <small>{dates.bestBefore} {p.printedBestBefore}</small>}
+              <strong>{price(p)}</strong>
+              {p.printedMrpPaise !== undefined && <small>{pack.printedMrp} {formatPrice(p.printedMrpPaise, lang)}</small>}
+              {(en ? p.labelEn : p.labelTa) && <small>{pack.details} ›</small>}
+              <span>{toolCopy[lang].add}</span></div>)}
           </div>;
           return row.block ? wrap(row.block,cards,row.key,false) : <div key={row.key}>{cards}</div>;
         })}

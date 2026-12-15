@@ -20,7 +20,7 @@ type EditorState = {
   previous: StoreDesign[]; next: StoreDesign[];
 };
 type Review = "publish" | "undo" | "refresh" | "discard" | "review";
-type Issue = "loadError" | "uploadError" | ReturnType<typeof homeError>;
+type Issue = "loadError" | "uploadError" | "fileError" | ReturnType<typeof homeError>;
 
 // jsonb changes key order. Preserve array order, which carries the merchandising decisions.
 function canonical(layout: StoreDesign) {
@@ -32,7 +32,13 @@ export function StorefrontEditor({ client, hubSlug, language, onEditing }: {
   client: SupabaseClient; hubSlug: string; language: Language; onEditing: (dirty: boolean) => void;
 }) {
   const t = storefrontEditorCopy[language];
-  const [editor, setEditor] = useState<EditorState>();
+  const [editor, renderEditor] = useState<EditorState>();
+  // Several image decodes can finish before React renders. Each must extend the latest history.
+  const latest = useRef<EditorState | undefined>(undefined);
+  function setEditor(next: EditorState | undefined) {
+    latest.current = next;
+    renderEditor(next);
+  }
   const [refresh, setRefresh] = useState(0);
   const [issue, setIssue] = useState<Issue>();
   const [notice, setNotice] = useState<"published" | "restored">();
@@ -50,7 +56,7 @@ export function StorefrontEditor({ client, hubSlug, language, onEditing }: {
   const tabId = editor?.draft.tabs.find(item => item.id === tab)?.id || editor?.draft.defaultTabId || "";
 
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !decoding) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
     onEditing(true);
     window.addEventListener("beforeunload", warn);
@@ -58,7 +64,7 @@ export function StorefrontEditor({ client, hubSlug, language, onEditing }: {
       onEditing(false);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [dirty, onEditing]);
+  }, [dirty, decoding, onEditing]);
 
   useEffect(() => {
     const current = new AbortController();
@@ -103,6 +109,7 @@ export function StorefrontEditor({ client, hubSlug, language, onEditing }: {
   }
 
   function change(draft: StoreDesign, direction?: "previous" | "next") {
+    const editor = latest.current;
     if (!editor || blocked || writing.current || draft === editor.draft) return;
     setIssue(undefined);
     setNotice(undefined);
@@ -193,7 +200,7 @@ export function StorefrontEditor({ client, hubSlug, language, onEditing }: {
       <div><h2 id="storefront-title">{t.title}</h2><p className="admin-help">{t.intro}</p></div>
       <div className="admin-button-group">
         {(editor || issue) && <button className="quiet" type="button" disabled={saving}
-          onClick={() => dirty ? setReview("refresh") : reload()}>{t.refresh}</button>}
+          onClick={() => dirty || decoding > 0 ? setReview("refresh") : reload()}>{t.refresh}</button>}
         {editor && <><button className="quiet" type="button" disabled={decoding > 0} onClick={() => setReview("review")}>{t.review}</button>
           <button className="primary" type="button" disabled={!dirty || !valid || blocked || decoding > 0}
             onClick={() => setReview("publish")}>{t.publish}</button></>}
@@ -213,7 +220,7 @@ export function StorefrontEditor({ client, hubSlug, language, onEditing }: {
             disabled={!editor[direction].length || blocked} title={t[direction]} aria-label={t[direction]}
             onClick={() => change(editor[direction].at(-1)!, direction)}>{direction === "previous" ? "↶" : "↷"}</button>)}
           {dirty && !blocked && <button className="quiet" type="button" onClick={() => setReview("discard")}>{t.discard}</button>}
-          <button className="quiet" type="button" disabled={!editor.snapshot.canUndo || blocked}
+          <button className="quiet" type="button" disabled={!editor.snapshot.canUndo || blocked || decoding > 0}
             onClick={() => setReview("undo")}>{t.undo}</button>
         </div>
       </div>
@@ -222,9 +229,10 @@ export function StorefrontEditor({ client, hubSlug, language, onEditing }: {
         <fieldset className="home-controls" disabled={blocked}>
           <DesignTools design={editor.draft} language={language} catalog={editor.catalog} onChange={change}
             tabId={tabId} onTab={setTab} selected={selected} onSelect={setSelected} media={media.url}
-            upload={async file => {
+            loading={media.loading} upload={async (file, target) => {
               setDecoding(count => count + 1);
-              try { return await media.add(file); } catch { throw new Error(t.fileError); }
+              try { await media.add(file, target, () => latest.current?.draft, change); }
+              catch { setIssue("fileError"); throw new Error(t.fileError); }
               finally { setDecoding(count => count - 1); }
             }} />
         </fieldset>

@@ -184,7 +184,7 @@ function Titles({ value, t, name, change, limit, required }: {
   </div>;
 }
 
-function BlockFields({ design, catalog, tabId, onTab, language, upload, media, block, change }: Tools & {
+function BlockFields({ design, catalog, tabId, onTab, language, upload, loading, media, block, change }: Tools & {
   block: Block; change: (patch: Partial<Block>) => void;
 }) {
   const t = toolCopy[language];
@@ -223,7 +223,8 @@ function BlockFields({ design, catalog, tabId, onTab, language, upload, media, b
     {kind !== "spacer" && <Titles value={block} name={kind === "search" ? t.placeholder : kind === "text" ? t.text : t.title}
       change={change} t={t} required={needsTitle(block)} limit={160} />}
     {kind === "banner" && <>
-      <Picture image={block.image} t={t} upload={upload} media={media} change={image => change({ image })} />
+      <Picture target={{ group: "blocks", id: block.id }} image={block.image} t={t}
+        upload={upload} loading={loading} media={media} change={image => change({ image })} />
       {block.image && <p>{t.banner}</p>}
       <label className="dt-field"><span>{t.target}</span>
         <select value={block.target} onChange={e => change({ target: e.target.value })}>
@@ -284,7 +285,7 @@ function useActiveRow(id: string) {
   return list;
 }
 
-function Tabs({ design, onChange, language, tabId, onTab, move, media, upload, catalog }: Sortable) {
+function Tabs({ design, onChange, language, tabId, onTab, move, media, upload, loading, catalog }: Sortable) {
   const t = toolCopy[language];
   const { tabs } = design;
   const active = tabs.find(tab => tab.id === tabId) ?? tabs.find(tab => tab.id === design.defaultTabId)!;
@@ -334,7 +335,8 @@ function Tabs({ design, onChange, language, tabId, onTab, move, media, upload, c
               <TabSymbol icon={icon} />
             </button>)}
           </div>
-          <Picture image={tab.image} t={t} media={media} upload={upload} change={image => change({ image })} />
+          <Picture target={{ group: "tabs", id: tab.id }} image={tab.image} t={t}
+            media={media} upload={upload} loading={loading} change={image => change({ image })} />
           {tab.image && <p>{t.iconHelp}</p>}
           <Selector catalog={catalog} language={language} value={tab} change={change} />
           {afterRemoval === design && tabs.length > 1 && <p className="dt-error">{t.tabGuard}</p>}

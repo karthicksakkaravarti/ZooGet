@@ -4,6 +4,7 @@ import type { Tab } from "@zooget/core/store-design";
 import { adminCopy } from "./admin-copy";
 import type { AdminProduct } from "./admin-model";
 import { ProductImage } from "./storefront-product-image";
+import type { MediaTarget } from "./storefront-media";
 import { toolCopy, type ToolLabels } from "./design-tools-copy";
 import { pickerLimit, placeProduct, validLabel } from "./design-tools-model";
 
@@ -138,31 +139,25 @@ export function RangeField({ label, value, min, max, change }: {
   </label>;
 }
 
-export type MediaProps = { upload: (file: File) => Promise<string>; media: (filename: string) => string };
-export function Picture({ image, t, change, upload, media }: MediaProps & {
-  image: string; t: ToolLabels; change: (file: string) => void;
+export type MediaProps = {
+  upload: (file: File, target: MediaTarget) => Promise<void>;
+  loading: (target: MediaTarget) => boolean;
+  media: (filename: string) => string;
+};
+export function Picture({ target, image, t, change, upload, loading, media }: MediaProps & {
+  target: MediaTarget; image: string; t: ToolLabels; change: (file: string) => void;
 }) {
-  const [busy, setBusy] = useState(false);
+  const busy = loading(target);
   const [over, setOver] = useState(false);
   const [error, setError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
-  const latest = useRef(change);
-  const sending = useRef(false);
-  latest.current = change;
   async function choose(file?: File) {
-    if (!file || sending.current) return;
-    sending.current = true;
-    setBusy(true);
+    if (!file || loading(target)) return;
     setError("");
     try {
-      const filename = await upload(file);
-      if (!media(filename)) throw new Error(t.uploadFailed);
-      if (fileInput.current) latest.current(filename);
+      await upload(file, target);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t.uploadFailed);
-    } finally {
-      sending.current = false;
-      setBusy(false);
     }
   }
   const url = image && media(image);
