@@ -2,6 +2,15 @@ import SwiftUI
 
 @main
 struct ZooGetDeliveryApp: App {
+    @AppStorage("zooget.delivery.language") private var language = ""
+    @Environment(\.scenePhase) private var phase
+
+    #if DEBUG && targetEnvironment(simulator)
+    init() {
+        if DeliveryFixture.enabled { language = "en" }
+    }
+    #endif
+
     var body: some Scene {
         WindowGroup {
             Group {
@@ -19,9 +28,16 @@ struct ZooGetDeliveryApp: App {
             }
             .preferredColorScheme(.light)
             .tint(Brand.navy)
+            .environment(\.locale, language.isEmpty ? Locale.current : Locale(identifier: language))
+            .opacity(phase == .active ? 1 : 0)
+            .accessibilityHidden(phase != .active)
+            .background(Brand.cream.ignoresSafeArea())
         }
     }
     private static func configuredClient(bundle: Bundle) -> DeliveryClient? {
+        #if DEBUG && targetEnvironment(simulator)
+        if DeliveryFixture.enabled { return DeliveryFixture.client }
+        #endif
         guard let origin = bundle.object(forInfoDictionaryKey: "ZooGetSupabaseURL") as? String,
               let baseURL = URL(string: origin),
               let key = bundle.object(forInfoDictionaryKey: "ZooGetSupabasePublishableKey") as? String else { return nil }
@@ -39,7 +55,10 @@ private struct DeliveryEntry: View {
     let client: DeliveryClient
 
     init(client: DeliveryClient, auth: PhoneAuthClient) {
-        let store = PhoneSessionStore(baseURL: client.baseURL, service: "app.zooget.delivery.supabase.session")
+        var store = PhoneSessionStore(baseURL: client.baseURL, service: "app.zooget.delivery.supabase.session")
+        #if DEBUG && targetEnvironment(simulator)
+        if DeliveryFixture.enabled { store = DeliveryFixture.store }
+        #endif
         _account = State(initialValue: PhoneAccountModel(client: auth, store: store))
         self.client = client
     }
@@ -87,6 +106,15 @@ private struct DeliveryEntry: View {
         }
         .background(Brand.cream.ignoresSafeArea())
         .task { await account.restoreSession() }
+        .task(id: account.session?.expiresAt) {
+            guard let expiry = account.activeSession?.expiresAt else { return }
+            do {
+                while expiry > .now { try await Task.sleep(for: .seconds(expiry.timeIntervalSinceNow)) }
+                if !Task.isCancelled { await account.restoreSession() }
+            } catch is CancellationError {
+                // The user signed out or a token refresh replaced the expiry.
+            } catch {}
+        }
     }
 }
 
@@ -104,8 +132,8 @@ private struct DeliverySignIn: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                header
+            VStack(alignment: .leading, spacing: 18) {
+                DeliverySignInHeader(message: "Sign in with your staging delivery partner account.")
                 VStack(alignment: .leading, spacing: 18) {
                     Text("Sign in").font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
                     VStack(alignment: .leading, spacing: 7) {
@@ -142,7 +170,7 @@ private struct DeliverySignIn: View {
                             if account.isBusy { ProgressView().accessibilityLabel("Signing in") }
                             else { Text("Sign in") }
                         }
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, minHeight: 34)
                     }
                     .buttonStyle(Brand.Action())
                     .disabled(!canSubmit)
@@ -150,7 +178,7 @@ private struct DeliverySignIn: View {
                 }
                 .padding(20)
                 .background(.white, in: RoundedRectangle(cornerRadius: 24))
-                .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(Brand.line) }
+                .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(Brand.line).allowsHitTesting(false) }
             }
             .foregroundStyle(Brand.navy)
             .frame(maxWidth: 484)
@@ -158,20 +186,6 @@ private struct DeliverySignIn: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Image("DeliveryMark").resizable().scaledToFit()
-                .frame(width: 52, height: 52)
-                .accessibilityHidden(true)
-            Text("ZooGet Delivery")
-                .font(.largeTitle.weight(.heavy))
-                .accessibilityAddTraits(.isHeader)
-            Text("Sign in with your staging delivery partner account.")
-                .font(.body)
-                .foregroundStyle(Brand.muted)
-        }
     }
 
     private func signIn() {
@@ -182,7 +196,7 @@ private struct DeliverySignIn: View {
         Task { await account.signInWithStagingEmail(email, password: submittedPassword) }
     }
 
-    private func signInMessage(_ issue: PhoneAccountModel.Issue) -> String {
+    private func signInMessage(_ issue: PhoneAccountModel.Issue) -> LocalizedStringKey {
         switch issue {
         case .storageFailed: "Your sign-in couldn’t be saved on this device."
         case .rateLimited: "Too many attempts. Wait a moment and try again."
@@ -203,15 +217,8 @@ private struct DeliveryPhoneSignIn: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                Image("DeliveryMark").resizable().scaledToFit()
-                    .frame(width: 52, height: 52)
-                    .accessibilityHidden(true)
-                Text("ZooGet Delivery")
-                    .font(.largeTitle.weight(.heavy))
-                    .accessibilityAddTraits(.isHeader)
-                Text("Sign in with the mobile number registered by your hub.")
-                    .foregroundStyle(Brand.muted)
+            VStack(alignment: .leading, spacing: 18) {
+                DeliverySignInHeader(message: "Sign in with the mobile number registered by your hub.")
 
                 VStack(alignment: .leading, spacing: 14) {
                     if account.pendingPhone == nil {
@@ -237,20 +244,24 @@ private struct DeliveryPhoneSignIn: View {
                             .accessibilityIdentifier("delivery-sign-in-notice")
                     }
                     if account.pendingPhone == nil {
-                        Button("Send code") {
+                        Button {
                             Task {
                                 await account.requestCode(for: phone)
                                 if account.pendingPhone != nil { field = .code }
                             }
+                        } label: {
+                            Text("Send code").frame(maxWidth: .infinity, minHeight: 34)
                         }
                         .buttonStyle(Brand.Action())
                         .disabled(phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("delivery-send-code")
                     } else {
-                        Button("Verify and sign in") { Task { await account.verify(code) } }
-                            .buttonStyle(Brand.Action())
-                            .disabled(code.isEmpty)
-                            .accessibilityIdentifier("delivery-verify-code")
+                        Button { Task { await account.verify(code) } } label: {
+                            Text("Verify and sign in").frame(maxWidth: .infinity, minHeight: 34)
+                        }
+                        .buttonStyle(Brand.Action())
+                        .disabled(code.isEmpty)
+                        .accessibilityIdentifier("delivery-verify-code")
                         Button("Change phone number") {
                             account.editNumber()
                             code = ""
@@ -264,7 +275,7 @@ private struct DeliveryPhoneSignIn: View {
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.white, in: RoundedRectangle(cornerRadius: 24))
-                .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(Brand.line) }
+                .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(Brand.line).allowsHitTesting(false) }
             }
             .foregroundStyle(Brand.navy)
             .frame(maxWidth: 484)
@@ -295,6 +306,48 @@ struct DeliveryInput: ViewModifier {
             .padding(.vertical, 10)
             .frame(minHeight: 48)
             .background(Brand.cream, in: RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Brand.line) }
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Brand.line).allowsHitTesting(false) }
+    }
+}
+
+private struct DeliverySignInHeader: View {
+    let message: LocalizedStringKey
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image("DeliveryMark")
+                    .resizable().scaledToFit()
+                    .frame(width: 62, height: 62)
+                    .clipShape(.rect(cornerRadius: 17))
+                    .accessibilityHidden(true)
+                Spacer()
+                DeliveryLanguageButton()
+            }
+            Text(verbatim: "ZooGet Delivery")
+                .font(.largeTitle.weight(.heavy))
+                .accessibilityAddTraits(.isHeader)
+            Text(message).font(.body).foregroundStyle(Brand.cream)
+        }
+        .foregroundStyle(.white)
+        .padding(20)
+        .background(Brand.navy, in: .rect(cornerRadius: 24))
+    }
+}
+
+struct DeliveryLanguageButton: View {
+    @Environment(\.locale) private var locale
+    @AppStorage("zooget.delivery.language") private var language = ""
+
+    var body: some View {
+        let useTamil = locale.language.languageCode?.identifier != "ta"
+        Button { language = useTamil ? "ta" : "en" } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "globe").accessibilityHidden(true)
+                Text(verbatim: useTamil ? "தமிழ்" : "English")
+            }
+        }
+        .buttonStyle(Brand.Action(fill: Brand.goldWash))
+        .accessibilityIdentifier("delivery-language")
     }
 }

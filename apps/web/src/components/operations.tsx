@@ -14,6 +14,7 @@ import { Brand } from "./brand";
 import { copy } from "./copy";
 import { CancellationLedger, cancellationCopy, pilotCancellationReportCopy } from "./operation-cancellations";
 import { CheckoutControls, checkoutControlCopy, pilotCheckoutControlCopy } from "./operation-checkout-controls";
+import { DispatchWorkspace } from "./operation-dispatch-workspace";
 import { InventoryCycleCounts, inventoryCycleCountCopy } from "./operation-inventory-cycle-counts";
 import { ItemRefundWorkspace, itemRefundCopy, paidItemRefundCopy } from "./operation-item-refunds";
 import { OperationsOverview, operationsOverviewCopy } from "./operation-overview";
@@ -237,6 +238,13 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId, paidPi
   const stock = stockDiscrepancyCopy[language];
   const recall = productRecallCopy[language];
 
+  const revokeQueue = useCallback(() => {
+    reads.current++;
+    pending.current = undefined;
+    setUpdate(undefined);
+    setQueue({ status: "forbidden" });
+  }, []);
+
   const loadQueue = useCallback(async () => {
     const version = ++reads.current;
     setQueue({ status: "loading" });
@@ -390,6 +398,9 @@ function FulfillmentQueue({ storefront, accessToken, language, partnerId, paidPi
     {queue.status === "error" && <p className="error" role="alert">{staff.loadError}</p>}
     {queue.status === "forbidden" && <p className="error" role="alert">{staff.errors.forbidden}</p>}
     {queue.status === "disabled" && <p className="error" role="alert">{staff.errors.fulfillment_disabled}</p>}
+    {isStaging && !paidPilot && !partnerId && authClient && queue.status === "ready" &&
+      queue.data.roles.includes("dispatcher") && <DispatchWorkspace client={authClient} language={language}
+        queue={queue.data} blocked={blocked} onAccessLost={revokeQueue} />}
     {queue.status === "ready" && (queue.data.orders.length ? <ol className="operation-list">
       {queue.data.orders.map(order => {
         const showPickControls = !partnerId && !fulfillmentHeld(order) && order.status === "picking" &&

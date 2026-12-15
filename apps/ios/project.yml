@@ -152,6 +152,17 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: app.zooget.delivery.tests
+  ZooGetDeliveryUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - ZooGetDeliveryUITests
+    dependencies:
+      - target: ZooGetDelivery
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.zooget.delivery.uitests
 schemes:
   ZooGet:
     build:
@@ -168,3 +179,4 @@ schemes:
     test:
       targets:
         - ZooGetDeliveryTests
+        - ZooGetDeliveryUITests

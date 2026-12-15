@@ -50,6 +50,17 @@
                ReferencedContainer = "container:ZooGet.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "128AF5BD1AE7EA2415C5E9BA"
+               BuildableName = "ZooGetDeliveryUITests.xctest"
+               BlueprintName = "ZooGetDeliveryUITests"
+               ReferencedContainer = "container:ZooGet.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
       <CommandLineArguments>
       </CommandLineArguments>

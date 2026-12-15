@@ -14,6 +14,7 @@
 		0D3C246654C70EA29ED7980B /* DeliveryWorkModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFEC1065891D0EBD081F944C /* DeliveryWorkModel.swift */; };
 		0F57DE696AF534BF1B606114 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6D17BBF14058034BA675E2BE /* Assets.xcassets */; };
 		0F6AC78BE23FE217372FE8E8 /* RazorpayTestPaymentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A02A42311A5B6E92168BC6D /* RazorpayTestPaymentTests.swift */; };
+		1DA3A50AB94BB8BD6A075501 /* DeliveryPartnerTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27D1679696E4400B6E7ABABB /* DeliveryPartnerTabs.swift */; };
 		20770CAFF9EC2271CFA3F64B /* DeliveryWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA7445F6B77C1BCF699079C7 /* DeliveryWorkspace.swift */; };
 		2BB2B0400209FEC0092C7C12 /* PhoneAccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61AB529338B5C03250357994 /* PhoneAccountView.swift */; };
 		2F336C50B3180029A4CFBC5C /* DeliveryWorkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CE26422C752E58F870EA3B6 /* DeliveryWorkTests.swift */; };
@@ -34,6 +35,7 @@
 		61C961C957BAFF0C0EFEAFE6 /* ZooGetHTTPTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78CD1A17513393C446C96D45 /* ZooGetHTTPTransport.swift */; };
 		654826CB648819F87E001F71 /* PhoneAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65D37F444D76ADE78C52F94D /* PhoneAuth.swift */; };
 		6BB9482043587548F192C1E3 /* Brand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 312D7ACF00EA14227C87C6C4 /* Brand.swift */; };
+		6E7549981A5B2BA09A316488 /* DeliveryExperienceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C6D5AE2F42BAB78B62FF7DF /* DeliveryExperienceTests.swift */; };
 		78253D03C9DBDB07A32C4B94 /* DeliveryAddressTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E381EC91087D470ADE688307 /* DeliveryAddressTests.swift */; };
 		79BFD5AE13DE3F25040C08A8 /* DeliveryClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F6796A079CC958136296F4 /* DeliveryClient.swift */; };
 		80F9A7B4A05468EF2D4310EA /* PhoneSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6B412E81BF288155884FE48 /* PhoneSessionStore.swift */; };
@@ -44,6 +46,7 @@
 		97CDB1AB00C8BA2CD521E4A3 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = DA06AC2D8452271149F7867F /* PrivacyInfo.xcprivacy */; };
 		9A01F683B6BDD0AD77DD6AB9 /* StagingTestOrder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 078105E5D281C47CF02234CB /* StagingTestOrder.swift */; };
 		A0D3A26BDF296AB1FB49A171 /* StorefrontProductPhoto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EEACDFFB0DC6EC5CF1D8860 /* StorefrontProductPhoto.swift */; };
+		A31F8E03F92A648B1319D968 /* DeliveryActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36D4AC06C89930AE67E3F63D /* DeliveryActivity.swift */; };
 		A479403E4B2464FD2468A8CB /* PhoneAccountModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11A065F9BB9F86ECC90C5792 /* PhoneAccountModel.swift */; };
 		A4A645D36DACEA5C627FA17A /* StagingTestOrderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6717DD03DCCFD1BF71D24836 /* StagingTestOrderTests.swift */; };
 		ABED9B346A5FB7CC913D423A /* StorefrontModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81F9342D0E6D2F8465318D28 /* StorefrontModel.swift */; };
@@ -63,6 +66,8 @@
 		ECAC0D6838237AABD0351AFA /* PhoneAccountModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11A065F9BB9F86ECC90C5792 /* PhoneAccountModel.swift */; };
 		EF0D150C70F046BBEB86AD56 /* StorefrontCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C143CE386C00EA056B0C27B9 /* StorefrontCatalogTests.swift */; };
 		F06C74495900127BE41FAAFE /* BasketView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F48786719501DE603FBC1708 /* BasketView.swift */; };
+		F50537F0D42D18D31EB6F05D /* DeliveryActivityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F32B93D0C3AA40A8F276152 /* DeliveryActivityTests.swift */; };
+		F89708EC54DF40D6A5A5D76A /* DeliveryFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6AF4587801738A2EDF7615 /* DeliveryFixture.swift */; };
 		FA944782D8D0832B44B973C1 /* CustomerOrdersTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36E10C7FFB89368E98D0A190 /* CustomerOrdersTests.swift */; };
 		FB77AF648D380CBEDEBA7FCB /* PhoneSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6B412E81BF288155884FE48 /* PhoneSessionStore.swift */; };
 /* End PBXBuildFile section */
@@ -82,6 +87,13 @@
 			remoteGlobalIDString = DE961B046BF57AFC965743A3;
 			remoteInfo = ZooGet;
 		};
+		EC35AAE48207E999E981E20E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2BC5A9B8A96E0B4FD7CEBFB5 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = FE287FFF0F9E46B6979AB676;
+			remoteInfo = ZooGetDelivery;
+		};
 		FC4E4C2F74D38AD1FCAE9442 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 2BC5A9B8A96E0B4FD7CEBFB5 /* Project object */;
@@ -93,6 +105,7 @@
 
 /* Begin PBXFileReference section */
 		03A73E3D9F0554927987F4E0 /* PilotCheckoutQuote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotCheckoutQuote.swift; sourceTree = "<group>"; };
+		05AE74051932B05321C540EE /* ZooGetDeliveryUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ZooGetDeliveryUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		078105E5D281C47CF02234CB /* StagingTestOrder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StagingTestOrder.swift; sourceTree = "<group>"; };
 		07D2CCC87245D265D4E5E0B7 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Localizable.strings; path = ta.lproj/Localizable.strings; sourceTree = "<group>"; };
 		090211A35C4165149C0FB3AF /* StorefrontTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontTests.swift; sourceTree = "<group>"; };
@@ -104,11 +117,13 @@
 		19566AE9F844A26BD60C6D93 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		1EEACDFFB0DC6EC5CF1D8860 /* StorefrontProductPhoto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontProductPhoto.swift; sourceTree = "<group>"; };
 		24DBCA367B7535D4B7FB3449 /* ZooGetApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZooGetApp.swift; sourceTree = "<group>"; };
+		27D1679696E4400B6E7ABABB /* DeliveryPartnerTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryPartnerTabs.swift; sourceTree = "<group>"; };
 		2A02A42311A5B6E92168BC6D /* RazorpayTestPaymentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RazorpayTestPaymentTests.swift; sourceTree = "<group>"; };
 		30A7AA1BE1E96C2D159E0ACC /* DeliveryClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryClientTests.swift; sourceTree = "<group>"; };
 		312D7ACF00EA14227C87C6C4 /* Brand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Brand.swift; sourceTree = "<group>"; };
 		31AF9601B6D7286471A3F997 /* PhoneWelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWelcomeView.swift; sourceTree = "<group>"; };
 		348613B030555FD153B088D9 /* PilotCheckoutQuoteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotCheckoutQuoteView.swift; sourceTree = "<group>"; };
+		36D4AC06C89930AE67E3F63D /* DeliveryActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryActivity.swift; sourceTree = "<group>"; };
 		36E10C7FFB89368E98D0A190 /* CustomerOrdersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomerOrdersTests.swift; sourceTree = "<group>"; };
 		47593A2D0001B79CE4EA4F6F /* StorefrontView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontView.swift; sourceTree = "<group>"; };
 		4E041589BDCDBF800D25E33C /* StorefrontFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontFixture.swift; sourceTree = "<group>"; };
@@ -117,11 +132,13 @@
 		65D37F444D76ADE78C52F94D /* PhoneAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAuth.swift; sourceTree = "<group>"; };
 		66DDF8E6F153169BC0B3A78E /* CustomerOrders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomerOrders.swift; sourceTree = "<group>"; };
 		6717DD03DCCFD1BF71D24836 /* StagingTestOrderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StagingTestOrderTests.swift; sourceTree = "<group>"; };
+		6C6D5AE2F42BAB78B62FF7DF /* DeliveryExperienceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryExperienceTests.swift; sourceTree = "<group>"; };
 		6D17BBF14058034BA675E2BE /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		72B92F7F9EAEE011F2BEA387 /* DeliveryAddressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryAddressView.swift; sourceTree = "<group>"; };
 		78CD1A17513393C446C96D45 /* ZooGetHTTPTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZooGetHTTPTransport.swift; sourceTree = "<group>"; };
 		794AA99245D1E97B32F310FF /* Storefront.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storefront.swift; sourceTree = "<group>"; };
 		7CEF3F8D0F21B5A8B2913B4D /* ZooGetTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ZooGetTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7F32B93D0C3AA40A8F276152 /* DeliveryActivityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryActivityTests.swift; sourceTree = "<group>"; };
 		81F9342D0E6D2F8465318D28 /* StorefrontModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontModel.swift; sourceTree = "<group>"; };
 		8D66FC04DD0EC31E286EB614 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		8F2F3A9820A12322AE5A6C39 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -142,6 +159,7 @@
 		D6B412E81BF288155884FE48 /* PhoneSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSessionStore.swift; sourceTree = "<group>"; };
 		D93A0D2EF5B3081A729C2093 /* RazorpayCheckoutCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RazorpayCheckoutCopy.swift; sourceTree = "<group>"; };
 		DA06AC2D8452271149F7867F /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		DA6AF4587801738A2EDF7615 /* DeliveryFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryFixture.swift; sourceTree = "<group>"; };
 		DCE6F305934F021782239824 /* BasketReservationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BasketReservationTests.swift; sourceTree = "<group>"; };
 		E14520875D7E7CE9AFA1E0E0 /* ZooGetDeliveryApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZooGetDeliveryApp.swift; sourceTree = "<group>"; };
 		E1AA4B0FEBC61FF79E982BDD /* PhoneAccountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAccountTests.swift; sourceTree = "<group>"; };
@@ -170,6 +188,7 @@
 				1F4EACAF4D6FF478055FDE46 /* ZooGet */,
 				221EC96BB1895B508072C2E0 /* ZooGetDelivery */,
 				FC03EEF2DC1FDE0B53AFFBB0 /* ZooGetDeliveryTests */,
+				2C28C13BBC14BF45AF2E79F2 /* ZooGetDeliveryUITests */,
 				87E9A4C73BAD8BA52A224F82 /* ZooGetTests */,
 				428A5960A2D1208D655E6759 /* ZooGetUITests */,
 				3C7AD22279889C679A4B5A32 /* Products */,
@@ -221,7 +240,10 @@
 			isa = PBXGroup;
 			children = (
 				B7E96E92DCBFE00A90D20D45 /* Assets.xcassets */,
+				36D4AC06C89930AE67E3F63D /* DeliveryActivity.swift */,
 				A1F6796A079CC958136296F4 /* DeliveryClient.swift */,
+				DA6AF4587801738A2EDF7615 /* DeliveryFixture.swift */,
+				27D1679696E4400B6E7ABABB /* DeliveryPartnerTabs.swift */,
 				FFEC1065891D0EBD081F944C /* DeliveryWorkModel.swift */,
 				BA7445F6B77C1BCF699079C7 /* DeliveryWorkspace.swift */,
 				8F2F3A9820A12322AE5A6C39 /* Info.plist */,
@@ -232,12 +254,21 @@
 			path = ZooGetDelivery;
 			sourceTree = "<group>";
 		};
+		2C28C13BBC14BF45AF2E79F2 /* ZooGetDeliveryUITests */ = {
+			isa = PBXGroup;
+			children = (
+				6C6D5AE2F42BAB78B62FF7DF /* DeliveryExperienceTests.swift */,
+			);
+			path = ZooGetDeliveryUITests;
+			sourceTree = "<group>";
+		};
 		3C7AD22279889C679A4B5A32 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				9CEB85019429E69A927B1E2B /* ZooGet.app */,
 				E1FCA547C7716FD028C846E2 /* ZooGetDelivery.app */,
 				CFF49EB5CAA304C3EF59529F /* ZooGetDeliveryTests.xctest */,
+				05AE74051932B05321C540EE /* ZooGetDeliveryUITests.xctest */,
 				7CEF3F8D0F21B5A8B2913B4D /* ZooGetTests.xctest */,
 				C84B79B2A1DD34FEECF3EAFE /* ZooGetUITests.xctest */,
 			);
@@ -270,6 +301,7 @@
 		FC03EEF2DC1FDE0B53AFFBB0 /* ZooGetDeliveryTests */ = {
 			isa = PBXGroup;
 			children = (
+				7F32B93D0C3AA40A8F276152 /* DeliveryActivityTests.swift */,
 				30A7AA1BE1E96C2D159E0ACC /* DeliveryClientTests.swift */,
 				0CE26422C752E58F870EA3B6 /* DeliveryWorkTests.swift */,
 			);
@@ -279,6 +311,24 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		128AF5BD1AE7EA2415C5E9BA /* ZooGetDeliveryUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B81EE4BDC7F2FFAFEFE63B17 /* Build configuration list for PBXNativeTarget "ZooGetDeliveryUITests" */;
+			buildPhases = (
+				58AED60044ED48F756BDA414 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7D096AE4C96B67C9EA6636E0 /* PBXTargetDependency */,
+			);
+			name = ZooGetDeliveryUITests;
+			packageProductDependencies = (
+			);
+			productName = ZooGetDeliveryUITests;
+			productReference = 05AE74051932B05321C540EE /* ZooGetDeliveryUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		3B57FCEB7F4DBC340A0EEDA8 /* ZooGetUITests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 790E175143BB6234CABF8A27 /* Build configuration list for PBXNativeTarget "ZooGetUITests" */;
@@ -383,6 +433,9 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
+					128AF5BD1AE7EA2415C5E9BA = {
+						TestTargetID = FE287FFF0F9E46B6979AB676;
+					};
 					3B57FCEB7F4DBC340A0EEDA8 = {
 						TestTargetID = DE961B046BF57AFC965743A3;
 					};
@@ -417,6 +470,7 @@
 				9F7B90D02CB6739C4A66B245 /* ZooGetTests */,
 				FE287FFF0F9E46B6979AB676 /* ZooGetDelivery */,
 				AB4A59D1B63E909D61ABFDAB /* ZooGetDeliveryTests */,
+				128AF5BD1AE7EA2415C5E9BA /* ZooGetDeliveryUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -522,7 +576,10 @@
 			files = (
 				6BB9482043587548F192C1E3 /* Brand.swift in Sources */,
 				C5D6E102375151ACD8D2DC61 /* CheckoutReservation.swift in Sources */,
+				A31F8E03F92A648B1319D968 /* DeliveryActivity.swift in Sources */,
 				79BFD5AE13DE3F25040C08A8 /* DeliveryClient.swift in Sources */,
+				F89708EC54DF40D6A5A5D76A /* DeliveryFixture.swift in Sources */,
+				1DA3A50AB94BB8BD6A075501 /* DeliveryPartnerTabs.swift in Sources */,
 				0D3C246654C70EA29ED7980B /* DeliveryWorkModel.swift in Sources */,
 				20770CAFF9EC2271CFA3F64B /* DeliveryWorkspace.swift in Sources */,
 				ECAC0D6838237AABD0351AFA /* PhoneAccountModel.swift in Sources */,
@@ -530,6 +587,14 @@
 				FB77AF648D380CBEDEBA7FCB /* PhoneSessionStore.swift in Sources */,
 				56A407F89739EEC4D40FFC8E /* ZooGetDeliveryApp.swift in Sources */,
 				4752BFBF8220F3E7DE4914DC /* ZooGetHTTPTransport.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		58AED60044ED48F756BDA414 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6E7549981A5B2BA09A316488 /* DeliveryExperienceTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -552,6 +617,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F50537F0D42D18D31EB6F05D /* DeliveryActivityTests.swift in Sources */,
 				33DAB18F757D0470247C9DF8 /* DeliveryClientTests.swift in Sources */,
 				2F336C50B3180029A4CFBC5C /* DeliveryWorkTests.swift in Sources */,
 			);
@@ -613,9 +679,31 @@
 			target = DE961B046BF57AFC965743A3 /* ZooGet */;
 			targetProxy = D7C1A1F295ED48DF2B92710C /* PBXContainerItemProxy */;
 		};
+		7D096AE4C96B67C9EA6636E0 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = FE287FFF0F9E46B6979AB676 /* ZooGetDelivery */;
+			targetProxy = EC35AAE48207E999E981E20E /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		2A052858C50063F330EBFF18 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.zooget.delivery.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = ZooGetDelivery;
+			};
+			name = Release;
+		};
 		2E6229AD156F429192EBAC56 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -632,6 +720,23 @@
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ZooGetDelivery.app/ZooGetDelivery";
 			};
 			name = Release;
+		};
+		3622835B5FD7920722B68BAB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.zooget.delivery.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = ZooGetDelivery;
+			};
+			name = Debug;
 		};
 		3A4DBF84E7B4EE725E517C22 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -953,6 +1058,15 @@
 			buildConfigurations = (
 				ECF981F419C085993B9D3DBD /* Debug */,
 				D21D2E98319C6AA128FAC3C5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B81EE4BDC7F2FFAFEFE63B17 /* Build configuration list for PBXNativeTarget "ZooGetDeliveryUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3622835B5FD7920722B68BAB /* Debug */,
+				2A052858C50063F330EBFF18 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

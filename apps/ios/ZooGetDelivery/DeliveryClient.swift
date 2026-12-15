@@ -16,6 +16,7 @@ struct DeliveryOrder: Decodable, Identifiable {
     let isPaidPilotOrder: Bool
     let recallHold: Bool
     let lotDateHold: Bool
+    let stockHold: Bool
     let latitude: Double?
     let longitude: Double?
     let deliveryAddress: DeliveryAddressDetails?
@@ -34,6 +35,7 @@ struct DeliveryOrder: Decodable, Identifiable {
         case isPaidPilotOrder = "is_paid_pilot_order"
         case recallHold = "recall_hold"
         case lotDateHold = "lot_date_hold"
+        case stockHold = "stock_discrepancy"
         case deliveryAddress = "delivery_address"
         case allowedActions = "allowed_actions"
     }
@@ -70,6 +72,7 @@ struct DeliveryOrder: Decodable, Identifiable {
         isPaidPilotOrder = testOrder == false && paidPilot == true
         recallHold = try fields.decodeIfPresent(Bool.self, forKey: .recallHold) ?? false
         lotDateHold = try fields.decodeIfPresent(Bool.self, forKey: .lotDateHold) ?? false
+        stockHold = try fields.decodeIfPresent(Bool.self, forKey: .stockHold) ?? false
         self.latitude = latitude
         self.longitude = longitude
         deliveryAddress = try fields.decodeIfPresent(DeliveryAddressDetails.self, forKey: .deliveryAddress)
@@ -77,7 +80,7 @@ struct DeliveryOrder: Decodable, Identifiable {
             throw DecodingError.dataCorruptedError(forKey: .deliveryAddress, in: fields, debugDescription: "Delivery address has no pin")
         }
         let actions = try fields.decode([String].self, forKey: .allowedActions)
-        canConfirmDelivery = status == .outForDelivery && !recallHold && !lotDateHold && actions.contains("deliver")
+        canConfirmDelivery = status == .outForDelivery && !recallHold && !lotDateHold && !stockHold && actions.contains("deliver")
     }
 }
 
@@ -91,6 +94,7 @@ struct DeliveryClient {
     enum Mode: Equatable { case staging, paidPilot }
 
     static let stagingOrigin = "https://ylmsejecbgavymaqscjt.supabase.co"
+    static let hub = "ramanathapuram-city-center"
 
     let baseURL: URL
     let mode: Mode?
@@ -146,14 +150,49 @@ struct DeliveryClient {
     func orders(accessToken: String, riderID: UUID) async throws -> [DeliveryOrder] {
         let queue: Queue = try await rpc(
             isPaidPilot ? "hub_pilot_fulfillment_v1" : "hub_fulfillment_v1",
-            parameters: ["p_hub_slug": "ramanathapuram-city-center"],
+            parameters: ["p_hub_slug": Self.hub],
             accessToken: accessToken
         )
         guard queue.roles.contains("rider") else { throw Failure.forbidden }
         let assigned = queue.orders.filter { $0.riderID == riderID }
         guard Set(assigned.map(\.id)).count == assigned.count,
-              !isPaidPilot || assigned.allSatisfy(\.isPaidPilotOrder) else { throw Failure.requestFailed }
+              assigned.allSatisfy({ isPaidPilot ? $0.isPaidPilotOrder : $0.isTestOrder }) else {
+            throw Failure.requestFailed
+        }
         return assigned
+    }
+
+    func activity(accessToken: String) async throws -> DeliveryActivity {
+        guard mode == .staging else { throw Failure.invalidRequest }
+        return try await rpc("staging_delivery_workspace_v1", parameters: [String: String](), accessToken: accessToken)
+    }
+
+    func submit(_ change: DeliveryActivityChange, accessToken: String) async throws {
+        guard mode == .staging else { throw Failure.invalidRequest }
+        let requestID = change.requestID.uuidString.lowercased()
+        let receipt: ActivityReceipt
+        switch change.action {
+        case let .availability(available):
+            receipt = try await rpc("staging_set_rider_availability_v1",
+                                    parameters: AvailabilityUpdate(p_available: available, p_request_id: requestID),
+                                    accessToken: accessToken)
+        case let .pickup(id, revision), let .report(id, revision, _):
+            guard revision.wholeMatch(of: #/[0-9a-f]{32}/#) != nil else { throw Failure.invalidRequest }
+            var parameters = ["p_order_id": id.uuidString.lowercased(), "p_revision": revision, "p_request_id": requestID]
+            parameters["p_category"] = change.category?.rawValue
+            let endpoint = change.category == nil ? "staging_acknowledge_pickup_v1" : "staging_report_delivery_issue_v1"
+            receipt = try await rpc(endpoint, parameters: parameters, accessToken: accessToken)
+        }
+        guard receipt.ok else { throw Failure.requestFailed }
+    }
+
+    private struct AvailabilityUpdate: Encodable {
+        let p_available: Bool
+        let p_request_id: String
+    }
+
+    private struct ActivityReceipt: Decodable {
+        let ok: Bool
     }
 
     func confirmDelivery(
@@ -177,8 +216,8 @@ struct DeliveryClient {
         guard result.status == .delivered else { throw Failure.requestFailed }
     }
 
-    private func rpc<Value: Decodable>(
-        _ name: String, parameters: [String: String], accessToken: String
+    private func rpc<Parameters: Encodable, Value: Decodable>(
+        _ name: String, parameters: Parameters, accessToken: String
     ) async throws -> Value {
         guard mode != nil else { throw Failure.invalidRequest }
         guard !accessToken.isEmpty else { throw Failure.sessionExpired }
@@ -224,12 +263,12 @@ struct DeliveryClient {
 
     private static func failure(code: String?) -> Failure {
         switch code {
-        case "forbidden", "42501": .forbidden
+        case "forbidden", "fulfillment_disabled", "42501": .forbidden
         case "pin_invalid": .invalidPIN
         case "pin_locked": .lockedPIN
         case "product_recall_hold": .recallHold
         case "lot_date_hold": .lotDateHold
-        case "stale_transition", "request_conflict": .staleOrder
+        case "stale_transition", "request_conflict", "delivery_hold": .staleOrder
         case "invalid_action", "invalid_request": .invalidRequest
         default: .requestFailed
         }

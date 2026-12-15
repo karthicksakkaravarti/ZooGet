@@ -77,6 +77,7 @@ final class DeliveryClientTests: XCTestCase {
         for invalid in [
             valid.replacingOccurrences(of: "\"subtotal_paise\":7200", with: "\"subtotal_paise\":7100"),
             valid.replacingOccurrences(of: "\"latitude\":9.37", with: "\"latitude\":91"),
+            valid.replacingOccurrences(of: #""is_test_order":true"#, with: #""is_test_order":false,"is_paid_pilot_order":true"#),
             unpinned
         ] {
             let client = DeliveryClient(baseURL: staging, key: key) { request in

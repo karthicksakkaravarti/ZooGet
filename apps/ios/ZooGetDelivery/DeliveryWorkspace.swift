@@ -1,29 +1,104 @@
 import MapKit
 import SwiftUI
 
+private enum PartnerTab { case dashboard, active, history, earnings, profile }
+
 struct DeliveryWorkspace: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.locale) private var locale
     @State private var model: DeliveryWorkModel
+    @State private var tab = PartnerTab.dashboard
+    @State private var dashboardPath: [UUID] = []
+    @State private var activePath: [UUID] = []
+    @State private var editingHandoff = false
+    @State private var checkedSession = false
 
     init(client: DeliveryClient, account: PhoneAccountModel, ownerID: UUID) {
         _model = State(initialValue: DeliveryWorkModel(client: client, account: account, ownerID: ownerID))
     }
 
     var body: some View {
-        NavigationStack {
+        TabView(selection: $tab) {
+            queue(dashboard: true)
+                .tabItem { Label("Dashboard", systemImage: "square.grid.2x2.fill") }
+                .tag(PartnerTab.dashboard)
+            queue(dashboard: false)
+                .tabItem { Label("Active", systemImage: "shippingbox.fill") }
+                .badge(model.refreshFailure == nil ? model.newAssignmentIDs.count : 0)
+                .tag(PartnerTab.active)
+            DeliveryHistory(model: model)
+                .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
+                .tag(PartnerTab.history)
+            DeliveryEarnings(model: model, openHistory: { tab = .history })
+                .tabItem { Label("Earnings", systemImage: "indianrupeesign.circle.fill") }
+                .tag(PartnerTab.earnings)
+            DeliveryProfile(model: model)
+                .tabItem { Label("Profile", systemImage: "person.fill") }
+                .tag(PartnerTab.profile)
+        }
+        .opacity(checkedSession ? 1 : 0)
+        .allowsHitTesting(checkedSession)
+        .accessibilityHidden(!checkedSession)
+        .overlay {
+            if !checkedSession {
+                ProgressView("Loading deliveries…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Brand.cream.ignoresSafeArea())
+            }
+        }
+        .onChange(of: tab) { _, _ in
+            // Return to a queue, never a previous customer's open address or PIN form.
+            dashboardPath.removeAll()
+            activePath.removeAll()
+            editingHandoff = false
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { checkedSession = false }
+        }
+        .onChange(of: model.newAssignmentIDs) { before, after in
+            if scenePhase == .active, !after.subtracting(before).isEmpty {
+                AccessibilityNotification.Announcement(String(localized: "New assignment", locale: locale)).post()
+            }
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            // Recheck assignments before revealing details on return from Maps or the app switcher.
+            while model.controlsBusy {
+                do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            }
+            guard !Task.isCancelled else { return }
+            await model.refresh()
+            guard !Task.isCancelled else { return }
+            checkedSession = true
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                guard !editingHandoff, !model.controlsBusy, !model.accessDenied else { continue }
+                await model.refresh()
+            }
+        }
+    }
+
+    private func queue(dashboard: Bool) -> some View {
+        NavigationStack(path: dashboard ? $dashboardPath : $activePath) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if case let .finished(orderID) = model.notice {
-                        Label("Delivery \(orderID.deliveryReference) confirmed", systemImage: "checkmark.circle.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(16)
-                            .background(Brand.goldWash, in: RoundedRectangle(cornerRadius: 16))
-                    } else if case let .assignmentEnded(orderID) = model.notice {
-                        DeliveryAssignmentEnded(orderID: orderID)
+                    if dashboard, !model.accessDenied {
+                        DeliveryDashboardHero(model: model, openActive: { tab = .active })
+                    }
+                    if !model.accessDenied {
+                        DeliveryActivityStatus(model: model)
+                        if case let .finished(orderID) = model.notice {
+                            Label("Delivery \(orderID.deliveryReference) confirmed", systemImage: "checkmark.circle.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(16)
+                                .background(Brand.goldWash, in: .rect(cornerRadius: 16))
+                        } else if case let .assignmentEnded(orderID) = model.notice {
+                            DeliveryAssignmentEnded(orderID: orderID)
+                        }
                     }
                     if let failure = model.refreshFailure {
-                        refreshState(failure)
+                        DeliveryRefreshState(model: model, failure: failure)
                     } else if !model.hasLoaded {
                         ProgressView("Loading deliveries…")
                             .frame(maxWidth: .infinity)
@@ -34,62 +109,91 @@ struct DeliveryWorkspace: View {
                             message: "Orders appear here when the hub assigns them to you.",
                             symbol: "shippingbox"
                         )
+                        .deliveryPanel()
                         .accessibilityIdentifier("delivery-empty-queue")
+                    } else if !model.newAssignmentIDs.isEmpty {
+                        assignmentAlerts
                     }
-                    if let pending = model.pending, model.refreshFailure != .forbidden,
-                       !model.orders.contains(where: { $0.id == pending.orderID }) {
+                    if let pending = model.pending, !model.accessDenied,
+                       model.refreshFailure != nil || !model.orders.contains(where: { $0.id == pending.orderID }) {
                         NavigationLink(value: pending.orderID) {
                             Label("Check handoff \(pending.orderID.deliveryReference)", systemImage: "arrow.clockwise")
                                 .font(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(16)
-                                .background(Brand.goldWash, in: RoundedRectangle(cornerRadius: 16))
+                                .background(Brand.goldWash, in: .rect(cornerRadius: 16))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("delivery-pending-handoff")
                     }
-                    ForEach(model.orders) { order in
-                        NavigationLink(value: order.id) {
-                            DeliveryCard(order: order, recallHeld: model.isRecallHeld(order.id),
-                                         lotDateHeld: model.isLotDateHeld(order.id))
+                    if model.refreshFailure == nil, !model.orders.isEmpty {
+                        if dashboard {
+                            Text("Next assignment").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                            if let next = model.orders.first(where: { $0.id == model.pending?.orderID }) ?? model.orders.first {
+                                assignmentLink(next)
+                            }
+                        } else {
+                            ForEach(model.orders) { order in assignmentLink(order) }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("delivery-order-\(order.reference)")
                     }
                 }
                 .deliveryContent()
             }
             .refreshable { await model.refresh() }
-            .navigationTitle("My deliveries")
+            .navigationTitle(dashboard ? LocalizedStringKey("Dashboard") : "My deliveries")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Refresh deliveries", systemImage: "arrow.clockwise") {
-                        Task { await model.refresh() }
-                    }
-                    .disabled(model.isRefreshing || model.isConfirming)
-                    .accessibilityIdentifier("delivery-refresh")
-                }
+                ToolbarItem(placement: .topBarTrailing) { DeliveryRefreshButton(model: model) }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("Account", systemImage: "person.crop.circle") {
+                        Button("Profile", systemImage: "person") { tab = .profile }
                         Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                             Task { await model.account.signOut() }
                         }
                     }
-                    .disabled(model.isConfirming || model.account.isBusy)
+                    .disabled(model.controlsBusy)
                     .accessibilityIdentifier("delivery-account")
                 }
             }
             .navigationDestination(for: UUID.self) { id in
-                DeliveryDetail(id: id, model: model)
+                DeliveryDetail(editingHandoff: $editingHandoff, id: id, model: model)
             }
             .background(Brand.cream.ignoresSafeArea())
         }
-        .task(id: scenePhase) {
-            if scenePhase == .active { await model.refresh() }
-        }
     }
 
-    @ViewBuilder
-    private func refreshState(_ failure: DeliveryClient.Failure) -> some View {
+    private var assignmentAlerts: some View {
+        HStack(spacing: 8) {
+            Label("New assignments", systemImage: "bell.badge.fill")
+                .font(.subheadline.bold())
+                .accessibilityIdentifier("delivery-new-assignments")
+            Text(model.newAssignmentIDs.count, format: .number).font(.headline.monospacedDigit())
+            Spacer(minLength: 1)
+            Button { model.dismissAssignmentAlerts() } label: {
+                Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss alerts")
+            .accessibilityIdentifier("delivery-dismiss-alerts")
+        }
+        .padding(.leading, 14)
+        .padding(.vertical, 4)
+        .background(Brand.goldWash, in: .rect(cornerRadius: 14))
+    }
+
+    private func assignmentLink(_ order: DeliveryOrder) -> some View {
+        NavigationLink(value: order.id) {
+            DeliveryCard(order: order, model: model)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("delivery-order-\(order.reference)")
+    }
+}
+
+struct DeliveryRefreshState: View {
+    let model: DeliveryWorkModel
+    let failure: DeliveryClient.Failure
+
+    var body: some View {
         VStack(spacing: 8) {
             if failure == .forbidden {
                 DeliveryScreenState(
@@ -115,57 +219,94 @@ struct DeliveryWorkspace: View {
                 )
                 Button("Retry") { Task { await model.refresh() } }
                     .buttonStyle(Brand.Action())
-                    .disabled(model.isRefreshing)
             }
         }
+        .disabled(model.controlsBusy)
         .frame(maxWidth: .infinity)
+        .deliveryPanel()
     }
 }
 
 private struct DeliveryCard: View {
     let order: DeliveryOrder
-    let recallHeld: Bool
-    let lotDateHeld: Bool
+    let model: DeliveryWorkModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                Text(order.reference).font(.title3.weight(.bold)).monospaced()
-                Spacer(minLength: 8)
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: order.status == .outForDelivery ? "truck.box.fill" : "shippingbox.fill")
+                    .font(.headline)
+                    .foregroundStyle(Brand.gold)
+                    .frame(width: 42, height: 42)
+                    .background(Brand.navy, in: .rect(cornerRadius: 13))
+                    .accessibilityHidden(true)
+                Text(verbatim: order.reference).font(.headline.monospaced())
+                Spacer(minLength: 0)
+                if model.newAssignmentIDs.contains(order.id) {
+                    Image(systemName: "bell.badge.fill").accessibilityLabel("New assignment")
+                }
                 Image(systemName: "chevron.right").font(.subheadline.weight(.semibold))
                     .foregroundStyle(Brand.muted)
                     .accessibilityHidden(true)
             }
             DeliveryBadges(order: order)
-            if recallHeld || lotDateHeld {
-                Label(recallHeld ? "Recall hold" : "Date hold", systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote.weight(.semibold))
+            if model.isDeliveryHeld(order.id) {
+                if model.isRecallHeld(order.id) {
+                    Label("Recall hold", systemImage: "exclamationmark.triangle.fill")
+                } else if model.isLotDateHeld(order.id) {
+                    Label("Date hold", systemImage: "exclamationmark.triangle.fill")
+                } else {
+                    Label("Delivery paused", systemImage: "pause.circle.fill")
+                }
+            } else if model.pending?.orderID == order.id {
+                Label("Check handoff", systemImage: "arrow.clockwise")
+            } else if model.activity?.pickedUpIDs.contains(order.id) == true {
+                Label("Pickup confirmed", systemImage: "checkmark.circle")
+            } else if model.activity?.assignments[order.id] != nil, model.pendingActivity == nil {
+                Label("Confirm pickup at the hub", systemImage: "shippingbox")
             }
-            Text(order.items.map(\.nameEn).joined(separator: ", "))
-                .font(.subheadline)
-                .foregroundStyle(Brand.muted)
-                .lineLimit(2)
+            HStack {
+                Text("Items")
+                Text(order.items.reduce(0) { $0 + $1.quantity }, format: .number)
+                Spacer()
+                Image(systemName: "clock").accessibilityLabel("Last updated")
+                Text(order.updatedAt, style: .time)
+            }
+            .font(.footnote)
+            .foregroundStyle(Brand.muted)
         }
+        .font(.subheadline.weight(.semibold))
         .deliveryPanel()
+        .contentShape(Rectangle())
     }
 }
 
 private struct DeliveryDetail: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var pinFocused: Bool
     @State private var pin = ""
+    @State private var confirmPickup = false
+    @State private var issuePresented = false
+    @State private var actionRevision: String?
+    @Binding var editingHandoff: Bool
     let id: UUID
     let model: DeliveryWorkModel
 
     private var savedHandoff: Bool { model.pending?.orderID == id }
     private var order: DeliveryOrder? { model.orders.first { $0.id == id } }
-    private var recallHeld: Bool { model.isRecallHeld(id) }
-    private var lotDateHeld: Bool { model.isLotDateHeld(id) }
+    private var assignment: DeliveryActivity.Assignment? { model.activity?.assignments[id] }
+    private var held: Bool { model.isDeliveryHeld(id) }
+    private var interacting: Bool { pinFocused || !pin.isEmpty || confirmPickup || issuePresented }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if case let .finished(confirmedID) = model.notice, confirmedID == id {
+                if let failure = model.refreshFailure {
+                    DeliveryRefreshState(model: model, failure: failure)
+                    if savedHandoff, !model.accessDenied, !held { confirmHandoff }
+                } else if case let .finished(confirmedID) = model.notice, confirmedID == id {
                     DeliveryScreenState(
                         title: "Delivery confirmed",
                         message: "\(id.deliveryReference) is marked delivered.",
@@ -176,78 +317,179 @@ private struct DeliveryDetail: View {
                 } else if case let .assignmentEnded(endedID) = model.notice, endedID == id {
                     DeliveryAssignmentEnded(orderID: id)
                 } else {
+                    DeliveryActivityStatus(model: model)
+                    if held { holdNotice }
                     if let order {
+                        DeliveryBadges(order: order)
+                        if let assignment, !held, !savedHandoff { pickup(assignment) }
                         orderSummary(order)
-                    } else if !savedHandoff || model.refreshFailure == .forbidden {
+                    } else if !savedHandoff {
                         DeliveryScreenState(
                             title: "Delivery unavailable",
                             message: "This order is no longer in your assigned deliveries.",
                             symbol: "shippingbox"
                         )
                     }
-                    if model.refreshFailure != .forbidden {
-                        if recallHeld || lotDateHeld {
-                            VStack(alignment: .leading, spacing: 12) {
-                                Label(recallHeld ? "Fulfillment paused for a product recall."
-                                    : "Delivery paused for a date check. Contact the hub before handing over this order.",
-                                      systemImage: "exclamationmark.triangle.fill")
-                                    .font(.subheadline.weight(.semibold))
-                                    .accessibilityIdentifier(recallHeld ? "delivery-recall-hold" : "delivery-lot-date-hold")
-                                refreshDeliveries
-                            }
-                            .deliveryPanel()
-                        } else if savedHandoff || order?.canConfirmDelivery == true {
-                            confirmHandoff
-                        }
+                    if !held, savedHandoff || order?.canConfirmDelivery == true {
+                        confirmHandoff
                     }
                     if case let .handoff(failedID, failure) = model.notice, failedID == id {
                         Label(handoffMessage(failure), systemImage: "exclamationmark.circle")
                             .font(.footnote.weight(.semibold))
                             .accessibilityIdentifier("delivery-handoff-notice")
                     }
+                    if let assignment, order != nil { issueActions(assignment) }
                 }
             }
             .deliveryContent()
         }
         .navigationTitle(id.deliveryReference)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { DeliveryRefreshButton(model: model) }
+        }
         .background(Brand.cream.ignoresSafeArea())
         .refreshable { await model.refresh() }
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { pin = ""; pinFocused = false }
+            if phase != .active { clearPrivateInput() }
         }
         .onChange(of: model.canSubmitHandoff(id)) { _, canSubmit in
             if !canSubmit { pin = ""; pinFocused = false }
         }
+        .onChange(of: assignment?.revision) { _, _ in clearPrivateInput() }
+        .onChange(of: interacting) { _, active in editingHandoff = active }
+        .onDisappear { clearPrivateInput() }
+        .alert("Confirm pickup?", isPresented: $confirmPickup) {
+            Button("Cancel", role: .cancel) {}
+            Button("Confirm pickup") {
+                guard let actionRevision, assignment?.revision == actionRevision else { return }
+                Task { await model.acknowledgePickup(id) }
+            }
+            .accessibilityIdentifier("delivery-confirm-pickup")
+        } message: {
+            Text("Confirm only after receiving the package for \(id.deliveryReference) at the hub.")
+        }
+        .sheet(isPresented: $issuePresented) {
+            if let actionRevision, assignment?.revision == actionRevision, !model.accessDenied {
+                DeliveryIssueForm(model: model, orderID: id, revision: actionRevision)
+            }
+        }
     }
 
-    private func orderSummary(_ order: DeliveryOrder) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            DeliveryBadges(order: order)
-            if let address = order.deliveryAddress {
-                VStack(alignment: .leading, spacing: 7) {
-                    Label("Delivery address", systemImage: "mappin.and.ellipse")
-                        .font(.headline)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(verbatim: address.addressLine)
+    private func clearPrivateInput() {
+        pin = ""
+        pinFocused = false
+        actionRevision = nil
+        issuePresented = false
+        confirmPickup = false
+        editingHandoff = false
+    }
+
+    private var holdNotice: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if model.isRecallHeld(id) {
+                Label("Fulfillment paused for a product recall.", systemImage: "exclamationmark.triangle.fill")
+                    .accessibilityIdentifier("delivery-recall-hold")
+            } else if model.isLotDateHeld(id) {
+                Label("Delivery paused for a date check. Contact the hub before handing over this order.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .accessibilityIdentifier("delivery-lot-date-hold")
+            } else {
+                Label("Delivery paused. Check with the hub before handing over this order.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .accessibilityIdentifier("delivery-stock-hold")
+            }
+            refreshDeliveries
+        }
+        .font(.subheadline.weight(.semibold))
+        .deliveryPanel()
+    }
+
+    private func pickup(_ assignment: DeliveryActivity.Assignment) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if assignment.pickedUpAt != nil {
+                Label("Pickup confirmed", systemImage: "checkmark.circle.fill")
+                    .font(.headline)
+                    .accessibilityIdentifier("delivery-pickup-confirmed")
+                if assignment.status == .packed {
+                    Text("Wait for the hub to dispatch this order.")
+                        .font(.subheadline).foregroundStyle(Brand.muted)
+                }
+            } else {
+                Label("Pickup at the hub", systemImage: "shippingbox")
+                    .font(.headline).accessibilityAddTraits(.isHeader)
+                Text("Match the order reference on the package before confirming.")
+                    .font(.subheadline).foregroundStyle(Brand.muted)
+                Button {
+                    pinFocused = false
+                    pin = ""
+                    actionRevision = assignment.revision
+                    confirmPickup = true
+                } label: {
+                    Text("Confirm pickup").frame(maxWidth: .infinity, minHeight: 32)
+                }
+                .buttonStyle(Brand.Action())
+                .disabled(!model.canAcknowledgePickup(id) || model.controlsBusy)
+                .accessibilityIdentifier("delivery-acknowledge-pickup")
+            }
+        }
+        .deliveryPanel()
+    }
+
+    private func issueActions(_ assignment: DeliveryActivity.Assignment) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !assignment.issues.isEmpty {
+                Text("Reported to the hub").font(.headline).accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("delivery-issue-reported")
+                ForEach(assignment.issues, id: \.category) { issue in
+                    Label(issue.category.title, systemImage: "checkmark.circle")
                         .font(.subheadline)
+                        .accessibilityIdentifier("delivery-reported-\(issue.category.rawValue)")
+                }
+            }
+            if assignment.issues.count < DeliveryIssueCategory.allCases.count {
+                Button {
+                    pinFocused = false
+                    pin = ""
+                    actionRevision = assignment.revision
+                    issuePresented = true
+                } label: {
+                    Label("Report an issue", systemImage: "exclamationmark.bubble")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                .disabled(!model.canReportIssue(id) || model.controlsBusy)
+                .accessibilityIdentifier("delivery-report-issue")
+            }
+        }
+        .deliveryPanel()
+    }
+
+    @ViewBuilder
+    private func orderSummary(_ order: DeliveryOrder) -> some View {
+        if !held, let latitude = order.latitude, let longitude = order.longitude {
+            VStack(alignment: .leading, spacing: 13) {
+                Label("Delivery address", systemImage: "mappin.and.ellipse")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                if let address = order.deliveryAddress {
+                    Text(verbatim: address.addressLine)
+                        .font(.body.weight(.medium))
                         .privacySensitive()
                         .accessibilityIdentifier("delivery-address")
                     Text("Landmark")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.top, 4)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Brand.muted)
                     Text(verbatim: address.landmark)
                         .font(.subheadline)
                         .privacySensitive()
                         .accessibilityIdentifier("delivery-landmark")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            if !recallHeld, !lotDateHeld, let latitude = order.latitude, let longitude = order.longitude {
                 Button {
-                    guard !model.isRecallHeld(id), !model.isLotDateHeld(id) else { return }
+                    guard !held, model.refreshFailure == nil, scenePhase == .active,
+                          model.account.activeSession != nil, self.order?.latitude == latitude,
+                          self.order?.longitude == longitude, !model.controlsBusy else { return }
                     let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
                     let destination = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
                     destination.name = "ZooGet \(order.reference)"
@@ -259,31 +501,42 @@ private struct DeliveryDetail: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(Brand.Action(fill: Brand.goldWash))
+                .disabled(model.controlsBusy)
                 .accessibilityIdentifier("delivery-open-route")
             }
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Items")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(order.items) { item in
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text("\(item.quantity) × \(item.nameEn)")
-                        Spacer(minLength: 0)
-                        Text(Self.price(item.quantity * item.unitPricePaise)).monospacedDigit()
-                    }
-                    .font(.subheadline)
+            .deliveryPanel()
+        }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Items")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+            ForEach(order.items) { item in
+                let name = locale.language.languageCode?.identifier == "ta" ? item.nameTa : item.nameEn
+                layout {
+                    Text(verbatim: "\(item.quantity) × \(name)")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(verbatim: Self.price(item.quantity * item.unitPricePaise)).monospacedDigit()
                 }
-                Divider()
-                LabeledContent("Subtotal", value: Self.price(order.subtotalPaise))
-                    .font(.subheadline.weight(.semibold))
+                .font(.subheadline)
+                .accessibilityElement(children: .combine)
             }
+            Divider()
+            layout {
+                Text("Subtotal").frame(maxWidth: .infinity, alignment: .leading)
+                Text(verbatim: Self.price(order.subtotalPaise)).monospacedDigit()
+            }
+            .font(.subheadline.weight(.semibold))
+            .accessibilityElement(children: .combine)
         }
         .deliveryPanel()
     }
 
     private var confirmHandoff: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(savedHandoff ? "Check handoff" : "Confirm delivery")
+            Text(savedHandoff ? LocalizedStringKey("Check handoff") : "Confirm delivery")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             if (savedHandoff || model.pending == nil) && !model.canSubmitHandoff(id) {
@@ -293,7 +546,7 @@ private struct DeliveryDetail: View {
                 refreshDeliveries
             } else if model.pending == nil || savedHandoff {
                 Text(savedHandoff
-                     ? "Enter the same PIN to check your previous confirmation."
+                     ? LocalizedStringKey("Enter the same PIN to check your previous confirmation.")
                      : "Ask the customer for the six-digit PIN shown in their order.")
                     .font(.subheadline)
                     .foregroundStyle(Brand.muted)
@@ -306,17 +559,17 @@ private struct DeliveryDetail: View {
                     .accessibilityIdentifier("delivery-pin")
                     .onChange(of: pin) { _, value in
                         pin = String(value.filter { "0123456789".contains($0) }.prefix(6))
-                        model.dismissHandoffNotice(for: id)
+                        if !pin.isEmpty { model.dismissHandoffNotice(for: id) }
                     }
                 Button(action: submit) {
                     Group {
                         if model.isConfirming { ProgressView().accessibilityLabel("Confirming delivery") }
-                        else { Text(savedHandoff ? "Check handoff" : "Confirm delivery") }
+                        else { Text(savedHandoff ? LocalizedStringKey("Check handoff") : "Confirm delivery") }
                     }
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(Brand.Action())
-                .disabled(model.isConfirming || model.isRefreshing || !DeliveryClient.isValidPIN(pin))
+                .disabled(model.controlsBusy || !model.canSubmitHandoff(id) || !DeliveryClient.isValidPIN(pin))
                 .accessibilityIdentifier("delivery-confirm")
             } else {
                 Text("Finish checking your previous handoff before confirming this delivery.")
@@ -331,10 +584,11 @@ private struct DeliveryDetail: View {
             Task { await model.refresh() }
         }
         .buttonStyle(Brand.Action(fill: Brand.goldWash))
-        .disabled(model.isRefreshing || model.isConfirming)
+        .disabled(model.controlsBusy)
     }
 
     private func submit() {
+        guard scenePhase == .active, !model.controlsBusy, model.canSubmitHandoff(id) else { return }
         let submittedPIN = pin
         pin = ""
         pinFocused = false
@@ -404,7 +658,7 @@ struct DeliveryScreenState: View {
 private struct DeliveryBadges: View {
     let order: DeliveryOrder
 
-    private var status: String {
+    private var status: LocalizedStringKey {
         switch order.status {
         case .confirmed: "Confirmed"
         case .picking: "Picking"
@@ -435,24 +689,93 @@ private struct DeliveryBadges: View {
     }
 }
 
-private extension View {
-    func deliveryContent() -> some View {
-        self
-            .foregroundStyle(Brand.navy)
-            .frame(maxWidth: 560)
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .top)
-    }
+private extension UUID {
+    var deliveryReference: String { "#\(uuidString.prefix(8))" }
+}
 
-    func deliveryPanel() -> some View {
-        self
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white, in: RoundedRectangle(cornerRadius: 22))
-            .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(Brand.line) }
+private extension DeliveryIssueCategory {
+    var title: LocalizedStringKey {
+        switch self {
+        case .pickupDelay: "Pickup delay"
+        case .addressIssue: "Address problem"
+        case .customerUnreachable: "Customer unreachable"
+        case .vehicleIssue: "Vehicle problem"
+        case .safetyConcern: "Safety concern"
+        }
     }
 }
 
-private extension UUID {
-    var deliveryReference: String { "#\(uuidString.prefix(8))" }
+private struct DeliveryIssueForm: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var selected: DeliveryIssueCategory?
+    let model: DeliveryWorkModel
+    let orderID: UUID
+    let revision: String
+
+    private var reported: Set<DeliveryIssueCategory> {
+        model.activity?.reportedIssues[orderID] ?? []
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Choose a reason. No customer details will be sent in the report.")
+                        .font(.subheadline).foregroundStyle(Brand.muted)
+                    VStack(spacing: 4) {
+                        ForEach(DeliveryIssueCategory.allCases) { reason in
+                            let disabled = reported.contains(reason)
+                            Button {
+                                selected = reason
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Text(reason.title)
+                                        .multilineTextAlignment(.leading)
+                                    Spacer(minLength: 6)
+                                    if disabled {
+                                        Text("Reported").font(.footnote)
+                                    } else {
+                                        Image(systemName: selected == reason ? "checkmark.circle.fill" : "circle")
+                                            .font(.title3).accessibilityHidden(true)
+                                    }
+                                }
+                                .font(.body.weight(.medium))
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(disabled)
+                            .foregroundStyle(disabled ? Brand.muted : Brand.navy)
+                            .accessibilityAddTraits(selected == reason ? .isSelected : [])
+                            .accessibilityIdentifier("delivery-issue-\(reason.rawValue)")
+                        }
+                    }
+                    .deliveryPanel()
+                    Button {
+                        guard let selected, !reported.contains(selected), scenePhase == .active,
+                              model.canReportIssue(orderID),
+                              model.activity?.assignments[orderID]?.revision == revision else { return }
+                        dismiss()
+                        Task { await model.reportIssue(orderID, category: selected) }
+                    } label: {
+                        Text("Send to hub").frame(maxWidth: .infinity, minHeight: 32)
+                    }
+                    .buttonStyle(Brand.Action())
+                    .disabled(selected == nil || !model.canReportIssue(orderID) || model.controlsBusy)
+                    .accessibilityIdentifier("delivery-submit-issue")
+                }
+                .deliveryContent()
+            }
+            .background(Brand.cream.ignoresSafeArea())
+            .navigationTitle("Report an issue")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { dismiss() } }
+    }
 }

@@ -228,6 +228,18 @@ For a hosted rehearsal with staff, apply the checkout, payment, and fulfillment 
 
 ## Verify native delivery handoff
 
+### Internal staging walkthrough
+
+Use [ZooGet Internal](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6845697701/testflight/groups/b68207ee-9090-4933-9f4d-60ff77764e45/builds) for customers and [ZooGet Delivery Internal](https://appstoreconnect.apple.com/teams/4b1e881e-0c43-424e-af75-52d4394b8a8b/apps/6846137033/testflight/groups/2eaee6c4-6cb1-46d7-a03b-f3c43caa7240/builds) for riders. Test the two apps with different accounts. Use a dispatcher account in [Hub Operations](https://zoo-get.vercel.app/operations).
+
+1. In Delivery, open **Dashboard** and choose **I’m available**. Refresh **Orders** in Hub Operations and check the partner's availability and update time. This signal expires with the declaring session. Assignments remain under dispatcher control.
+2. Keep the dashboard open. Pack a test order and assign it to that rider. Check **Active** after refreshing or waiting for the next foreground check. A new assignment shows a badge and an alert. Existing work appears immediately after signing in. Background push is pending.
+3. Open the reference, match the parcel and confirm pickup. Refresh the portal and check the timestamp. Send a category-only issue and confirm that the dispatcher can resolve it. Verify that closing the issue leaves the order status unchanged. Reassigning to a different partner should clear the previous partner’s access.
+4. Dispatch from Hub Operations. Open the route in Maps and return. Confirm that the app rechecks access. Test the wrong PIN once, then enter the customer's current PIN. Verify **Delivered** in customer Orders. Check **History** for the reference and handoff time only. Use the original request when recovering an interrupted confirmation.
+5. Check Tamil and large text in **Profile**, then sign out. Verify the protected screens disappear. **Earnings** links to history while rates, payout rules and a ledger await approval.
+
+### Configuration and recovery
+
 Build the `ZooGetDelivery` scheme with the ZooGet staging URL, publishable key, and `ZOOGET_ENABLE_STAGING_EMAIL_SIGN_IN=1`. Install both apps from TestFlight on the tester’s iPhone. Sign into **ZooGet Delivery** with the staged account that has the city-center rider role. The two apps keep separate Keychain sessions.
 
 In [Hub Operations](https://zoo-get.vercel.app/operations), pick and pack a test order and assign it to the rider. Refresh **My deliveries** in ZooGet Delivery and open the matching order reference. The partner can view the drop-off in Maps, and the handoff confirmation appears after staff dispatch the order. Open **Orders** in the customer app, refresh, and choose **Show delivery PIN**. Enter that PIN in ZooGet Delivery and confirm. Refresh the customer order to see **Delivered**. Recheck an interrupted confirmation from ZooGet Delivery before retrying another handoff. The app keeps the original request ID for this recovery.

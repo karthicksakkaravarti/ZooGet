@@ -264,3 +264,16 @@ dialog::backdrop { background: rgb(11 34 69 / 55%); }
   .brand-mark { width: 24px; height: 30px; }
   .brand-wordmark { width: 86px; height: 20px; }
 }
+
+.dispatch-workspace { display: grid; gap: 12px; width: 100%; min-width: 0; padding: 18px; border: 1px solid var(--line); border-radius: 20px; background: var(--paper); overflow-wrap: anywhere; }
+.dispatch-workspace h2 { font-size: 1.2rem; }
+.dispatch-workspace > p, .dispatch-workspace time { color: var(--muted); font-size: .875rem; line-height: 1.5; }
+.dispatch-totals { display: flex; flex-wrap: wrap; gap: 8px; }
+.dispatch-totals span { padding: 6px 10px; border-radius: 12px; background: var(--navy); color: var(--cream); font-size: .875rem; }
+.dispatch-totals b { color: var(--marigold); }
+.dispatch-roster { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.dispatch-roster li { display: grid; justify-items: start; gap: 6px; background: var(--cream); padding: 14px; border-radius: 14px; }
+.dispatch-ready { background: var(--marigold); color: var(--navy); font-weight: 700; padding: 3px 8px; border-radius: 8px; }
+.dispatch-parcel { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+.dispatch-issue { display: grid; gap: 8px; justify-items: start; border-inline-start: 4px solid var(--marigold); padding: 12px; background: var(--cream); border-radius: 8px; }
+.dispatch-issue button { min-height: 44px; }

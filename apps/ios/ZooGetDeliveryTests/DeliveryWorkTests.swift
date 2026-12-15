@@ -41,6 +41,15 @@ final class DeliveryWorkTests: XCTestCase {
                   "items":[{"product_id":"\(UUID())","name_en":"Rice","name_ta":"அரிசி","quantity":1,"unit_price_paise":4500}]
                 }]}
                 """
+            case "staging_delivery_workspace_v1":
+                let assigned = """
+                {"order_id":"\(orderID)","status":"out_for_delivery","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                 "updated_at":"2026-12-11T12:03:20Z","on_hold":false,"picked_up_at":null,"issues":[]}
+                """
+                body = """
+                {"available":false,"availability_updated_at":null,
+                 "assignments":[\(attempts.count < 2 ? assigned : "")],"history":[]}
+                """
             case "advance_order_fulfillment_v1":
                 let fields = try JSONDecoder().decode([String: String].self, from: XCTUnwrap(request.httpBody))
                 XCTAssertEqual(fields["p_delivery_pin"], "041592")

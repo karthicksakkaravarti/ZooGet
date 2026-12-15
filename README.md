@@ -6,6 +6,8 @@ ZooGet is a grocery delivery app for the Ramanathapuram city-center pilot. The w
 
 [Native app testing and release plan](docs/native-apps.md)
 
+[Delivery partner and dispatcher walkthrough](docs/native-apps.md#internal-staging-walkthrough) covers availability, pickup, issue reports and PIN recovery. The [staging workspace](supabase/migrations/20261210004570_staging_delivery_workspace.sql) is restricted to active riders and dispatchers. The [session checks](supabase/migrations/20261210004580_fulfillment_session_guards.sql) also protect queue reads and fulfillment writes after sign-out. On a transient database conflict, retry the same request ID.
+
 The customer iOS app uses Home, Categories, Search, Orders and Account after sign-in. Apply [the delivery target migration](supabase/migrations/20261210004560_customer_delivery_targets.sql) after the earlier migrations. An eligible customer can see the hub's existing time target on an active order. Missing or inconsistent evidence leaves the timeline available without a time estimate. [Customer verification steps](docs/native-apps.md#verify-the-iphone-storefront)
 
 ## Run locally
