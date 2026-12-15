@@ -15,7 +15,7 @@ final class WinterPreviewTests: XCTestCase {
         defer { app.terminate() }
         capture("ZooGet Winter categories", app)
         addSampleTomatoesAndInspectBasket(app, captureFlow: true)
-        tap(app.buttons["winter-tab-all"], scrolling: app.scrollViews["winter-store"], towardsTop: true)
+        tap(app.buttons["winter-tab-all"], scrolling: app.descendants(matching: .any)["winter-store"], towardsTop: true)
         XCTAssertTrue(app.buttons["winter-feature-tea"].waitForExistence(timeout: 8))
     }
 
@@ -32,7 +32,7 @@ final class WinterPreviewTests: XCTestCase {
         shop.tap()
         XCTAssertTrue(app.descendants(matching: .any)["embedded-catalog"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons[stagingProduct].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.scrollViews["winter-store"].waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["winter-store"].waitForNonExistence(timeout: 3))
         XCTAssertFalse(app.buttons["winter-feature-tea"].exists)
         XCTAssertFalse(app.buttons["add-tomatoes"].exists)
         let productButtons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "add-"))
@@ -44,14 +44,14 @@ final class WinterPreviewTests: XCTestCase {
         XCTAssertTrue(preview.waitForExistence(timeout: 5))
         preview.tap()
         XCTAssertTrue(app.buttons["winter-feature-tea"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.scrollViews["winter-store"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["winter-store"].exists)
         XCTAssertFalse(app.buttons[stagingProduct].exists)
         XCTAssertFalse(app.buttons["reserve-basket"].exists)
     }
 
     @MainActor
     private func addSampleTomatoesAndInspectBasket(_ app: XCUIApplication, captureFlow: Bool = false) {
-        let store = app.scrollViews["winter-store"]
+        let store = app.descendants(matching: .any)["winter-store"]
         tap(app.buttons["winter-deal-produce"], scrolling: store)
         // Tomatoes also appear below the campaign. Wait for the filter to finish.
         XCTAssertTrue(app.buttons["winter-feature-tea"].waitForNonExistence(timeout: 5))
@@ -78,7 +78,7 @@ final class WinterPreviewTests: XCTestCase {
     func testWinterSearchAndAisles() {
         let app = signedInPreview()
         defer { app.terminate() }
-        let store = app.scrollViews["winter-store"]
+        let store = app.descendants(matching: .any)["winter-store"]
         let search = app.textFields["winter-search"]
         tap(search, scrolling: store)
         search.typeText("rice")
